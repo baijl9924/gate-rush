@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
   CONFLICT_BOX,
   LANE_DEFS,
@@ -16,6 +20,7 @@ import {
 } from './meshes3d';
 import {
   createCongestionHazardShader,
+  createGodRayShader,
   createRainRippleShader,
   createSkyDomeShader,
   createTidalLaneShader,
@@ -29,7 +34,7 @@ import {
 } from './textures3d';
 import type { LaneId, LevelId, SimEntity, SimEvent, SimState } from '../sim/types';
 
-export type CameraPreset = 'diorama' | 'isometric' | 'tactical';
+export type CameraPreset = 'street' | 'diorama' | 'isometric' | 'tactical';
 
 const SCALE = 0.1;
 
@@ -48,6 +53,12 @@ interface CameraPresetConfig {
 }
 
 const CAMERA_PRESETS: Record<CameraPreset, CameraPresetConfig> = {
+  /** 站在西南侧无遮挡高台的第一视角：直览斑马线、潮汐光轨、巍峨南门、保安亭与朝阳云海 */
+  street: {
+    pos: new THREE.Vector3(-12.5, 11.4, 30.5),
+    target: new THREE.Vector3(2.5, 2.4, -7.5),
+    fov: 50,
+  },
   diorama: {
     pos: new THREE.Vector3(0, 62, 58),
     target: new THREE.Vector3(0, 0, -1),
@@ -72,12 +83,14 @@ interface TrafficLampTriplet {
 }
 
 /**
- * 基于 Three.js + 自定义 GLSL 着色器 + 程序化阻尼动画 + GameFeel 果汁系统的 3D 校园沙盘渲染器。
- * 严格遵守模拟与渲染分离原则：syncAndRender(state) 仅读取 SimState，绝不修改模拟数据。
+ * 基于 Three.js + UnrealBloomPass + 自定义 GLSL 着色器 + 第一视角手持指挥棒 + GameFeel 的 3D 沉浸渲染器。
+ * 严格遵守模拟与渲染分离原则：syncAndRender(state) 只读 SimState，不修改任何模拟数据。
  */
 export class ThreeSceneRenderer {
   private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controls: OrbitControls;
@@ -94,7 +107,15 @@ export class ThreeSceneRenderer {
   private readonly sunLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
 
+  // 第一视角手持荧光交通指挥棒（挂在 camera 前景右下角，仅 street 现场视角显示）
+  private readonly fpBatonPivot: THREE.Group;
+  private readonly fpBatonGlowMat: THREE.MeshStandardMaterial;
+  private batonSwingImpulse = 0;
+  private batonSwingAngle = 0;
+
   // 动态材质与着色器句柄
+  private skyDomeMat: THREE.ShaderMaterial | null = null;
+  private godRayMats: THREE.ShaderMaterial[] = [];
   private ewLamps: TrafficLampTriplet[] = [];
   private nsLamps: TrafficLampTriplet[] = [];
   private gantries: THREE.Group[] = [];
@@ -112,14 +133,17 @@ export class ThreeSceneRenderer {
   private metroBeaconMat!: THREE.MeshStandardMaterial;
   private rainLines: THREE.LineSegments | null = null;
   private rainPositions: Float32Array | null = null;
+  private ambientMotes: THREE.Points | null = null;
+  private motePositions: Float32Array | null = null;
+  private moteMode: 'dust' | 'leaves' = 'dust';
 
   private entityMeshes = new Map<string, EntityMeshBundle>();
   private catBundle: ReturnType<typeof buildCampusCatMesh> | null = null;
   private uncleBundle: ReturnType<typeof buildSecurityUncleMesh>;
 
-  private activePresetName: CameraPreset = 'diorama';
+  private activePresetName: CameraPreset = 'street';
   private transitionGoal: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
-  private appliedShakeOffset = new THREE.Vector3();
+  private appliedCameraOffset = new THREE.Vector3();
   private ambientMode = false;
 
   constructor(container: HTMLElement) {
@@ -134,7 +158,7 @@ export class ThreeSceneRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -144,22 +168,38 @@ export class ThreeSceneRenderer {
 
     this.scene = new THREE.Scene();
 
-    const preset = CAMERA_PRESETS.diorama;
+    const preset = CAMERA_PRESETS.street;
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(preset.fov, width / height, 1, 320);
+    this.camera = new THREE.PerspectiveCamera(preset.fov, width / height, 0.35, 340);
     this.camera.position.copy(preset.pos);
+    // 必须把 camera 加入 scene，挂在相机下的第一视角指挥棒才会被渲染
+    this.scene.add(this.camera);
+
+    // 构建第一视角手持荧光交通指挥棒
+    const batonBuilt = this.buildFirstPersonBaton();
+    this.fpBatonPivot = batonBuilt.pivot;
+    this.fpBatonGlowMat = batonBuilt.glowMat;
+    this.fpBatonPivot.visible = false;
+    this.camera.add(this.fpBatonPivot);
+
+    // 后处理辉光管线（仅点亮高亮度交通灯珠、潮汐光轨、刹车灯、指挥棒）
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.28, 0.42, 0.9);
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.copy(preset.target);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.enablePan = false;
-    this.controls.minDistance = 42;
-    this.controls.maxDistance = 108;
-    this.controls.minPolarAngle = 0.18;
-    this.controls.maxPolarAngle = 1.16;
-    this.controls.autoRotateSpeed = 0.55;
+    this.controls.minDistance = 12;
+    this.controls.maxDistance = 112;
+    this.controls.minPolarAngle = 0.16;
+    this.controls.maxPolarAngle = 1.46; // 允许低角度街景现场视角
+    this.controls.autoRotateSpeed = 0.48;
     this.controls.addEventListener('start', () => {
       this.transitionGoal = null;
     });
@@ -197,6 +237,52 @@ export class ThreeSceneRenderer {
     this.resize();
   }
 
+  private buildFirstPersonBaton(): {
+    pivot: THREE.Group;
+    glowMat: THREE.MeshStandardMaterial;
+  } {
+    const pivot = new THREE.Group();
+    // 精准落在 1:1 及宽屏视锥右下前景内（half-width ≈ 0.96 @ z=-2.05），清晰可见且不遮挡路口核心
+    pivot.position.set(0.78, -0.88, -2.05);
+    pivot.rotation.set(0.28, -0.32, 0.28);
+
+    // 黑色防滑握柄 + 金属护圈
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.052, 0.058, 0.36, 12),
+      new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.75, metalness: 0.25 })
+    );
+    handle.position.y = 0.0;
+    pivot.add(handle);
+
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.068, 0.068, 0.045, 12),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.28, metalness: 0.85 })
+    );
+    collar.position.y = 0.19;
+    pivot.add(collar);
+
+    // 发光荧光棒管体（颜色实时映射当前红绿灯相位，在 Bloom 下发出真实荧光）
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: 0x16c47f,
+      emissive: 0x16c47f,
+      emissiveIntensity: 1.7,
+      roughness: 0.22,
+    });
+    const wand = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.68, 12), glowMat);
+    wand.position.y = 0.55;
+    pivot.add(wand);
+
+    // 顶部白光帽
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.046, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffffff, emissiveIntensity: 0.85 })
+    );
+    cap.position.y = 0.89;
+    pivot.add(cap);
+
+    return { pivot, glowMat };
+  }
+
   public getDomElement(): HTMLCanvasElement {
     return this.renderer.domElement;
   }
@@ -209,7 +295,7 @@ export class ThreeSceneRenderer {
   }
 
   /**
-   * 首页实时 3D 沙盘背景预览模式：缓慢自动环绕展示活生生的早高峰校园南门。
+   * 首页实时 3D 预览：以低空临场视角缓缓巡航大学南门早高峰现场。
    */
   public setAmbientPreviewMode(enabled: boolean): void {
     if (this.ambientMode === enabled) return;
@@ -218,13 +304,14 @@ export class ThreeSceneRenderer {
     this.controls.enableZoom = !enabled;
     this.controls.enableRotate = !enabled;
     if (enabled) {
-      this.activePresetName = 'isometric';
+      this.activePresetName = 'street';
+      this.applyResponsiveFov();
       this.transitionGoal = {
-        pos: new THREE.Vector3(44, 46, 52),
-        target: new THREE.Vector3(-4, 0, -2),
+        pos: new THREE.Vector3(-17, 13.5, 32),
+        target: new THREE.Vector3(4, 3.0, -9),
       };
     } else {
-      this.setCameraPreset(this.activePresetName === 'isometric' ? 'diorama' : this.activePresetName);
+      this.setCameraPreset(this.activePresetName);
     }
   }
 
@@ -243,7 +330,8 @@ export class ThreeSceneRenderer {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
-    const portraitBoost = aspect < 0.95 ? Math.min(22, (0.95 - aspect) * 42) : 0;
+    const maxBoost = this.activePresetName === 'street' ? 16 : 22;
+    const portraitBoost = aspect < 0.95 ? Math.min(maxBoost, (0.95 - aspect) * 38) : 0;
     this.camera.fov = baseFov + portraitBoost;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
@@ -254,25 +342,27 @@ export class ThreeSceneRenderer {
     const h = Math.max(1, this.container.clientHeight);
     this.applyResponsiveFov();
     this.renderer.setSize(w, h, false);
+    this.composer.setSize(w, h);
+    this.bloomPass.resolution.set(w, h);
   }
 
-  /**
-   * 消费模拟层发出的离散事件，按分级果汁表触发震屏、弹性缩放与 3D 粒子爆发。
-   */
   public handleSimEvents(events: readonly SimEvent[], state: Readonly<SimState>): void {
     if (this.ambientMode) return;
     for (const ev of events) {
       switch (ev.type) {
         case 'SIGNAL_SWITCH':
+          this.batonSwingImpulse = 1.0;
           this.feel.triggerTier('small', 'gantry');
           this.particles.emit(-15.5, 6.2, -15.5, [0x16c47f, 0xf5b700], 5, 5.5);
           break;
         case 'TIDAL_OPEN':
+          this.batonSwingImpulse = 1.35;
           this.feel.triggerTier('medium', 'tidal');
           this.particles.emit(8.8, 1.0, 14.5, [0x16c47f, 0x34d399, 0xa7f3d0], 18, 9.5);
           this.particles.emit(8.8, 1.0, -14.0, [0x16c47f, 0x34d399], 10, 8.0);
           break;
         case 'BUS_PRIORITY': {
+          this.batonSwingImpulse = 1.45;
           this.feel.triggerTier('medium', 'bus');
           const bus = state.entities.find((e) => e.kind === 'bus' && e.priorityGranted);
           const bx = bus ? simToWorldX(bus.pos) : 0;
@@ -285,6 +375,7 @@ export class ThreeSceneRenderer {
           this.particles.emit(0, 2.5, 0, [0x16c47f, 0xfef08a], 10, 8.5);
           break;
         case 'CAT_SHOOED': {
+          this.batonSwingImpulse = 1.2;
           this.feel.triggerTier('medium', 'cat');
           const cx = state.cat ? simToWorldX(state.cat.x) : 0;
           const cz = state.cat ? simToWorldZ(state.cat.y) : 0;
@@ -292,6 +383,7 @@ export class ThreeSceneRenderer {
           break;
         }
         case 'DEADLOCK_CLEARED':
+          this.batonSwingImpulse = 1.6;
           this.feel.triggerTier('large', 'uncle');
           this.particles.emit(0, 1.6, 0, [0xe5484d, 0xf5b700, 0xffffff], 30, 13.0);
           break;
@@ -346,7 +438,7 @@ export class ThreeSceneRenderer {
       p.project(this.camera);
       const sx = ((p.x + 1) / 2) * rect.width;
       const sy = ((1 - p.y) / 2) * rect.height;
-      if (Math.hypot(tapX - sx, tapY - sy) <= 46) return { type: 'cat' };
+      if (Math.hypot(tapX - sx, tapY - sy) <= 48) return { type: 'cat' };
     }
 
     for (const e of state.entities) {
@@ -356,7 +448,7 @@ export class ThreeSceneRenderer {
       p.project(this.camera);
       const sx = ((p.x + 1) / 2) * rect.width;
       const sy = ((1 - p.y) / 2) * rect.height;
-      if (Math.hypot(tapX - sx, tapY - sy) <= 52) return { type: 'bus', entityId: e.id };
+      if (Math.hypot(tapX - sx, tapY - sy) <= 54) return { type: 'bus', entityId: e.id };
     }
 
     return null;
@@ -375,6 +467,8 @@ export class ThreeSceneRenderer {
     this.nsLamps = [];
     this.gantries = [];
     this.tidalCones = [];
+    this.godRayMats = [];
+    this.skyDomeMat = null;
     this.congestionShaders.clear();
     this.rainRippleMat = null;
 
@@ -385,48 +479,59 @@ export class ThreeSceneRenderer {
       this.rainLines = null;
       this.rainPositions = null;
     }
+    if (this.ambientMotes) {
+      this.scene.remove(this.ambientMotes);
+      this.ambientMotes.geometry.dispose();
+      (this.ambientMotes.material as THREE.Material).dispose();
+      this.ambientMotes = null;
+      this.motePositions = null;
+    }
 
     const isRainy = level.theme === 'rainy';
     const isHoliday = level.theme === 'holiday';
 
-    // 天空渐变穹顶 Shader + 光照氛围
-    const skyTop = isRainy ? 0x64748b : isHoliday ? 0xe09f63 : 0x7cb9e8;
-    const skyHorizon = isRainy ? 0xa3b3c4 : isHoliday ? 0xf8e3c4 : 0xf4ead7;
-    const skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(210, 24, 16),
-      createSkyDomeShader(skyTop, skyHorizon)
-    );
+    // 渐变天空穹顶 + 流云 + 晨曦太阳圆盘光晕
+    const skyTop = isRainy ? 0x475569 : isHoliday ? 0xc26d3a : 0x4e93d4;
+    const skyHorizon = isRainy ? 0x94a3b8 : isHoliday ? 0xf8d9b2 : 0xf7e7c8;
+    const sunHex = isRainy ? 0xcbd5e1 : isHoliday ? 0xffb347 : 0xfff0b5;
+    const sunDir = isHoliday
+      ? new THREE.Vector3(-0.48, 0.24, -0.84).normalize()
+      : new THREE.Vector3(0.42, 0.28, -0.86).normalize();
+
+    this.skyDomeMat = createSkyDomeShader(skyTop, skyHorizon, sunHex, sunDir);
+    this.skyDomeMat.uniforms.uSunStrength.value = isRainy ? 0.14 : 0.52;
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(240, 28, 18), this.skyDomeMat);
     this.envGroup.add(skyDome);
 
     if (isRainy) {
-      this.scene.fog = new THREE.FogExp2(0x94a3b8, 0.0052);
+      this.scene.fog = new THREE.FogExp2(0x8fa0b5, 0.0062);
       this.hemiLight.color.setHex(0xcbd5e1);
       this.hemiLight.groundColor.setHex(0x334155);
       this.hemiLight.intensity = 0.92;
       this.sunLight.color.setHex(0xe2e8f0);
-      this.sunLight.intensity = 1.15;
+      this.sunLight.intensity = 1.12;
       this.sunLight.position.set(28, 60, 26);
     } else if (isHoliday) {
-      this.scene.fog = new THREE.FogExp2(0xf6dfbf, 0.0036);
-      this.hemiLight.color.setHex(0xffe8c8);
-      this.hemiLight.groundColor.setHex(0x80603a);
+      this.scene.fog = new THREE.FogExp2(0xf6dfbf, 0.0044);
+      this.hemiLight.color.setHex(0xffe6c0);
+      this.hemiLight.groundColor.setHex(0x7c5c38);
       this.hemiLight.intensity = 0.96;
-      this.sunLight.color.setHex(0xffc982);
-      this.sunLight.intensity = 1.95;
-      this.sunLight.position.set(48, 52, 30);
+      this.sunLight.color.setHex(0xffc070);
+      this.sunLight.intensity = 2.0;
+      this.sunLight.position.set(-44, 42, -32);
     } else {
-      this.scene.fog = new THREE.FogExp2(0xf2e9d8, 0.0032);
+      this.scene.fog = new THREE.FogExp2(0xf3e5cc, 0.0038);
       this.hemiLight.color.setHex(0xfff7e6);
       this.hemiLight.groundColor.setHex(0x527a52);
       this.hemiLight.intensity = 0.96;
-      this.sunLight.color.setHex(0xfff1cc);
-      this.sunLight.intensity = 1.88;
-      this.sunLight.position.set(42, 64, 34);
+      this.sunLight.color.setHex(0xffefc2);
+      this.sunLight.intensity = 1.92;
+      this.sunLight.position.set(42, 56, -24);
     }
 
     const outerGrassColor = isRainy ? 0x4b6e5c : isHoliday ? 0x859c52 : 0x6ba163;
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(290, 290),
+      new THREE.PlaneGeometry(310, 310),
       new THREE.MeshStandardMaterial({ color: outerGrassColor, roughness: 0.95 })
     );
     ground.rotation.x = -Math.PI / 2;
@@ -437,7 +542,7 @@ export class ThreeSceneRenderer {
     const plazaTex = createPlazaTexture(level.theme);
     const plazaMat = new THREE.MeshStandardMaterial({
       map: plazaTex,
-      roughness: isRainy ? 0.42 : 0.85,
+      roughness: isRainy ? 0.4 : 0.85,
     });
     const northPlaza = new THREE.Mesh(new THREE.BoxGeometry(27, 0.12, 28), plazaMat);
     northPlaza.position.set(0, -0.02, -26);
@@ -451,7 +556,7 @@ export class ThreeSceneRenderer {
 
     const sidewalkMat = new THREE.MeshStandardMaterial({
       color: isRainy ? 0xaab7c4 : 0xe5d8c0,
-      roughness: isRainy ? 0.48 : 0.85,
+      roughness: isRainy ? 0.45 : 0.85,
     });
     for (const [sx, sz, sw, sd] of [
       [-26.5, -13.2, 27, 2.2],
@@ -469,17 +574,16 @@ export class ThreeSceneRenderer {
     const asphaltTex = createAsphaltTexture(isRainy);
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltTex,
-      roughness: isRainy ? 0.22 : 0.84,
-      metalness: isRainy ? 0.28 : 0.04,
+      roughness: isRainy ? 0.2 : 0.84,
+      metalness: isRainy ? 0.3 : 0.04,
     });
 
-    const ewRoad = new THREE.Mesh(new THREE.PlaneGeometry(160, 24), roadMat);
+    const ewRoad = new THREE.Mesh(new THREE.PlaneGeometry(180, 24), roadMat);
     ewRoad.rotation.x = -Math.PI / 2;
     ewRoad.position.set(0, 0.02, 0);
     ewRoad.receiveShadow = true;
     this.envGroup.add(ewRoad);
 
-    // 雨天湿滑沥青涟漪层（自定义 GLSL Shader）
     if (isRainy) {
       this.rainRippleMat = createRainRippleShader();
       const rippleLayer = new THREE.Mesh(new THREE.PlaneGeometry(96, 23.5), this.rainRippleMat);
@@ -492,8 +596,8 @@ export class ThreeSceneRenderer {
       new THREE.PlaneGeometry(22.4, 72),
       new THREE.MeshStandardMaterial({
         color: isRainy ? 0x475569 : 0x64748b,
-        roughness: isRainy ? 0.3 : 0.88,
-        metalness: isRainy ? 0.2 : 0.02,
+        roughness: isRainy ? 0.28 : 0.88,
+        metalness: isRainy ? 0.22 : 0.02,
       })
     );
     nsCorridor.rotation.x = -Math.PI / 2;
@@ -511,9 +615,61 @@ export class ThreeSceneRenderer {
     this.buildTrafficGantry(-15.5, -15.5, 0);
     this.buildTrafficGantry(15.5, 15.5, Math.PI);
 
+    // 体积丁达尔晨曦光柱 & 飘浮微粒/落叶/雨幕
     if (isRainy) {
       this.buildRainSystem();
+    } else {
+      this.buildGodRays(isHoliday);
+      this.buildAtmosphericMotes(isHoliday ? 'leaves' : 'dust');
     }
+  }
+
+  private buildGodRays(isHoliday: boolean): void {
+    const colorHex = isHoliday ? 0xffc87c : 0xfff3c4;
+    const opacity = isHoliday ? 0.12 : 0.1;
+    const configs: Array<[number, number, number, number, number]> = [
+      [-10, 14, -22, 16, 36],
+      [4, 15, -18, 18, 38],
+      [16, 13, -10, 14, 34],
+      [-2, 12, 4, 16, 34],
+    ];
+    for (const [rx, ry, rz, rw, rh] of configs) {
+      const mat = createGodRayShader(colorHex, opacity);
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(rw, rh), mat);
+      plane.position.set(rx, ry, rz);
+      plane.rotation.set(0.28, -0.32, isHoliday ? -0.34 : 0.34);
+      plane.renderOrder = 8;
+      this.envGroup.add(plane);
+      this.godRayMats.push(mat);
+    }
+  }
+
+  private buildAtmosphericMotes(mode: 'dust' | 'leaves'): void {
+    this.moteMode = mode;
+    const count = 110;
+    const positions = new Float32Array(count * 3);
+    let seed = mode === 'leaves' ? 8888 : 5555;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (rand() - 0.5) * 76;
+      positions[i * 3 + 1] = 1 + rand() * 19;
+      positions[i * 3 + 2] = (rand() - 0.5) * 76;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: mode === 'leaves' ? 0xf59e0b : 0xfff8dc,
+      size: mode === 'leaves' ? 0.58 : 0.32,
+      transparent: true,
+      opacity: mode === 'leaves' ? 0.85 : 0.65,
+      depthWrite: false,
+    });
+    this.ambientMotes = new THREE.Points(geo, mat);
+    this.motePositions = positions;
+    this.scene.add(this.ambientMotes);
   }
 
   private buildRoadMarkings(reversePed: boolean): void {
@@ -572,7 +728,6 @@ export class ThreeSceneRenderer {
     ebikeStrip.position.set(3.0, 0.03, 5);
     this.envGroup.add(ebikeStrip);
 
-    // 潮汐电动车通道：自定义 GLSL 流动能量箭头着色器
     this.tidalShaderMat = createTidalLaneShader();
     this.tidalShaderMat.uniforms.uDir.value = reversePed ? 1.0 : -1.0;
     const tidalDeck = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 66), this.tidalShaderMat);
@@ -580,7 +735,6 @@ export class ThreeSceneRenderer {
     tidalDeck.position.set(8.8, 0.05, 5);
     this.envGroup.add(tidalDeck);
 
-    // 3D 可升降弹簧锥桶
     const coneGeo = new THREE.ConeGeometry(0.42, 1.1, 8);
     const coneMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.45 });
     for (const cz of [14.8, -14.2]) {
@@ -596,12 +750,12 @@ export class ThreeSceneRenderer {
     this.ewStopBarMat = new THREE.MeshStandardMaterial({
       color: 0x16c47f,
       emissive: 0x16c47f,
-      emissiveIntensity: 1.2,
+      emissiveIntensity: 1.5,
     });
     this.nsStopBarMat = new THREE.MeshStandardMaterial({
       color: 0xe5484d,
       emissive: 0xe5484d,
-      emissiveIntensity: 1.2,
+      emissiveIntensity: 1.5,
     });
 
     const ebStop = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.1, 11.4), this.ewStopBarMat);
@@ -756,9 +910,11 @@ export class ThreeSceneRenderer {
       roughness: 0.8,
     });
 
+    // 校内教学楼群与远景图书馆，让第一视角抬头拥有丰富校园天际线层次
     for (const [bx, bz, bw, bh, bd] of [
-      [-28, -42, 22, 14, 12],
-      [29, -43, 24, 16, 12],
+      [-28, -42, 22, 15, 12],
+      [29, -43, 24, 17, 12],
+      [0, -64, 30, 21, 14],
     ]) {
       const bldg = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), facadeMat);
       bldg.position.set(bx, bh / 2, bz);
@@ -791,7 +947,7 @@ export class ThreeSceneRenderer {
       new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.25,
+        emissiveIntensity: 0.3,
         roughness: 0.15,
         metalness: 0.6,
       })
@@ -932,7 +1088,7 @@ export class ThreeSceneRenderer {
     this.metroBeaconMat = new THREE.MeshStandardMaterial({
       color: 0x16c47f,
       emissive: 0x16c47f,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 1.3,
     });
     const beacon = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), this.metroBeaconMat);
     beacon.position.set(subX - 7.0, 6.7, subZ - 2.2);
@@ -1018,7 +1174,7 @@ export class ThreeSceneRenderer {
     const lampMat = new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
       emissive: 0xfde047,
-      emissiveIntensity: theme === 'sunny' ? 0.35 : 1.15,
+      emissiveIntensity: theme === 'sunny' ? 0.45 : 1.55,
     });
     for (const [lx, lz, dirZ] of [
       [-26, -13.3, 1],
@@ -1136,7 +1292,7 @@ export class ThreeSceneRenderer {
   }
 
   private buildRainSystem(): void {
-    const count = 420;
+    const count = 480;
     const positions = new Float32Array(count * 6);
     let seed = 4242;
     const rand = () => {
@@ -1145,15 +1301,15 @@ export class ThreeSceneRenderer {
     };
 
     for (let i = 0; i < count; i++) {
-      const x = (rand() - 0.5) * 92;
+      const x = (rand() - 0.5) * 96;
       const y = rand() * 34;
-      const z = (rand() - 0.5) * 92;
+      const z = (rand() - 0.5) * 96;
       const base = i * 6;
       positions[base] = x;
       positions[base + 1] = y;
       positions[base + 2] = z;
       positions[base + 3] = x - 0.55;
-      positions[base + 4] = y - 2.1;
+      positions[base + 4] = y - 2.2;
       positions[base + 5] = z + 0.25;
     }
 
@@ -1162,55 +1318,96 @@ export class ThreeSceneRenderer {
     const mat = new THREE.LineBasicMaterial({
       color: 0xe0f2fe,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.5,
     });
     this.rainLines = new THREE.LineSegments(geo, mat);
     this.rainPositions = positions;
     this.scene.add(this.rainLines);
   }
 
-  /**
-   * 每帧只读同步 SimState 到 3D 场景并渲染。
-   * 震屏偏移严格在 OrbitControls.update() 之后施加并在下一帧前还原，防止漂移。
-   */
   public syncAndRender(state: Readonly<SimState>, visualTimeSec: number, realDt: number): void {
     this.ensureThemeEnvironment(state.levelId);
     const level = LEVEL_CONFIGS[state.levelId];
 
-    // 先撤销上一帧施加的纯视觉震屏偏移，保证 OrbitControls 位置准确
-    this.camera.position.sub(this.appliedShakeOffset);
+    // 先还原上一帧叠加的纯视觉相机偏移（震屏 + 第一视角呼吸）
+    this.camera.position.sub(this.appliedCameraOffset);
 
-    // 帧率无关的指数阻尼相机过渡（threejs-animation: THREE.MathUtils.damp）
     if (this.transitionGoal) {
-      const lambda = 7.2;
+      const lambda = 6.8;
       this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, this.transitionGoal.pos.x, lambda, realDt);
       this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, this.transitionGoal.pos.y, lambda, realDt);
       this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, this.transitionGoal.pos.z, lambda, realDt);
       this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, this.transitionGoal.target.x, lambda, realDt);
       this.controls.target.y = THREE.MathUtils.damp(this.controls.target.y, this.transitionGoal.target.y, lambda, realDt);
       this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, this.transitionGoal.target.z, lambda, realDt);
-      if (this.camera.position.distanceTo(this.transitionGoal.pos) < 0.12) {
+      if (this.camera.position.distanceTo(this.transitionGoal.pos) < 0.14) {
         this.transitionGoal = null;
       }
     }
     this.controls.update();
 
-    // 以真实未缩放时间更新震屏与弹性弹簧，确保 hit-stop 期间震屏平滑回正
+    // 震屏 + 第一视角微弱呼吸起伏
     const shake = this.feel.update(realDt);
-    this.appliedShakeOffset.set(shake.offsetX, shake.offsetY, shake.offsetZ);
-    this.camera.position.add(this.appliedShakeOffset);
+    const isStreetActive = !this.ambientMode && this.activePresetName === 'street';
+    const breathY =
+      isStreetActive && !this.feel.reduceMotion ? Math.sin(visualTimeSec * 1.45) * 0.12 : 0;
+    this.appliedCameraOffset.set(shake.offsetX, shake.offsetY + breathY, shake.offsetZ);
+    this.camera.position.add(this.appliedCameraOffset);
 
-    // 更新 3D 粒子系统
+    // 第一视角手持荧光指挥棒状态与挥动弹簧动画
+    this.fpBatonPivot.visible = isStreetActive;
+    if (isStreetActive) {
+      this.batonSwingImpulse = THREE.MathUtils.damp(this.batonSwingImpulse, 0, 7.5, realDt);
+      const targetSwing = Math.sin(this.batonSwingImpulse * Math.PI) * 0.72;
+      this.batonSwingAngle = THREE.MathUtils.damp(this.batonSwingAngle, targetSwing, 16, realDt);
+      const idleSway = this.feel.reduceMotion ? 0 : Math.sin(visualTimeSec * 1.8) * 0.04;
+      this.fpBatonPivot.rotation.set(
+        0.24 - this.batonSwingAngle * 0.9,
+        -0.35 + idleSway,
+        0.18 + this.batonSwingAngle * 0.55
+      );
+      const phase = state.signal.phase;
+      const batonHex =
+        phase === 'ALL_RED'
+          ? 0xe5484d
+          : phase === 'EW_YELLOW' || phase === 'NS_YELLOW'
+            ? 0xf5b700
+            : 0x16c47f;
+      this.fpBatonGlowMat.color.setHex(batonHex);
+      this.fpBatonGlowMat.emissive.setHex(batonHex);
+    }
+
+    // 天空流云与体积晨曦光柱着色器推进
+    if (this.skyDomeMat) {
+      this.skyDomeMat.uniforms.uTime.value = visualTimeSec;
+    }
+    for (const mat of this.godRayMats) {
+      mat.uniforms.uTime.value = visualTimeSec;
+    }
+
+    // 飘浮晨尘 / 银杏秋叶微粒
+    if (this.ambientMotes && this.motePositions) {
+      const fallSpeed = this.moteMode === 'leaves' ? 2.4 : 0.35;
+      const driftX = this.moteMode === 'leaves' ? 1.8 : 0.55;
+      for (let i = 0; i < this.motePositions.length; i += 3) {
+        this.motePositions[i] += (driftX + Math.sin(visualTimeSec + i) * 0.4) * realDt;
+        this.motePositions[i + 1] -= fallSpeed * realDt;
+        if (this.motePositions[i + 1] < 0.6) {
+          this.motePositions[i + 1] = 19.5;
+          this.motePositions[i] = ((this.motePositions[i] + 38) % 76) - 38;
+        }
+      }
+      this.ambientMotes.geometry.attributes.position.needsUpdate = true;
+    }
+
     this.particles.update(realDt);
-
-    // 红绿灯灯珠 + 切灯弹性缩放
     this.updateSignals(state, level.reversePedestrianFlow);
+
     const gantryPop = this.feel.getPopScale('gantry');
     for (const g of this.gantries) {
       g.scale.set(gantryPop.sx, gantryPop.sy, gantryPop.sz);
     }
 
-    // 潮汐着色器平滑过渡 + 3D 锥桶阻尼升降动画
     const tidalActive = state.tidal.activeRemaining > 0;
     this.tidalActiveWeight = THREE.MathUtils.damp(
       this.tidalActiveWeight,
@@ -1229,7 +1426,6 @@ export class ThreeSceneRenderer {
       cone.position.y = 0.55 * this.coneLift;
     }
 
-    // 拥堵全息预警着色器阻尼淡入淡出
     for (const [laneId, entry] of this.congestionShaders) {
       const count = state.laneQueueCounts[laneId];
       const warn = count >= LANE_DEFS[laneId].congestionWarnCount;
@@ -1238,32 +1434,31 @@ export class ThreeSceneRenderer {
       entry.mat.uniforms.uIntensity.value = entry.weight;
     }
 
-    // 地铁站信标闪烁
     const waveNear = state.nextWaveSec - state.elapsedSec < 3.6;
     if (waveNear) {
-      const blink = this.feel.reduceMotion ? 1.3 : 0.75 + 0.85 * (0.5 + 0.5 * Math.sin(visualTimeSec * 8));
+      const blink = this.feel.reduceMotion
+        ? 1.5
+        : 0.9 + 1.0 * (0.5 + 0.5 * Math.sin(visualTimeSec * 8));
       this.metroBeaconMat.color.setHex(0xf5b700);
       this.metroBeaconMat.emissive.setHex(0xf5b700);
       this.metroBeaconMat.emissiveIntensity = blink;
     } else {
       this.metroBeaconMat.color.setHex(0x16c47f);
       this.metroBeaconMat.emissive.setHex(0x16c47f);
-      this.metroBeaconMat.emissiveIntensity = 0.72;
+      this.metroBeaconMat.emissiveIntensity = 1.1;
     }
 
-    // 雨天路面水圈着色器
     if (this.rainRippleMat) {
       this.rainRippleMat.uniforms.uTime.value = visualTimeSec;
     }
 
-    // 同步实体（含悬架点头、车轮转动、迈步动画与绿波 Shader 环）
     const animDt = realDt * this.feel.getTimeScale();
     this.syncEntities(state.entities, visualTimeSec, animDt);
     this.syncCat(state.cat, visualTimeSec);
     this.syncSecurityUncle(state.securityUncleTimer, visualTimeSec);
 
     if (this.rainLines && this.rainPositions) {
-      const speedY = 42 * realDt;
+      const speedY = 44 * realDt;
       const speedX = -8 * realDt;
       for (let i = 0; i < this.rainPositions.length; i += 6) {
         this.rainPositions[i] += speedX;
@@ -1275,8 +1470,8 @@ export class ThreeSceneRenderer {
           const dx = this.rainPositions[i] - this.rainPositions[i + 3];
           const dz = this.rainPositions[i + 2] - this.rainPositions[i + 5];
           this.rainPositions[i + 1] = resetY;
-          this.rainPositions[i + 4] = resetY - 2.1;
-          this.rainPositions[i] = ((this.rainPositions[i] + 46) % 92) - 46;
+          this.rainPositions[i + 4] = resetY - 2.2;
+          this.rainPositions[i] = ((this.rainPositions[i] + 48) % 96) - 48;
           this.rainPositions[i + 3] = this.rainPositions[i] - dx;
           this.rainPositions[i + 5] = this.rainPositions[i + 2] - dz;
         }
@@ -1284,7 +1479,12 @@ export class ThreeSceneRenderer {
       this.rainLines.geometry.attributes.position.needsUpdate = true;
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // 正常态启用 UnrealBloomPass 电影光学辉光；减弱动态模式下直出避免闪烁
+    if (this.feel.reduceMotion) {
+      this.renderer.render(this.scene, this.camera);
+    } else {
+      this.composer.render();
+    }
   }
 
   private updateSignals(state: Readonly<SimState>, reversePed: boolean): void {
@@ -1295,14 +1495,14 @@ export class ThreeSceneRenderer {
     const nsYellow = phase === 'NS_YELLOW';
 
     for (const lamp of this.ewLamps) {
-      lamp.green.emissiveIntensity = ewGreen ? 2.5 : 0.05;
-      lamp.yellow.emissiveIntensity = ewYellow ? 2.5 : 0.05;
-      lamp.red.emissiveIntensity = !ewGreen && !ewYellow ? 2.2 : 0.05;
+      lamp.green.emissiveIntensity = ewGreen ? 2.6 : 0.05;
+      lamp.yellow.emissiveIntensity = ewYellow ? 2.6 : 0.05;
+      lamp.red.emissiveIntensity = !ewGreen && !ewYellow ? 2.4 : 0.05;
     }
     for (const lamp of this.nsLamps) {
-      lamp.green.emissiveIntensity = nsGreen ? 2.5 : 0.05;
-      lamp.yellow.emissiveIntensity = nsYellow ? 2.5 : 0.05;
-      lamp.red.emissiveIntensity = !nsGreen && !nsYellow ? 2.2 : 0.05;
+      lamp.green.emissiveIntensity = nsGreen ? 2.6 : 0.05;
+      lamp.yellow.emissiveIntensity = nsYellow ? 2.6 : 0.05;
+      lamp.red.emissiveIntensity = !nsGreen && !nsYellow ? 2.4 : 0.05;
     }
 
     const ewHex = ewGreen ? 0x16c47f : ewYellow ? 0xf5b700 : 0xe5484d;
@@ -1341,7 +1541,6 @@ export class ThreeSceneRenderer {
       bundle.group.position.set(wx, 0.05, wz);
       bundle.group.rotation.y = rotY;
 
-      // 程序化二次动画：刹车点头 / 起步抬头悬架俯仰 + 车轮转速
       const accel = dt > 0.001 ? (e.speed - bundle.prevSpeed) / dt : 0;
       bundle.prevSpeed = e.speed;
 
@@ -1361,14 +1560,13 @@ export class ThreeSceneRenderer {
       }
 
       if (bundle.brakeMat) {
-        bundle.brakeMat.emissiveIntensity = e.speed < 8 || accel < -45 ? 2.4 : 0.15;
+        bundle.brakeMat.emissiveIntensity = e.speed < 8 || accel < -45 ? 2.5 : 0.15;
       }
 
       if (bundle.ebikeFrameMat) {
         bundle.ebikeFrameMat.color.setHex(e.lane === 'NS_TIDAL' ? 0x16c47f : 0x0ea5e9);
       }
 
-      // 学生迈步与身体起伏（阻尼回正）
       if (bundle.leftLeg && bundle.rightLeg && bundle.bodyPivot) {
         const moving = e.speed > 5;
         const targetStride = moving ? Math.sin(t * 14 + e.colorVariant) * 0.48 : 0;
@@ -1390,7 +1588,6 @@ export class ThreeSceneRenderer {
         }
       }
 
-      // 校巴自定义 GLSL 脉冲光环 + 绿波激活弹性 Pop
       if (
         e.kind === 'bus' &&
         bundle.busHaloMesh &&
@@ -1447,7 +1644,6 @@ export class ThreeSceneRenderer {
     this.catBundle.group.position.set(wx, hopY, wz);
     this.catBundle.group.rotation.y = cat.axis === 'EW' ? Math.PI / 2 : 0;
 
-    // 奔跑挤压拉伸或被点赶走时的弹性 Pop
     if (fleeing) {
       const stretch = 1 + Math.sin(t * 22) * 0.22;
       this.catBundle.bodyPivot.scale.set(1 / Math.sqrt(stretch), stretch, 1 / Math.sqrt(stretch));
@@ -1512,6 +1708,7 @@ export class ThreeSceneRenderer {
   public dispose(): void {
     this.controls.dispose();
     this.particles.dispose();
+    this.disposeObject(this.fpBatonPivot);
     this.disposeGroup(this.envGroup);
     this.disposeGroup(this.entityGroup);
     if (this.catBundle) this.disposeObject(this.catBundle.group);
@@ -1520,6 +1717,11 @@ export class ThreeSceneRenderer {
       this.rainLines.geometry.dispose();
       (this.rainLines.material as THREE.Material).dispose();
     }
+    if (this.ambientMotes) {
+      this.ambientMotes.geometry.dispose();
+      (this.ambientMotes.material as THREE.Material).dispose();
+    }
+    this.composer.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

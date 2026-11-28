@@ -223,15 +223,24 @@ export function createRainRippleShader(): THREE.ShaderMaterial {
 }
 
 /**
- * 5. 天空渐变穹顶 GLSL 着色器（晨曦暖金 / 阴雨冷灰 / 放假夕阳金橘）
+ * 5. 天空渐变穹顶 GLSL 着色器（晨曦太阳光晕 + 缓动流云 + 三套天气氛围）
  */
-export function createSkyDomeShader(topHex: number, horizonHex: number): THREE.ShaderMaterial {
+export function createSkyDomeShader(
+  topHex: number,
+  horizonHex: number,
+  sunHex = 0xfff3c4,
+  sunDir = new THREE.Vector3(0.55, 0.34, -0.76).normalize()
+): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
+      uTime: { value: 0 },
       uTopColor: { value: new THREE.Color(topHex) },
       uHorizonColor: { value: new THREE.Color(horizonHex) },
+      uSunColor: { value: new THREE.Color(sunHex) },
+      uSunDir: { value: sunDir.clone() },
+      uSunStrength: { value: 1.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vLocalPos;
@@ -241,14 +250,92 @@ export function createSkyDomeShader(topHex: number, horizonHex: number): THREE.S
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform float uTime;
       uniform vec3 uTopColor;
       uniform vec3 uHorizonColor;
+      uniform vec3 uSunColor;
+      uniform vec3 uSunDir;
+      uniform float uSunStrength;
       varying vec3 vLocalPos;
 
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
       void main() {
-        float h = clamp(vLocalPos.y * 1.65, 0.0, 1.0);
+        vec3 dir = normalize(vLocalPos);
+        float h = clamp(dir.y * 1.65, 0.0, 1.0);
         vec3 col = mix(uHorizonColor, uTopColor, smoothstep(0.0, 1.0, h));
+
+        // 柔和流云剪影
+        if (dir.y > 0.04) {
+          vec2 cloudUv = dir.xz / (dir.y + 0.32) * 1.4 + vec2(uTime * 0.012, uTime * 0.005);
+          float n = noise(cloudUv) * 0.65 + noise(cloudUv * 2.2) * 0.35;
+          float cloudMask = smoothstep(0.56, 0.82, n) * smoothstep(0.04, 0.25, dir.y);
+          col = mix(col, mix(uHorizonColor, vec3(1.0), 0.72), cloudMask * 0.34);
+        }
+
+        // 晨曦太阳光晕与软盘
+        float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
+        float sunDisc = smoothstep(0.9965, 0.9992, sunDot);
+        float sunGlow = pow(sunDot, 14.0) * 0.42 + pow(sunDot, 80.0) * 0.55;
+        col += uSunColor * (sunDisc * 1.4 + sunGlow) * uSunStrength;
+
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+
+/**
+ * 6. 晨曦体积光柱（丁达尔效应）GLSL 着色器，营造站在南门口迎着早八朝阳的临场感
+ */
+export function createGodRayShader(hexColor: number, opacity = 0.2): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(hexColor) },
+      uOpacity: { value: opacity },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      void main() {
+        // 顶部强、底部自然消散，左右柔和羽化
+        float edgeX = 1.0 - abs(vUv.x - 0.5) * 2.0;
+        float horizFade = pow(clamp(edgeX, 0.0, 1.0), 1.8);
+        float vertFade = smoothstep(0.0, 0.45, vUv.y) * (1.0 - smoothstep(0.75, 1.0, vUv.y));
+        float rays = 0.72 + 0.28 * sin(vUv.x * 16.0 + uTime * 0.45);
+        float alpha = horizFade * vertFade * rays * uOpacity;
+        if (alpha < 0.005) discard;
+        gl_FragColor = vec4(uColor, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }

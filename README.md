@@ -36,9 +36,9 @@
 ## 技术架构
 
 - **前端栈**：React 18 + Vite 6 + TypeScript + Tailwind CSS + **Three.js（WebGL 3D 实时沙盘 + OrbitControls）** + **Lucide Icons** + **canvas-confetti** + WebAudio API + Vitest
-- **3D 视觉与交互亮点**：
-  - 3/4 微缩沙盘 / 45° 都市立体 / 高空指挥官三视角一键切换，并支持鼠标/触屏自由拖拽旋转与滚轮缩放。
-  - 实时软阴影（`PCFSoftShadowMap`）、程序化沥青/红砖/石砖 PBR 贴图、发光悬臂红绿灯、可升降潮汐锥桶、3D 雨滴粒子与湿滑反光路面、3D 射线拾取（点 3D 校巴/橘猫/灯柱直接互动）。
+- **3D 视觉与沉浸交互亮点**：
+  - 支持 **现场第一视角（手持发光交通指挥棒 + 呼吸起伏） / 3/4 微缩沙盘 / 45° 都市立体 / 高空俯视** 四视角一键切换（快捷键 `V`），并支持鼠标/触屏自由拖拽旋转与滚轮缩放。
+  - 引入 `UnrealBloomPass` 光学辉光、GLSL 晨曦体积丁达尔光柱、天空流云与太阳光晕、潮汐流动能量箭头 Shader、斜纹拥堵全息预警、雨天沥青涟漪、飘浮晨尘与银杏落叶，搭配 WebAudio 合成的校园晨风鸟鸣 / 雨声环境音景。
 - **模拟与渲染彻底分离**：
   - `src/sim/` 为零 DOM/React/Three.js 依赖的纯 TypeScript 模拟层，核心为纯函数 `step(state, inputs, dt) -> state`（固定 30Hz 步长）。
   - 内置可序列化 Mulberry32 种子 PRNG（`src/sim/prng.ts`），**同一种子 + 同一串操作 = 逐比特完全一致的结果**。

@@ -29,7 +29,7 @@ const ReportModal = lazy(() => import('./components/ReportModal'));
 type AppScreen = 'start' | 'playing';
 type ModalLayer = 'none' | 'pause' | 'report';
 
-const CAMERA_ORDER: readonly CameraPreset[] = ['diorama', 'isometric', 'tactical'];
+const CAMERA_ORDER: readonly CameraPreset[] = ['street', 'diorama', 'isometric', 'tactical'];
 
 function getInitialReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -42,7 +42,7 @@ export default function App() {
   const [selectedLevel, setSelectedLevel] = useState<LevelId>('regular');
   const [muted, setMuted] = useState(false);
   const [reduceMotion, setReduceMotion] = useState<boolean>(getInitialReducedMotion);
-  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('diorama');
+  const [cameraPreset, setCameraPreset] = useState<CameraPreset>('street');
   const [bestTitles, setBestTitles] = useState<Partial<Record<LevelId, string>>>({});
   const [tutorialSeenOnce, setTutorialSeenOnce] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -70,7 +70,9 @@ export default function App() {
 
   useEffect(() => {
     modalLayerRef.current = modalLayer;
-  }, [modalLayer]);
+    const active = screen === 'playing' && modalLayer === 'none' && !hud.finished;
+    soundEngine.syncAmbience(hud.levelId, active, hud.ewWarn);
+  }, [modalLayer, screen, hud.finished, hud.levelId, hud.ewWarn]);
 
   useEffect(() => {
     rendererRef.current?.setReduceMotion(reduceMotion);
@@ -121,14 +123,15 @@ export default function App() {
       visualTimeRef.current = 0;
       rendererRef.current?.feel.reset();
       rendererRef.current?.setAmbientPreviewMode(false);
-      rendererRef.current?.setCameraPreset('diorama');
-      setCameraPreset('diorama');
+      rendererRef.current?.setCameraPreset('street');
+      setCameraPreset('street');
       setSelectedLevel(levelId);
       setModalLayer('none');
       setFinishedSnapshot(null);
       setHud(extractHudSnapshot(fresh, findEligiblePriorityBus(fresh) !== undefined));
       setScreen('playing');
       soundEngine.playSignalClick();
+      soundEngine.syncAmbience(levelId, true, false);
     },
     [tutorialSeenOnce]
   );

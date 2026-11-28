@@ -94,6 +94,7 @@ export function extractHudSnapshot(state: SimState, hasApproachingBus: boolean):
 }
 
 const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
+  { id: 'street', label: '现场视角' },
   { id: 'diorama', label: '3/4 沙盘' },
   { id: 'isometric', label: '45° 立体' },
   { id: 'tactical', label: '高空俯视' },
@@ -307,11 +308,13 @@ export const ControlDeck: React.FC<ControlDeckProps> = React.memo(
       (hud.hasApproachingBus && hud.busPriorityUsesLeft > 0);
 
     const camLabel =
-      cameraPreset === 'diorama'
-        ? '3/4 沙盘'
-        : cameraPreset === 'isometric'
-          ? '45° 立体'
-          : '高空俯视';
+      cameraPreset === 'street'
+        ? '现场视角'
+        : cameraPreset === 'diorama'
+          ? '3/4 沙盘'
+          : cameraPreset === 'isometric'
+            ? '45° 立体'
+            : '高空俯视';
 
     return (
       <div className="w-full max-w-xl lg:max-w-sm mx-auto px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-1 space-y-2 shrink-0">
