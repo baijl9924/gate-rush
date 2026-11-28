@@ -1,413 +1,352 @@
-import type { LevelId, SimEvent } from '../sim/types';
-
 /**
- * 零外部音频资源的纯 WebAudio 合成音效 + 身临其境校园环境音景引擎：
- * - 事件音效：哨声、上课铃、校巴喇叭、猫叫、潮汐流光、切灯提示；
- * - 持续环境音景：晨风与清晨鸟鸣（第1关）/ 雨滴淅沥与偶发闷雷（第2关）/ 秋风与轻盈校园噪底（第3关）；
- * - 拥堵催促喇叭：东西主路排长队时偶发克制短鸣，还原早八校门口真实听觉压迫感。
+ * 纯代码 WebAudio API 赛博 Synthwave 音画同步合成器（零外部音频文件）：
+ * - 实时暴露 beatPulse (0..1)，每一拍底鼓同步驱动 3D GPU 光纤电路板与巨型霓虹环律动！
+ * - 量子涡轮推进嗡鸣 + 数据风啸 + 电弧雨声
+ * - 136–156 BPM 赛博 Synthwave 节拍器 + 全套科幻粒子音效（擦肩多普勒、液冷晶体、全息电猫、防火墙告警、200 OK 胜利和弦）
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
 
-  // 环境音景节点
-  private ambientSource: AudioBufferSourceNode | null = null;
-  private ambientFilter: BiquadFilterNode | null = null;
-  private ambientGain: GainNode | null = null;
-  private ambientTheme: 'sunny' | 'rainy' | 'holiday' | null = null;
-  private ambientRunning = false;
-  private lastBirdTime = 0;
-  private lastCongestionHornTime = 0;
+  private motorRunning = false;
+  private motorOsc: OscillatorNode | null = null;
+  private motorGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
+
+  private beatStep = 0;
+  private beatAccum = 0;
+  private beatPulse = 0; // 0..1 供 3D 渲染器实时读取实现音画共振！
+
+  private ensureContext(): AudioContext | null {
+    if (this.muted) return null;
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        this.ctx = new AudioCtx();
+      } catch {
+        return null;
+      }
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
 
   public isMuted(): boolean {
     return this.muted;
   }
 
-  public setMuted(mute: boolean): void {
-    this.muted = mute;
-    this.syncAmbientVolume();
+  public setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (muted) this.silenceContinuous();
   }
 
   public toggleMute(): boolean {
-    this.muted = !this.muted;
-    this.syncAmbientVolume();
+    this.setMuted(!this.muted);
     return this.muted;
   }
 
   public unlock(): void {
-    if (typeof window === 'undefined') return;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {
-        // 忽略移动端尚未交互前的 resume 拒绝
-      });
-    }
+    this.ensureContext();
   }
 
-  private getContext(): AudioContext | null {
-    if (this.muted) return null;
-    if (!this.ctx) this.unlock();
-    if (!this.ctx || this.ctx.state !== 'running') return null;
-    return this.ctx;
+  public getBeatPulse(): number {
+    return this.beatPulse;
   }
 
-  /**
-   * 同步场景环境音景（开局自动渐变淡入，暂停/静音或结束柔和淡出）。
-   */
-  public syncAmbience(
-    levelId: LevelId,
-    active: boolean,
-    ewCongested = false
-  ): void {
-    const theme = levelId === 'rainy' ? 'rainy' : levelId === 'holiday' ? 'holiday' : 'sunny';
-    this.ambientRunning = active;
+  private ensureContinuousNodes(ctx: AudioContext): void {
+    if (this.motorRunning) return;
+    this.motorRunning = true;
 
-    if (!active || this.muted) {
-      this.syncAmbientVolume();
-      return;
-    }
+    const osc = ctx.createOscillator();
+    const motorFilter = ctx.createBiquadFilter();
+    const mGain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 110;
+    motorFilter.type = 'lowpass';
+    motorFilter.frequency.value = 380;
+    mGain.gain.value = 0.0001;
+    osc.connect(motorFilter).connect(mGain).connect(ctx.destination);
+    osc.start();
+    this.motorOsc = osc;
+    this.motorGain = mGain;
 
-    const ctx = this.getContext();
-    if (!ctx) return;
-
-    if (!this.ambientSource || !this.ambientFilter || !this.ambientGain) {
-      this.setupAmbientLoop(ctx);
-    }
-
-    if (this.ambientTheme !== theme && this.ambientFilter) {
-      this.ambientTheme = theme;
-      const now = ctx.currentTime;
-      if (theme === 'rainy') {
-        // 雨滴淅沥中高频白噪滤波
-        this.ambientFilter.type = 'bandpass';
-        this.ambientFilter.frequency.setTargetAtTime(1450, now, 0.25);
-        this.ambientFilter.Q.setTargetAtTime(0.65, now, 0.25);
-      } else if (theme === 'holiday') {
-        // 秋风轻拂中低频
-        this.ambientFilter.type = 'lowpass';
-        this.ambientFilter.frequency.setTargetAtTime(520, now, 0.25);
-        this.ambientFilter.Q.setTargetAtTime(0.9, now, 0.25);
-      } else {
-        // 暖阳早高峰轻风 + 远景城市低噪
-        this.ambientFilter.type = 'lowpass';
-        this.ambientFilter.frequency.setTargetAtTime(420, now, 0.25);
-        this.ambientFilter.Q.setTargetAtTime(0.8, now, 0.25);
-      }
-    }
-
-    this.syncAmbientVolume();
-
-    // 周期性环境细节点缀：晴朗清晨鸟鸣 / 拥堵时社会车辆短按喇叭
-    const now = ctx.currentTime;
-    if (theme === 'sunny' && now - this.lastBirdTime > 6.5) {
-      this.lastBirdTime = now;
-      this.playMorningBirdChirp(ctx);
-    }
-    if (ewCongested && now - this.lastCongestionHornTime > 4.2) {
-      this.lastCongestionHornTime = now;
-      this.playShortTrafficHonk(ctx);
-    }
-  }
-
-  private setupAmbientLoop(ctx: AudioContext): void {
-    const duration = 3.0;
-    const length = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-
-    // 粉红噪声近似（比白噪温润得多，适合晨风与雨声）
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
     let b0 = 0;
     let b1 = 0;
     let b2 = 0;
-    let seed = 202608;
-    for (let i = 0; i < length; i++) {
-      seed = (seed * 16807) % 2147483647;
-      const white = ((seed - 1) / 2147483646) * 2 - 1;
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.95 * b2 + white * 0.048;
-      data[i] = (b0 + b1 + b2 + white * 0.04) * 0.55;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + w * 0.04;
+      b1 = 0.985 * b1 + w * 0.06;
+      b2 = 0.95 * b2 + w * 0.1;
+      data[i] = (b0 + b1 + b2 + w * 0.08) * 0.45;
     }
 
-    const src = ctx.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
+    const windSrc = ctx.createBufferSource();
+    windSrc.buffer = buf;
+    windSrc.loop = true;
+    const wFilter = ctx.createBiquadFilter();
+    wFilter.type = 'bandpass';
+    wFilter.frequency.value = 600;
+    wFilter.Q.value = 0.9;
+    const wGain = ctx.createGain();
+    wGain.gain.value = 0.0001;
+    windSrc.connect(wFilter).connect(wGain).connect(ctx.destination);
+    windSrc.start();
+    this.windFilter = wFilter;
+    this.windGain = wGain;
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 460;
-
-    const gain = ctx.createGain();
-    gain.gain.value = 0.0001;
-
-    src.connect(filter).connect(gain).connect(ctx.destination);
-    src.start();
-
-    this.ambientSource = src;
-    this.ambientFilter = filter;
-    this.ambientGain = gain;
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = buf;
+    rainSrc.loop = true;
+    const rFilter = ctx.createBiquadFilter();
+    rFilter.type = 'highpass';
+    rFilter.frequency.value = 1600;
+    const rGain = ctx.createGain();
+    rGain.gain.value = 0.0001;
+    rainSrc.connect(rFilter).connect(rGain).connect(ctx.destination);
+    rainSrc.start();
+    this.rainGain = rGain;
   }
 
-  private syncAmbientVolume(): void {
-    if (!this.ctx || !this.ambientGain) return;
+  private silenceContinuous(): void {
+    if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const target =
-      !this.ambientRunning || this.muted
-        ? 0.0001
-        : this.ambientTheme === 'rainy'
-          ? 0.085
-          : 0.038;
-    this.ambientGain.gain.setTargetAtTime(target, now, 0.22);
+    this.motorGain?.gain.setTargetAtTime(0.0001, now, 0.06);
+    this.windGain?.gain.setTargetAtTime(0.0001, now, 0.06);
+    this.rainGain?.gain.setTargetAtTime(0.0001, now, 0.06);
   }
 
-  private playMorningBirdChirp(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    [0, 0.14].forEach((offset, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      const base = i === 0 ? 2480 : 2820;
-      osc.frequency.setValueAtTime(base, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(base * 1.24, now + offset + 0.055);
-      osc.frequency.exponentialRampToValueAtTime(base * 0.94, now + offset + 0.1);
-      gain.gain.setValueAtTime(0.018, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + offset + 0.11);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.12);
-    });
-  }
+  public syncRideAudio(params: {
+    active: boolean;
+    speedMps: number;
+    boosting: boolean;
+    fever: boolean;
+    urgent: boolean;
+    realm: 'emerald' | 'neonrain' | 'inferno';
+    dt: number;
+  }): void {
+    const dt = Math.min(0.1, Math.max(0, params.dt));
+    // 衰减视觉律动脉冲
+    this.beatPulse = Math.max(0, this.beatPulse - dt * 3.8);
 
-  private playShortTrafficHonk(ctx: AudioContext): void {
-    const now = ctx.currentTime;
-    for (const freq of [392, 493.88]) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.025, now);
-      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.15);
-    }
-  }
-
-  public playEvents(events: readonly SimEvent[]): void {
-    for (const ev of events) {
-      switch (ev.type) {
-        case 'SIGNAL_SWITCH':
-          this.playSignalClick();
-          break;
-        case 'TIDAL_OPEN':
-          this.playTidalSwoosh();
-          break;
-        case 'BUS_APPROACH':
-          this.playBusHorn();
-          break;
-        case 'BUS_PRIORITY':
-          this.playBusGreenWave();
-          break;
-        case 'BUS_PASSED_ONTIME':
-          this.playSuccessChime();
-          break;
-        case 'CAT_APPEAR':
-          this.playMeow(false);
-          break;
-        case 'CAT_SHOOED':
-          this.playMeow(true);
-          break;
-        case 'DEADLOCK_CLEARED':
-          this.playWhistle();
-          break;
-        case 'GAME_FINISHED':
-          this.playSchoolBell();
-          break;
-        case 'SUBWAY_WAVE':
-          this.playSubwayChime();
-          break;
+    const bpm = params.urgent ? 156 : params.fever || params.boosting ? 148 : 136;
+    const stepDur = 60 / bpm / 4;
+    this.beatAccum += dt;
+    let stepped = false;
+    if (this.beatAccum >= stepDur) {
+      this.beatAccum -= stepDur;
+      stepped = true;
+      if (this.beatStep % 4 === 0) {
+        this.beatPulse = 1.0; // 静音或预览模式也同步提供 3D 音画律动脉冲！
       }
+      this.beatStep = (this.beatStep + 1) % 32;
+    }
+
+    if (this.muted || !params.active) {
+      this.silenceContinuous();
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state !== 'running') return;
+    this.ensureContinuousNodes(ctx);
+
+    const now = ctx.currentTime;
+    const speedNorm = Math.max(0, Math.min(1.5, (params.speedMps - 10) / 30));
+
+    // 量子光梭离子推进器低鸣
+    const targetFreq = 86 + speedNorm * 175 + (params.boosting ? 95 : 0);
+    this.motorOsc?.frequency.setTargetAtTime(targetFreq, now, 0.05);
+    this.motorGain?.gain.setTargetAtTime(0.015 + speedNorm * 0.014, now, 0.08);
+
+    this.windFilter?.frequency.setTargetAtTime(
+      480 + speedNorm * 1050 + (params.boosting ? 600 : 0),
+      now,
+      0.06
+    );
+    this.windGain?.gain.setTargetAtTime(
+      0.01 + speedNorm * 0.028 + (params.boosting ? 0.036 : 0),
+      now,
+      0.07
+    );
+
+    this.rainGain?.gain.setTargetAtTime(params.realm === 'neonrain' ? 0.034 : 0.0001, now, 0.12);
+
+    if (stepped) {
+      this.playBeatStep(ctx, (this.beatStep + 31) % 32, params.fever || params.boosting, params.urgent);
     }
   }
 
-  public playSignalClick(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
+  private playBeatStep(ctx: AudioContext, step: number, intense: boolean, urgent: boolean): void {
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(640, now);
-    osc.frequency.exponentialRampToValueAtTime(920, now + 0.06);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.09);
-  }
+    if (step % 4 === 0) {
+      const kick = ctx.createOscillator();
+      const kg = ctx.createGain();
+      kick.type = 'sine';
+      kick.frequency.setValueAtTime(145, now);
+      kick.frequency.exponentialRampToValueAtTime(40, now + 0.095);
+      kg.gain.setValueAtTime(intense ? 0.1 : 0.078, now);
+      kg.gain.exponentialRampToValueAtTime(0.0001, now + 0.115);
+      kick.connect(kg).connect(ctx.destination);
+      kick.start(now);
+      kick.stop(now + 0.125);
+    }
 
-  public playTidalSwoosh(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
-      gain.gain.setValueAtTime(0.095, now + idx * 0.055);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.14);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now + idx * 0.055);
-      osc.stop(now + idx * 0.055 + 0.15);
-    });
-  }
+    if (step % 4 === 2) {
+      const hat = ctx.createOscillator();
+      const hg = ctx.createGain();
+      hat.type = 'square';
+      hat.frequency.setValueAtTime(urgent ? 1020 : 840, now);
+      hg.gain.setValueAtTime(intense ? 0.022 : 0.014, now);
+      hg.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+      hat.connect(hg).connect(ctx.destination);
+      hat.start(now);
+      hat.stop(now + 0.04);
+    }
 
-  public playBusHorn(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    for (const offset of [0, 0.16]) {
-      for (const freq of [311, 392]) {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, now + offset);
-        gain.gain.setValueAtTime(0.04, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.11);
-        osc.connect(gain).connect(ctx.destination);
-        osc.start(now + offset);
-        osc.stop(now + offset + 0.12);
-      }
+    // D 小调赛博 Synthwave 滚动贝斯（Dm - Bb - C - Am）
+    if (step % 2 === 0) {
+      const bar = Math.floor(step / 8);
+      const roots = [73.42, 58.27, 65.41, 110.0];
+      const oct = step % 4 === 2 ? 2 : 1;
+      const freq = roots[bar % 4] * oct;
+
+      const bass = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const bg = ctx.createGain();
+      bass.type = 'sawtooth';
+      bass.frequency.setValueAtTime(freq, now);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(intense ? 920 : 520, now);
+      bg.gain.setValueAtTime(intense ? 0.048 : 0.034, now);
+      bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+      bass.connect(filter).connect(bg).connect(ctx.destination);
+      bass.start(now);
+      bass.stop(now + 0.12);
+    }
+
+    if ((intense || urgent) && step % 2 === 1) {
+      const arp = [587.33, 698.46, 880.0, 1046.5, 880.0, 698.46, 659.25, 880.0];
+      const note = arp[step % arp.length];
+      const lead = ctx.createOscillator();
+      const lg = ctx.createGain();
+      lead.type = 'triangle';
+      lead.frequency.setValueAtTime(note, now);
+      lg.gain.setValueAtTime(0.026, now);
+      lg.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+      lead.connect(lg).connect(ctx.destination);
+      lead.start(now);
+      lead.stop(now + 0.1);
     }
   }
 
-  public playBusGreenWave(): void {
-    const ctx = this.getContext();
+  private playTone(
+    freq: number,
+    endFreq: number,
+    dur: number,
+    type: OscillatorType,
+    vol: number,
+    delay = 0
+  ): void {
+    const ctx = this.ensureContext();
     if (!ctx) return;
-    const now = ctx.currentTime;
-    const freqs = [587.33, 880, 1174.66];
-    freqs.forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(f, now + i * 0.06);
-      gain.gain.setValueAtTime(0.105, now + i * 0.06);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.18);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now + i * 0.06);
-      osc.stop(now + i * 0.06 + 0.2);
-    });
-  }
-
-  public playSuccessChime(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
+    const t0 = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(880, now);
-    osc.frequency.setValueAtTime(1174.66, now + 0.08);
-    gain.gain.setValueAtTime(0.075, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.23);
-  }
-
-  public playMeow(fleeing: boolean): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    if (fleeing) {
-      osc.frequency.setValueAtTime(680, now);
-      osc.frequency.exponentialRampToValueAtTime(1060, now + 0.08);
-      osc.frequency.exponentialRampToValueAtTime(520, now + 0.22);
-    } else {
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(760, now + 0.12);
-      osc.frequency.exponentialRampToValueAtTime(460, now + 0.3);
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
     }
-    gain.gain.setValueAtTime(0.12, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (fleeing ? 0.24 : 0.32));
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(vol, t0 + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.34);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.02);
   }
 
-  public playWhistle(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const lfo = ctx.createOscillator();
-    const lfoGain = ctx.createGain();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(2650, now);
-    lfo.type = 'sine';
-    lfo.frequency.setValueAtTime(28, now);
-    lfoGain.gain.setValueAtTime(130, now);
-
-    lfo.connect(lfoGain).connect(osc.frequency);
-    gain.gain.setValueAtTime(0.11, now);
-    gain.gain.setValueAtTime(0.11, now + 0.32);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-
-    osc.connect(gain).connect(ctx.destination);
-    lfo.start(now);
-    osc.start(now);
-    lfo.stop(now + 0.5);
-    osc.stop(now + 0.5);
+  public playNearMiss(combo: number, isFirewall = false): void {
+    const pitchBoost = Math.min(10, combo) * 62;
+    this.playTone(540, 160, 0.15, 'sawtooth', 0.052, 0);
+    this.playTone(580 + pitchBoost, 920 + pitchBoost, 0.14, 'triangle', 0.095, 0.025);
+    if (isFirewall) {
+      this.playTone(170, 145, 0.2, 'sawtooth', 0.055, 0.01);
+    }
   }
 
-  public playSchoolBell(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const melody = [659.25, 523.25, 587.33, 392.0, 392.0, 587.33, 659.25, 523.25];
-    melody.forEach((freq, i) => {
-      const start = now + i * 0.16;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(0.11, start);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.3);
+  public playBoostStart(): void {
+    this.playTone(210, 1180, 0.34, 'sawtooth', 0.085, 0);
+    this.playTone(420, 1560, 0.28, 'triangle', 0.065, 0.04);
+  }
+
+  public playJump(): void {
+    this.playTone(280, 720, 0.13, 'triangle', 0.085, 0);
+  }
+
+  public playLand(): void {
+    this.playTone(165, 62, 0.085, 'sine', 0.085, 0);
+  }
+
+  public playGlitchVault(): void {
+    // 赛博电音喵 + 跃迁和弦
+    this.playTone(760, 1180, 0.1, 'sine', 0.075, 0);
+    this.playTone(1180, 680, 0.12, 'triangle', 0.07, 0.09);
+    this.playTone(980, 1480, 0.18, 'triangle', 0.08, 0.11);
+  }
+
+  public playPickupCrystal(): void {
+    this.playTone(680, 1020, 0.09, 'triangle', 0.09, 0);
+    this.playTone(1020, 1540, 0.16, 'triangle', 0.095, 0.07);
+  }
+
+  public playPickupRoot(): void {
+    this.playTone(523, 659, 0.09, 'triangle', 0.09, 0);
+    this.playTone(659, 784, 0.09, 'triangle', 0.09, 0.07);
+    this.playTone(784, 1175, 0.2, 'triangle', 0.1, 0.14);
+  }
+
+  public playFeverStart(): void {
+    [587.33, 739.99, 880, 1174.66].forEach((f, idx) => {
+      this.playTone(f, f * 1.03, 0.16, 'sawtooth', 0.065, idx * 0.05);
     });
   }
 
-  public playSubwayChime(): void {
-    const ctx = this.getContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    [523.25, 659.25].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
-      gain.gain.setValueAtTime(0.065, now + idx * 0.12);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.18);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(now + idx * 0.12);
-      osc.stop(now + idx * 0.12 + 0.2);
+  public playCrash(): void {
+    this.playTone(980, 190, 0.26, 'sawtooth', 0.08, 0);
+    this.playTone(125, 36, 0.28, 'square', 0.12, 0.02);
+  }
+
+  public playSmash(): void {
+    this.playTone(300, 780, 0.15, 'square', 0.07, 0);
+    this.playTone(600, 1240, 0.14, 'triangle', 0.08, 0.05);
+  }
+
+  public playBlockPenalty(): void {
+    this.playTone(440, 320, 0.14, 'square', 0.065, 0);
+    this.playTone(320, 220, 0.18, 'square', 0.065, 0.14);
+  }
+
+  public playFinishWin(): void {
+    [587.33, 739.99, 880, 1174.66, 1479.98].forEach((f, idx) => {
+      this.playTone(f, f, 0.24, 'triangle', 0.1, idx * 0.07);
     });
+  }
+
+  public playFinishTimeout(): void {
+    for (let i = 0; i < 3; i++) {
+      this.playTone(420, 210, 0.18, 'sawtooth', 0.075, i * 0.2);
+    }
   }
 }
 

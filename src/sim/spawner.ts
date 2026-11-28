@@ -1,266 +1,346 @@
 import {
-  CAT_ENTER_DURATION_SEC,
-  ENTITY_SPECS,
-  GAME_DURATION_SEC,
-  LANE_DEFS,
-  SPAWN_SAFE_CLEARANCE,
-  WORLD_SIZE,
+  INTERSECTION_SPACING,
+  LANE_CENTERS,
+  LANE_COUNT,
+  SPAWN_AHEAD_MAX,
 } from '../config/constants';
-import type { LevelConfig } from '../config/levels';
-import { getEffectiveLane } from './conflict';
+import { getIntensityAtProgress, LevelConfig } from '../config/levels';
 import { nextRandom, nextRandomInt, nextRandomRange } from './prng';
-import type { CatState, EntityKind, LaneId, SimEntity, SimState } from './types';
+import { EntityKind, IntersectionGate, RoadEntity, SignalColor } from './types';
 
-/**
- * 计算当前时间点的早高峰压力倍率（7:40 -> 8:00 逐步升温，7:52-7:59 达到峰值）。
- */
-export function getTrafficPressure(elapsedSec: number): number {
-  const progress = Math.max(0, Math.min(1, elapsedSec / GAME_DURATION_SEC));
-  // 前 15 秒教学期节奏略柔和，随后稳步上升到 1.65x 高峰
-  if (progress < 0.08) {
-    return 0.8 + progress * 2.5;
+interface EntitySpec {
+  category: 'traffic' | 'hazard' | 'pickup';
+  width: number;
+  length: number;
+  height: number;
+  jumpable: boolean;
+  speedMin: number;
+  speedMax: number;
+}
+
+export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
+  firewall: {
+    category: 'traffic',
+    width: 2.52,
+    length: 9.2,
+    height: 3.4,
+    jumpable: false,
+    speedMin: 10.5,
+    speedMax: 13.8,
+  },
+  memleak: {
+    category: 'traffic',
+    width: 2.02,
+    length: 4.5,
+    height: 1.75,
+    jumpable: false,
+    speedMin: 12.5,
+    speedMax: 16.5,
+  },
+  gcblock: {
+    category: 'traffic',
+    width: 2.08,
+    length: 4.8,
+    height: 1.85,
+    jumpable: false,
+    speedMin: 14.0,
+    speedMax: 18.2,
+  },
+  bugdrone: {
+    category: 'traffic',
+    width: 1.24,
+    length: 2.35,
+    height: 1.65,
+    jumpable: false,
+    speedMin: 15.5,
+    speedMax: 20.5,
+  },
+  glitchcat: {
+    category: 'hazard',
+    width: 1.18,
+    length: 1.25,
+    height: 0.65,
+    jumpable: true,
+    speedMin: 0,
+    speedMax: 0,
+  },
+  laserbar: {
+    category: 'hazard',
+    width: 1.85,
+    length: 0.9,
+    height: 0.82,
+    jumpable: true,
+    speedMin: 0,
+    speedMax: 0,
+  },
+  lagstrip: {
+    category: 'hazard',
+    width: 2.85,
+    length: 1.1,
+    height: 0.36,
+    jumpable: true,
+    speedMin: 0,
+    speedMax: 0,
+  },
+  heatzone: {
+    category: 'hazard',
+    width: 2.55,
+    length: 3.8,
+    height: 0.16,
+    jumpable: true,
+    speedMin: 0,
+    speedMax: 0,
+  },
+  ddos: {
+    category: 'hazard',
+    width: 1.55,
+    length: 1.9,
+    height: 0.92,
+    jumpable: true,
+    speedMin: 3.2,
+    speedMax: 4.6,
+  },
+  crystal: {
+    category: 'pickup',
+    width: 1.35,
+    length: 1.35,
+    height: 1.4,
+    jumpable: false,
+    speedMin: 0,
+    speedMax: 0,
+  },
+  rootkey: {
+    category: 'pickup',
+    width: 1.35,
+    length: 1.35,
+    height: 1.4,
+    jumpable: false,
+    speedMin: 0,
+    speedMax: 0,
+  },
+};
+
+export function createInitialGates(
+  targetDistance: number,
+  rngState: number
+): { gates: IntersectionGate[]; rngState: number } {
+  const gates: IntersectionGate[] = [];
+  let rng = rngState;
+  let id = 1;
+  for (let z = INTERSECTION_SPACING; z < targetDistance - 180; z += INTERSECTION_SPACING) {
+    const rOffset = nextRandomRange(rng, 0, 11.5);
+    rng = rOffset.nextState;
+    const rOpen = nextRandomInt(rng, 0, LANE_COUNT);
+    rng = rOpen.nextState;
+    gates.push({
+      id: id++,
+      z,
+      cycleOffset: rOffset.value,
+      currentSignal: computeGateSignal(0, rOffset.value),
+      passed: false,
+      openLaneOnRed: rOpen.value,
+    });
   }
-  return 1.0 + progress * 0.72;
+  return { gates, rngState: rng };
 }
 
 /**
- * 检查某条车道出生点是否有足够安全空间，防止生成重叠。
+ * API 限流安全闸门周期（11.5 秒）：
+ * 0.0 - 5.5s: 200 OK (green) | 5.5 - 8.2s: 429 WARN (yellow, 极限冲卡!) | 8.2 - 11.5s: 503 BLOCK (red, 穿后门!)
  */
-export function canSpawnOnLane(
-  entities: readonly SimEntity[],
-  lane: LaneId,
-  kind: EntityKind,
-  reversePedestrianFlow: boolean
-): boolean {
-  const geo = getEffectiveLane(lane, reversePedestrianFlow);
-  const spec = ENTITY_SPECS[kind];
-  const newHalf = spec.length / 2;
-
-  for (const e of entities) {
-    if (e.lane !== lane) continue;
-    const minDist = newHalf + e.length / 2 + Math.max(spec.minGap, SPAWN_SAFE_CLEARANCE);
-    if (Math.abs(e.pos - geo.spawnPos) < minDist) {
-      return false;
-    }
-  }
-  return true;
+export function computeGateSignal(elapsedSec: number, cycleOffset: number): SignalColor {
+  const t = (elapsedSec + cycleOffset) % 11.5;
+  if (t < 5.5) return 'green';
+  if (t < 8.2) return 'yellow';
+  return 'red';
 }
 
-export function createEntity(
-  state: SimState,
-  level: LevelConfig,
+function pickTrafficKind(level: LevelConfig, rngState: number): { kind: EntityKind; nextState: number } {
+  const r = nextRandom(rngState);
+  const v = r.value;
+  const droneCut = level.droneRate;
+  const fwCut = droneCut + level.firewallRate;
+  const gcCut = fwCut + level.gcRate;
+  if (v < droneCut) return { kind: 'bugdrone', nextState: r.nextState };
+  if (v < fwCut) return { kind: 'firewall', nextState: r.nextState };
+  if (v < gcCut) return { kind: 'gcblock', nextState: r.nextState };
+  return { kind: 'memleak', nextState: r.nextState };
+}
+
+function pickHazardKind(level: LevelConfig, rngState: number): { kind: EntityKind; nextState: number } {
+  let rng = rngState;
+  const r = nextRandom(rng);
+  rng = r.nextState;
+  let acc = level.glitchCatChance;
+  if (r.value < acc) return { kind: 'glitchcat', nextState: rng };
+  acc += level.heatZoneChance;
+  if (r.value < acc) return { kind: 'heatzone', nextState: rng };
+  acc += level.ddosChance;
+  if (r.value < acc) return { kind: 'ddos', nextState: rng };
+  const r2 = nextRandom(rng);
+  rng = r2.nextState;
+  return { kind: r2.value < 0.52 ? 'lagstrip' : 'laserbar', nextState: rng };
+}
+
+function makeEntity(
+  id: number,
   kind: EntityKind,
-  lane: LaneId
-): { entity: SimEntity; nextRngState: number; nextSeq: number } {
-  const geo = getEffectiveLane(lane, level.reversePedestrianFlow);
+  lane: number,
+  z: number,
+  rngState: number
+): { entity: RoadEntity; nextState: number } {
   const spec = ENTITY_SPECS[kind];
+  const rSpd = nextRandomRange(rngState, spec.speedMin, spec.speedMax);
+  const rCol = nextRandomInt(rSpd.nextState, 0, 5);
 
-  let rng = state.rngState;
-  const colorPick = nextRandomInt(rng, 0, 5);
-  rng = colorPick.nextState;
-
-  let lateralOffset = 0;
-  if (kind === 'student') {
-    const lat = nextRandomRange(rng, -18, 18);
-    rng = lat.nextState;
-    lateralOffset = lat.value;
-  }
-
-  const speedMult =
-    kind === 'student'
-      ? level.pedestrianSpeedMultiplier
-      : kind === 'ebike'
-        ? level.reversePedestrianFlow
-          ? 0.92
-          : level.vehicleSpeedMultiplier
-        : level.vehicleSpeedMultiplier;
-
-  const id = `${kind}_${state.nextEntitySeq}`;
-  const entity: SimEntity = {
+  const entity: RoadEntity = {
     id,
     kind,
+    category: spec.category,
     lane,
-    axis: geo.axis,
-    dir: geo.dir,
-    pos: geo.spawnPos,
-    lateralOffset,
-    speed: spec.baseSpeed * speedMult * 0.85,
-    maxSpeed: spec.baseSpeed * speedMult,
-    length: spec.length,
+    targetLane: lane,
+    laneChangeTelegraph: 0,
+    laneChangeProgress: 0,
+    x: LANE_CENTERS[lane],
+    z,
+    speed: rSpd.value,
     width: spec.width,
-    minGap: spec.minGap,
-    waitTime: 0,
-    inConflict: false,
-    hasPassedStopLine: false,
-    priorityGranted: false,
-    colorVariant: colorPick.value,
-    hasSuitcase: kind === 'student' && level.reversePedestrianFlow,
-    hasUmbrella: kind === 'student' && level.theme === 'rainy',
-    lateMarked: false,
+    length: spec.length,
+    height: spec.height,
+    jumpable: spec.jumpable,
+    colorIndex: rCol.value,
+    nearMissed: false,
+    vaulted: false,
+    consumed: false,
+    smashed: false,
+    smashVx: 0,
+    smashVy: 0,
   };
-
-  return {
-    entity,
-    nextRngState: rng,
-    nextSeq: state.nextEntitySeq + 1,
-  };
+  return { entity, nextState: rCol.nextState };
 }
 
-/**
- * 选择电动车投放车道：潮汐通道开放时自动在常规道与潮汐道间均衡分流。
- */
-export function pickEbikeLane(state: SimState, level: LevelConfig): LaneId | null {
-  const tidalOpen = state.tidal.activeRemaining > 0;
-  if (!tidalOpen) {
-    return canSpawnOnLane(state.entities, 'NS_EBIKE', 'ebike', level.reversePedestrianFlow)
-      ? 'NS_EBIKE'
-      : null;
-  }
-  const canNormal = canSpawnOnLane(state.entities, 'NS_EBIKE', 'ebike', level.reversePedestrianFlow);
-  const canTidal = canSpawnOnLane(state.entities, 'NS_TIDAL', 'ebike', level.reversePedestrianFlow);
-  if (canNormal && canTidal) {
-    return state.laneQueueCounts.NS_TIDAL <= state.laneQueueCounts.NS_EBIKE
-      ? 'NS_TIDAL'
-      : 'NS_EBIKE';
-  }
-  if (canTidal) return 'NS_TIDAL';
-  if (canNormal) return 'NS_EBIKE';
-  return null;
-}
+export function spawnWavesAhead(params: {
+  playerZ: number;
+  targetDistance: number;
+  nextWaveZ: number;
+  nextEntityId: number;
+  rngState: number;
+  level: LevelConfig;
+  existingEntities: RoadEntity[];
+  gates: IntersectionGate[];
+}): {
+  spawned: RoadEntity[];
+  nextWaveZ: number;
+  nextEntityId: number;
+  rngState: number;
+} {
+  const { playerZ, targetDistance, level, gates } = params;
+  let { nextWaveZ, nextEntityId, rngState } = params;
+  const spawned: RoadEntity[] = [];
 
-/**
- * 为校园猫选择一个有交通流的车道位置，让它从路边悠哉走上车道坐下。
- */
-export function spawnCampusCat(
-  state: SimState,
-  level: LevelConfig
-): { cat: CatState; nextRngState: number } {
-  const candidates: LaneId[] = ['EW_EB_CAR', 'EW_WB_CAR', 'NS_PED', 'NS_EBIKE'];
-  const pick = nextRandomInt(state.rngState, 0, candidates.length);
-  const lane = candidates[pick.value];
-  const geo = getEffectiveLane(lane, level.reversePedestrianFlow);
-  const baseLane = LANE_DEFS[lane];
+  const horizonZ = Math.min(targetDistance - 48, playerZ + SPAWN_AHEAD_MAX);
 
-  let targetX: number;
-  let targetY: number;
-  let startX: number;
-  let startY: number;
-  let blockCoord: number;
+  while (nextWaveZ <= horizonZ) {
+    const progress = Math.max(0, Math.min(1, nextWaveZ / targetDistance));
+    const beat = getIntensityAtProgress(level, progress);
+    const nearGate = gates.some((g) => Math.abs(g.z - nextWaveZ) < 16);
 
-  if (geo.axis === 'EW') {
-    // 坐在路口核心区域内，逼停后方来车但不挡死对向出生点
-    blockCoord = geo.dir === 1 ? 395 : 405;
-    targetX = blockCoord;
-    targetY = baseLane.fixedCoord;
-    startX = blockCoord + (geo.dir === 1 ? -14 : 14);
-    startY = geo.dir === 1 ? 548 : 252;
-  } else {
-    blockCoord = 400;
-    targetX = baseLane.fixedCoord;
-    targetY = blockCoord;
-    startX = lane === 'NS_PED' ? 245 : 555;
-    startY = 400;
-  }
+    const rSafe = nextRandomInt(rngState, 0, LANE_COUNT);
+    rngState = rSafe.nextState;
+    const openLane = rSafe.value;
+    const otherLanes = [0, 1, 2, 3].filter((l) => l !== openLane);
 
-  const cat: CatState = {
-    id: `cat_${state.tick}`,
-    lane,
-    axis: geo.axis,
-    blockCoord,
-    x: startX,
-    y: startY,
-    startX,
-    startY,
-    targetX,
-    targetY,
-    phase: 'entering',
-    phaseTimer: CAT_ENTER_DURATION_SEC,
-  };
-
-  return { cat, nextRngState: pick.nextState };
-}
-
-/**
- * 随机挑选东行或西行车道。
- */
-export function pickEwLane(
-  rngState: number,
-  kind: 'car' | 'taxi' | 'bus' | 'delivery'
-): { lane: LaneId; nextRngState: number } {
-  const r = nextRandom(rngState);
-  const eastbound = r.value < 0.5;
-  if (kind === 'delivery') {
-    return {
-      lane: eastbound ? 'EW_EB_DELIVERY' : 'EW_WB_DELIVERY',
-      nextRngState: r.nextState,
-    };
-  }
-  return {
-    lane: eastbound ? 'EW_EB_CAR' : 'EW_WB_CAR',
-    nextRngState: r.nextState,
-  };
-}
-
-/**
- * 地铁出站 / 放假下课脉冲生成多波学生和电动车。
- */
-export function spawnPulseWave(state: SimState, level: LevelConfig): void {
-  const geoPed = getEffectiveLane('NS_PED', level.reversePedestrianFlow);
-  const pedSpec = ENTITY_SPECS.student;
-  const stepGap = pedSpec.length + pedSpec.minGap + 6;
-
-  // 沿着出生点后方依次错位排入，确保零重叠
-  let pedSpawned = 0;
-  for (let i = 0; i < level.waveStudentBurst; i++) {
-    const candidatePos = geoPed.spawnPos - geoPed.dir * i * stepGap;
-    const clampedPos =
-      geoPed.dir === -1
-        ? Math.min(WORLD_SIZE + 90, candidatePos)
-        : Math.max(-20, candidatePos);
-    const conflict = state.entities.some(
-      (e) =>
-        e.lane === 'NS_PED' &&
-        Math.abs(e.pos - clampedPos) < (e.length + pedSpec.length) / 2 + pedSpec.minGap + 4
-    );
-    if (!conflict) {
-      const created = createEntity(state, level, 'student', 'NS_PED');
-      created.entity.pos = clampedPos;
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
-      pedSpawned++;
+    const rCount = nextRandom(rngState);
+    rngState = rCount.nextState;
+    let blockCount = 1;
+    if (beat.intensity >= 0.78) {
+      blockCount = rCount.value < 0.52 ? 3 : 2;
+    } else if (beat.intensity >= 0.5) {
+      blockCount = rCount.value < 0.25 ? 3 : rCount.value < 0.78 ? 2 : 1;
+    } else {
+      blockCount = rCount.value < 0.4 ? 2 : 1;
     }
-  }
 
-  const ebikeSpec = ENTITY_SPECS.ebike;
-  const ebikeGap = ebikeSpec.length + ebikeSpec.minGap + 8;
-  for (let i = 0; i < level.waveEbikeBurst; i++) {
-    const lane: LaneId =
-      state.tidal.activeRemaining > 0 && i % 2 === 1 ? 'NS_TIDAL' : 'NS_EBIKE';
-    const geo = getEffectiveLane(lane, level.reversePedestrianFlow);
-    const candidatePos = geo.spawnPos - geo.dir * Math.floor(i / (state.tidal.activeRemaining > 0 ? 2 : 1)) * ebikeGap;
-    const conflict = state.entities.some(
-      (e) =>
-        e.lane === lane &&
-        Math.abs(e.pos - candidatePos) < (e.length + ebikeSpec.length) / 2 + ebikeSpec.minGap + 4
-    );
-    if (!conflict) {
-      const created = createEntity(state, level, 'ebike', lane);
-      created.entity.pos = candidatePos;
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
+    for (let i = otherLanes.length - 1; i > 0; i--) {
+      const rSwap = nextRandomInt(rngState, 0, i + 1);
+      rngState = rSwap.nextState;
+      const tmp = otherLanes[i];
+      otherLanes[i] = otherLanes[rSwap.value];
+      otherLanes[rSwap.value] = tmp;
     }
+
+    const usedLanes = new Set<number>();
+
+    for (let i = 0; i < blockCount; i++) {
+      const lane = otherLanes[i];
+      const rKind = pickTrafficKind(level, rngState);
+      rngState = rKind.nextState;
+      const rJitter = nextRandomRange(rngState, -5.5, 5.5);
+      rngState = rJitter.nextState;
+      const spawnZ = nextWaveZ + rJitter.value;
+
+      const overlaps =
+        params.existingEntities.some(
+          (e) => e.lane === lane && Math.abs(e.z - spawnZ) < e.length + 11
+        ) ||
+        spawned.some((e) => e.lane === lane && Math.abs(e.z - spawnZ) < e.length + 11);
+
+      if (!overlaps) {
+        const created = makeEntity(nextEntityId++, rKind.kind, lane, spawnZ, rngState);
+        rngState = created.nextState;
+        if (created.entity.kind === 'bugdrone' && nextWaveZ > 220) {
+          const rShift = nextRandom(rngState);
+          rngState = rShift.nextState;
+          if (rShift.value < level.droneLaneChangeChance) {
+            const cands = [lane - 1, lane + 1].filter(
+              (l) => l >= 0 && l < LANE_COUNT && l !== openLane
+            );
+            if (cands.length > 0) {
+              const rPick = nextRandomInt(rngState, 0, cands.length);
+              rngState = rPick.nextState;
+              created.entity.targetLane = cands[rPick.value];
+            }
+          }
+        }
+        spawned.push(created.entity);
+        usedLanes.add(lane);
+      }
+    }
+
+    if (!nearGate) {
+      const rFeat = nextRandom(rngState);
+      rngState = rFeat.nextState;
+      if (rFeat.value < level.pickupChance) {
+        const rType = nextRandom(rngState);
+        rngState = rType.nextState;
+        const pKind: EntityKind = rType.value < 0.78 ? 'crystal' : 'rootkey';
+        const created = makeEntity(nextEntityId++, pKind, openLane, nextWaveZ + 4, rngState);
+        rngState = created.nextState;
+        spawned.push(created.entity);
+      } else if (rFeat.value < level.pickupChance + 0.38) {
+        const freeLanes = [0, 1, 2, 3].filter((l) => !usedLanes.has(l));
+        if (freeLanes.length > 0) {
+          const rLPick = nextRandomInt(rngState, 0, freeLanes.length);
+          rngState = rLPick.nextState;
+          const hLane = freeLanes[rLPick.value];
+          const rHKind = pickHazardKind(level, rngState);
+          rngState = rHKind.nextState;
+          const finalKind: EntityKind =
+            nextWaveZ >= 95 && nextWaveZ <= 165 ? 'glitchcat' : rHKind.kind;
+          const created = makeEntity(nextEntityId++, finalKind, hLane, nextWaveZ + 2, rngState);
+          rngState = created.nextState;
+          spawned.push(created.entity);
+        }
+      }
+    }
+
+    const gapSpan = level.waveMaxGapMeters - level.waveMinGapMeters;
+    const baseGap = level.waveMaxGapMeters - beat.intensity * gapSpan * 0.78;
+    const rGap = nextRandomRange(rngState, 0.85, 1.15);
+    rngState = rGap.nextState;
+    const stepMeters = Math.max(19, (baseGap / level.trafficDensity) * rGap.value);
+    nextWaveZ += stepMeters;
   }
 
-  if (pedSpawned > 0) {
-    state.events.push({ type: 'SUBWAY_WAVE' });
-    state.announcement = {
-      text: level.reversePedestrianFlow
-        ? '下课铃响！拉杆箱大军涌出南门'
-        : '地铁 B 口到站！大波早八人涌来',
-      tone: 'info',
-      ttl: 3.4,
-    };
-  }
+  return { spawned, nextWaveZ, nextEntityId, rngState };
 }

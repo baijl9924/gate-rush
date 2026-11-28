@@ -1,162 +1,143 @@
 import React from 'react';
-import {
-  Bus,
-  Cat,
-  CloudRain,
-  Luggage,
-  Play,
-  Sun,
-  TrafficCone,
-  Zap,
-  Award,
-} from 'lucide-react';
-import { LEVEL_LIST } from '../config/levels';
-import type { LevelId } from '../sim/types';
+import { CloudLightning, Cpu, Flame, Play, Shield, Sparkles, Zap } from 'lucide-react';
+import { LEVELS, LevelId } from '../config/levels';
 
-interface StartOverlayProps {
+interface StartScreenProps {
   selectedLevel: LevelId;
-  onSelectLevel: (level: LevelId) => void;
-  onStart: (level: LevelId) => void;
-  bestTitles: Partial<Record<LevelId, string>>;
+  onSelectLevel: (id: LevelId) => void;
+  onStart: () => void;
 }
 
-const LEVEL_ICONS = {
-  sunny: Sun,
-  rainy: CloudRain,
-  holiday: Luggage,
-} as const;
+const LEVEL_ICONS: Record<LevelId, React.ReactNode> = {
+  greenbus: <Cpu className="w-4 h-4 text-[#76b900]" />,
+  cyberstorm: <CloudLightning className="w-4 h-4 text-fuchsia-400" />,
+  overheat: <Flame className="w-4 h-4 text-orange-400" />,
+};
 
-const CONTROL_ITEMS = [
-  { icon: TrafficCone, label: '切换相位', desc: '东西车与南北人车交替放行，含 2 秒黄灯清空', color: 'text-[#16C47F]' },
-  { icon: Zap, label: '潮汐通道', desc: '开启 20 秒电动车双道提速，冷却 30 秒', color: 'text-teal-300' },
-  { icon: Bus, label: '校巴绿波', desc: '点 3D 校巴或绿波键直通，每局限 3 次', color: 'text-[#F5B700]' },
-  { icon: Cat, label: '驱离橘猫', desc: '点击占道橘猫让路，卡死超 5 秒保安扣 10 秒', color: 'text-orange-400' },
-] as const;
+export const StartScreen: React.FC<StartScreenProps> = ({
+  selectedLevel,
+  onSelectLevel,
+  onStart,
+}) => {
+  const current = LEVELS.find((l) => l.id === selectedLevel) ?? LEVELS[0];
 
-/**
- * 悬浮在实时 3D 校园南门沙盘之上的「交通导视牌」开场覆盖层。
- * 遵循 frontend-design 原则：开屏即呈现真实的 3D 活路口，切换关卡时背景实时换景（晴天/雨天/放假）。
- */
-export const StartOverlay: React.FC<StartOverlayProps> = React.memo(
-  ({ selectedLevel, onSelectLevel, onStart, bestTitles }) => {
-    const activeLevel = LEVEL_LIST.find((l) => l.id === selectedLevel) ?? LEVEL_LIST[0];
+  return (
+    <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center sm:justify-start p-4 sm:p-8 lg:p-12">
+      <div className="fixed inset-0 bg-gradient-to-r from-[#030711]/90 via-[#030711]/45 to-transparent pointer-events-none" />
 
-    return (
-      <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-end lg:justify-center lg:items-start p-3 sm:p-6 bg-gradient-to-t from-[#12161E]/95 via-[#12161E]/45 to-transparent lg:bg-gradient-to-r lg:from-[#12161E]/95 lg:via-[#12161E]/70 lg:to-transparent">
-        <section
-          aria-label="早八南门指挥官开始菜单"
-          className="pointer-events-auto w-full max-w-[460px] bg-[#161B24]/92 backdrop-blur-xl text-[#F5F2EA] rounded-2xl border border-[#2D3648] shadow-2xl overflow-hidden"
-        >
-          {/* 实体南门交通标牌顶部红砖色带 */}
-          <div className="h-1.5 w-full bg-[#B94533]" />
+      {/* 高对比度黑曜石全息控制台卡片（使用标准 Tailwind v3 /95 透明度确保 100% 实感暗底） */}
+      <div className="pointer-events-auto relative w-full max-w-[448px] rounded-2xl border border-[#76b900]/45 bg-[#060b16]/95 backdrop-blur-md shadow-[0_24px_60px_rgba(0,0,0,0.8)] overflow-hidden">
+        <div className="h-1.5 w-full bg-gradient-to-r from-[#76b900] via-cyan-400 to-fuchsia-400" />
 
-          <div className="p-5 sm:p-6 space-y-5">
-            <header className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#F5B700]">
-                  <span className="inline-block w-2 h-2 rounded-full bg-[#16C47F]" />
-                  07:40 至 08:00 早高峰模拟
-                </span>
-                <span className="text-xs text-[#9BA5B7]">3 分钟一局</span>
-              </div>
-              <h1 className="text-3xl sm:text-[34px] font-black tracking-tight leading-none text-[#F5F2EA]">
-                早八南门指挥官
-              </h1>
-              <p className="text-sm text-[#C4CCD9] leading-relaxed">
-                接管大学南门唯一主路口：切红绿灯、开潮汐通道、给校巴开绿波、赶走占道橘猫，撑到上课铃响领取你的《南门交通体检单》。
-              </p>
-            </header>
+        <div className="p-5 sm:p-6 space-y-4">
+          {/* 顶部赛事与音画实验徽标 */}
+          <div className="flex items-center justify-between text-xs font-mono font-bold tracking-wide">
+            <span className="inline-flex items-center gap-1.5 text-[#a3e635]">
+              <span className="w-2 h-2 rounded-full bg-[#76b900] animate-ping" />
+              SYNTHWAVE AUDIO-VISUAL 3D
+            </span>
+            <span className="text-cyan-300/90">TOKEN RUSH</span>
+          </div>
 
-            {/* 关卡路线切换（点击即实时切换背后 3D 沙盘场景！） */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs text-[#9BA5B7]">
-                <span className="font-bold text-[#D7DFEB]">选择执勤场景（点击实时预览 3D 场景）</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="关卡选择">
-                {LEVEL_LIST.map((lvl) => {
-                  const active = lvl.id === selectedLevel;
-                  const Icon = LEVEL_ICONS[lvl.theme];
-                  const best = bestTitles[lvl.id];
+          {/* 主标题 */}
+          <div>
+            <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-white">
+              光速 Token · 算力突围
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              你是一个失控逃逸的高维 AI Token 光梭！在随电音底鼓脉动的 <strong className="text-[#a3e635]">3D GPU 光纤总线</strong> 中贴墙闪避防火墙与 Bug 无人机，抢在 <strong className="text-cyan-300">HTTP 504 超时前</strong> 冲破 <strong className="text-[#a3e635]">200 OK</strong> 量子端口！
+            </p>
+          </div>
 
-                  return (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => onSelectLevel(lvl.id)}
-                      className={`btn-hardware text-left p-2.5 sm:p-3 rounded-xl border transition-colors ${
-                        active
-                          ? 'bg-[#232B3A] border-[#F5B700] text-[#F5F2EA]'
-                          : 'bg-[#12161E]/85 border-[#2A3242] text-[#9BA5B7] hover:border-[#475569] hover:text-[#E2E8F0]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span
-                          className={`text-[11px] font-extrabold ${
-                            active ? 'text-[#F5B700]' : 'text-[#7A8599]'
-                          }`}
-                        >
-                          {lvl.badge}
-                        </span>
-                        <Icon
-                          className={`w-4 h-4 ${
-                            active ? 'text-[#F5B700]' : 'text-[#64748B]'
-                          }`}
-                        />
-                      </div>
-                      <div className="font-extrabold text-xs sm:text-[13px] leading-snug text-[#F5F2EA]">
-                        {lvl.name}
-                      </div>
-                      {best ? (
-                        <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-bold text-[#16C47F] truncate max-w-full">
-                          <Award className="w-3 h-3 shrink-0" />
-                          <span className="truncate">{best}</span>
-                        </div>
-                      ) : (
-                        <div className="mt-1 text-[10px] text-[#7F8B9F] leading-tight line-clamp-2">
-                          {lvl.difficultyLabel}
-                        </div>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-[#9BA5B7] leading-relaxed bg-[#12161E]/75 px-3 py-2 rounded-lg border border-[#242C3B]">
-                {activeLevel.description}
-              </p>
+          {/* 3 大赛博芯片维度实时切换 */}
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-slate-400">
+              选择算力芯片扇区（点击实时切换 3D 赛博视效）
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {LEVELS.map((lv) => {
+                const active = lv.id === selectedLevel;
+                return (
+                  <button
+                    key={lv.id}
+                    type="button"
+                    onClick={() => onSelectLevel(lv.id)}
+                    className={`btn-hardware text-left rounded-xl p-2.5 border transition-all ${
+                      active
+                        ? 'bg-[#76b900]/20 border-[#76b900] shadow-[0_0_18px_rgba(118,185,0,0.28)]'
+                        : 'bg-slate-900/90 border-white/10 hover:bg-slate-800/90'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className={`text-[10px] font-mono font-bold ${
+                          active ? 'text-[#a3e635]' : 'text-slate-400'
+                        }`}
+                      >
+                        SEC-0{lv.index}
+                      </span>
+                      {LEVEL_ICONS[lv.id]}
+                    </div>
+                    <div className="text-xs font-bold text-white leading-snug line-clamp-2">
+                      {lv.name}
+                    </div>
+                    <div className="mt-1 text-[10px] text-slate-400 truncate">{lv.subtitle}</div>
+                  </button>
+                );
+              })}
             </div>
 
-            {/* 公路标牌黄主行动按钮 */}
-            <button
-              type="button"
-              autoFocus
-              onClick={() => onStart(selectedLevel)}
-              className="btn-hardware w-full min-h-[56px] rounded-xl bg-[#F5B700] hover:bg-[#FFC724] text-[#12161E] font-black text-lg shadow-[0_4px_0_#A17400] active:shadow-none active:translate-y-[3px] flex items-center justify-center gap-2.5 px-5"
-            >
-              <Play className="w-5 h-5 fill-[#12161E]" />
-              <span>开始早八</span>
-              <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-md bg-[#12161E]/15">
-                {activeLevel.name}
-              </span>
-            </button>
-
-            {/* 紧凑操作图例 */}
-            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-[#242C3B] text-xs">
-              {CONTROL_ITEMS.map(({ icon: Icon, label, desc, color }) => (
-                <div key={label} className="flex items-start gap-2">
-                  <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${color}`} />
-                  <div className="min-w-0">
-                    <div className="font-bold text-[#E2E8F0] leading-tight">{label}</div>
-                    <div className="text-[11px] text-[#8B95A8] leading-snug mt-0.5">{desc}</div>
-                  </div>
-                </div>
-              ))}
+            <div className="rounded-xl bg-slate-900/90 border border-white/10 px-3 py-2 text-xs text-slate-200 leading-relaxed">
+              {current.description}
             </div>
           </div>
-        </section>
+
+          {/* 主启动按钮 */}
+          <button
+            type="button"
+            onClick={onStart}
+            className="btn-hardware animate-pulse-gold w-full h-14 rounded-xl bg-gradient-to-r from-[#76b900] via-lime-400 to-cyan-400 text-slate-950 font-black text-lg tracking-wide flex items-center justify-center gap-2.5 shadow-[0_6px_0_#3f6212] hover:brightness-105"
+          >
+            <Play className="w-5 h-5 fill-slate-950" />
+            <span>超频点火 · 启动传输</span>
+            <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-slate-950/20">
+              {current.name.slice(0, 4)}
+            </span>
+          </button>
+
+          {/* 4 项核心机制速览（实色深底保证 100% 清晰可读） */}
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="flex items-start gap-2 rounded-lg bg-slate-900/95 p-2.5 border border-white/10">
+              <Flame className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-white">贴墙零延迟共振</div>
+                <div className="text-[11px] text-slate-300">A/D 贴防火墙擦肩攒超频</div>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 rounded-lg bg-slate-900/95 p-2.5 border border-white/10">
+              <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-white">跃过死循环电猫</div>
+                <div className="text-[11px] text-slate-300">Space 脉冲跳过激光/电猫</div>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 rounded-lg bg-slate-900/95 p-2.5 border border-white/10">
+              <Zap className="w-4 h-4 text-[#a3e635] shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-white">液冷超频推进</div>
+                <div className="text-[11px] text-slate-300">Shift 狂飙 160+ TOK/S</div>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 rounded-lg bg-slate-900/95 p-2.5 border border-white/10">
+              <Shield className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold text-white">429 抢关 · ROOT盾</div>
+                <div className="text-[11px] text-slate-300">穿代理后门或直接破墙</div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-    );
-  }
-);
-StartOverlay.displayName = 'StartOverlay';
+    </div>
+  );
+};

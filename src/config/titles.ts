@@ -1,126 +1,79 @@
-import type { ReportMetrics } from '../sim/types';
-
-export interface TitleRule {
-  id: string;
-  title: string;
-  stamp: string;
-  accentColor: string;
-  bgTint: string;
-  summary: string;
-  diagnosis: (m: ReportMetrics) => string;
-  /** 返回 true 表示命中该称号（按数组先后优先级判定） */
-  match: (m: ReportMetrics) => boolean;
-}
+import { MatchMetrics, TitleRule } from '../sim/types';
 
 /**
- * 搞笑称号规则表（按优先级从高到低匹配，所有阈值集中在此便于调整）
+ * 8 个贴合 AI / 显卡 / 编程极客梗的《算力突围压测体检单》称号规则。
  */
-export const TITLE_RULES: TitleRule[] = [
+export const TITLE_RULES: readonly TitleRule[] = [
   {
-    id: 'early_bodhisattva',
-    title: '早八活菩萨',
-    stamp: 'S+ 传说',
-    accentColor: '#D97706',
-    bgTint: '#FEF3C7',
-    summary: '全校早八人联名给你送锦旗，教务处都想请你管排课！',
-    diagnosis: (m) =>
-      `护送 ${m.onTimeCommuters} 位同学丝滑进出南门，校巴准点率高达 ${m.busOnTimeRate}%，0 次死锁，功德圆满！`,
-    match: (m) =>
-      m.deadlockCount === 0 &&
-      m.lateCommuters <= 6 &&
-      m.busOnTimeRate >= 90 &&
-      m.onTimeCommuters >= 70,
+    id: 'gpu_god',
+    title: '满血超频之神',
+    tagline: '零堆栈异常提前冲破 200 OK，GPU 风扇都被你甩出残影！',
+    badgeColor: '#76B900',
+    accentBg: '#12260A',
+    match: (m: MatchMetrics) =>
+      m.finishedOnTime && m.crashes === 0 && m.nearMisses >= 10 && m.remainingSec >= 20,
   },
   {
-    id: 'south_gate_anchor',
-    title: '南门定海神针',
-    stamp: 'S 卓越',
-    accentColor: '#059669',
-    bgTint: '#D1FAE5',
-    summary: '任凭地铁出站潮多凶猛，南门路口照样丝滑如德芙。',
-    diagnosis: (m) =>
-      `平均等待仅 ${m.avgWaitSec.toFixed(1)} 秒且全程零死锁，稳稳接住了整场早高峰流量！`,
-    match: (m) =>
-      m.deadlockCount === 0 && m.lateCommuters <= 15 && m.avgWaitSec <= 9.5 && m.onTimeCommuters >= 45,
+    id: 'zero_latency_architect',
+    title: '贴墙零延迟架构师',
+    tagline: '距离防火墙只有 0.1 毫秒，连杀毒雷达都没抓到你的数据包！',
+    badgeColor: '#22D3EE',
+    accentBg: '#092330',
+    match: (m: MatchMetrics) => m.nearMisses >= 14 || m.maxCombo >= 8,
   },
   {
-    id: 'bus_vip_escort',
-    title: '校巴御用开道官',
-    stamp: 'A+ 专列',
-    accentColor: '#2563EB',
-    bgTint: '#DBEAFE',
-    summary: '校巴司机每次过南门都对你按双闪致敬，准点率拉满！',
-    diagnosis: (m) =>
-      `校巴准点率 ${m.busOnTimeRate}%（共调度 ${m.busesPassed} 班），绿波给得恰到好处，司机感动哭了。`,
-    match: (m) =>
-      m.busesPassed >= 3 &&
-      m.busOnTimeRate >= 95 &&
-      m.busPriorityUsed >= 1 &&
-      m.deadlockCount <= 1 &&
-      m.onTimeCommuters >= 40,
+    id: 'loop_breaker',
+    title: '死循环腾空终结者',
+    tagline: '在空中优雅跳过每一只 while(true) 全息电猫，绝不栈溢出！',
+    badgeColor: '#F59E0B',
+    accentBg: '#2B1B08',
+    match: (m: MatchMetrics) => m.glitchCatsVaulted >= 2 && m.finishedOnTime,
   },
   {
-    id: 'cat_whisperer',
-    title: '南门兼职铲屎交警',
-    stamp: 'A 萌系',
-    accentColor: '#EA580C',
-    bgTint: '#FFEDD5',
-    summary: '指挥交通是副业，哄走晒太阳的校猫才是主业。',
-    diagnosis: (m) =>
-      `单局成功请走 ${m.catsShooed} 只躺平大橘，既没堵死路口，又保住了校园猫的尊严！`,
-    match: (m) => m.catsShooed >= 3 && m.deadlockCount <= 1 && m.lateCommuters <= 24,
+    id: 'cryo_overclocker',
+    title: '液冷超频永动机',
+    tagline: '狂吃液冷算力晶体，硬是把笔记本核显跑出了 H100 集群气势！',
+    badgeColor: '#34D399',
+    accentBg: '#09281D',
+    match: (m: MatchMetrics) => m.crystalsCollected >= 5 && m.finishedOnTime,
   },
   {
-    id: 'photo_finish_king',
-    title: '早八极限卡点王',
-    stamp: 'A- 惊险',
-    accentColor: '#7C3AED',
-    bgTint: '#EDE9FE',
-    summary: '每一秒都在 7:59:59 的边缘疯狂试探，心跳比早八铃声还响。',
-    diagnosis: (m) =>
-      `${m.onTimeCommuters} 人压哨冲线，${m.lateCommuters} 人遗憾吃面，南门长跑队感谢你的体能特训！`,
-    match: (m) => m.onTimeCommuters >= 55 && m.deadlockCount <= 1 && m.lateCommuters <= 32,
+    id: 'last_ms_200ok',
+    title: '429 压哨绝杀王',
+    tagline: '距离 HTTP 504 超时仅差几秒，最后一个 Token 惊险落盘！',
+    badgeColor: '#E879F9',
+    accentBg: '#261033',
+    match: (m: MatchMetrics) => m.finishedOnTime && m.remainingSec <= 15,
   },
   {
-    id: 'traffic_jam_god',
-    title: '南门堵神',
-    stamp: 'C 史诗拥堵',
-    accentColor: '#DC2626',
-    bgTint: '#FEE2E2',
-    summary: '恭喜解锁“南门大型露天停车场”成就，导航地图已深红发紫。',
-    diagnosis: (m) =>
-      `最长排队飙到 ${m.maxQueueLength} 辆/人，触发 ${m.deadlockCount} 次大堵车，全校微信群都在问“南门怎么了”！`,
-    match: (m) => m.deadlockCount >= 3 || m.maxQueueLength >= 15 || m.avgWaitSec >= 16.5,
+    id: 'bsod_regular',
+    title: '蓝屏热重启常客',
+    tagline: '虽然堆栈异常触发了太多次，但你靠倔强重试硬生生跑通了！',
+    badgeColor: '#FB7185',
+    accentBg: '#2D1018',
+    match: (m: MatchMetrics) => m.crashes >= 4,
   },
   {
-    id: 'security_uncle_bff',
-    title: '保安大叔最佳拍档',
-    stamp: 'B 合作愉快',
-    accentColor: '#B45309',
-    bgTint: '#FEF3C7',
-    summary: '哨子吹冒烟了，保安大叔今天微信步数直接冲上全校第一。',
-    diagnosis: (m) =>
-      `保安大叔被迫出动 ${m.deadlockCount} 次救急，建议赛后请大叔喝两杯冰美式。`,
-    match: (m) => m.deadlockCount >= 2,
+    id: 'timeout_504',
+    title: '504 Gateway Timeout 怨种',
+    tagline: '眼看着 200 OK 量子端口就在前方，超时断开无情弹了出来…',
+    badgeColor: '#EF4444',
+    accentBg: '#2A0E12',
+    match: (m: MatchMetrics) => !m.finishedOnTime,
   },
   {
-    id: 'rookie_commander',
-    title: '南门见习指挥员',
-    stamp: 'B+ 稳健',
-    accentColor: '#0D9488',
-    bgTint: '#CCFBF1',
-    summary: '虽有小插曲，但整体没让南门彻底瘫痪，再练一把冲击活菩萨！',
-    diagnosis: (m) =>
-      `护送 ${m.onTimeCommuters} 位同学顺利通过，平均等待 ${m.avgWaitSec.toFixed(1)} 秒，手感正在觉醒中！`,
+    id: 'fullstack_token',
+    title: '全栈极速 Token 侠',
+    tagline: '稳健走位、丝滑避障，你的每一次推理请求都绿灯 200 OK！',
+    badgeColor: '#60A5FA',
+    accentBg: '#0E1F36',
     match: () => true,
   },
 ];
 
-export function evaluateTitle(metrics: ReportMetrics): TitleRule {
+export function evaluateTitle(metrics: MatchMetrics): TitleRule {
   for (const rule of TITLE_RULES) {
-    if (rule.match(metrics)) {
-      return rule;
-    }
+    if (rule.match(metrics)) return rule;
   }
   return TITLE_RULES[TITLE_RULES.length - 1];
 }

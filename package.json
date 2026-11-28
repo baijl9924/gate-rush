@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "早八南门指挥官 GateRush - 3分钟大学校门早高峰交通指挥小游戏",
+  "description": "光速 Token：算力突围 (TOKEN RUSH 3D) - 2026 Qoder × NVIDIA 高校创造力大赛 LifeHack 音画同步 3D 赛博光梭小游戏",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

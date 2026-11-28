@@ -1,228 +1,172 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import confetti from 'canvas-confetti';
-import {
-  Award,
-  Check,
-  Copy,
-  Download,
-  Home,
-  RotateCcw,
-  Smartphone,
-} from 'lucide-react';
-import { LEVEL_CONFIGS, LEVEL_LIST } from '../config/levels';
-import { buildShareText, renderReportCardDataUrl } from '../render/reportCardCanvas';
-import { buildFullReport } from '../sim/metrics';
-import type { LevelId, SimState } from '../sim/types';
+import { Check, ChevronRight, Copy, Download, Home, RotateCcw, Trophy } from 'lucide-react';
+import { LEVELS, LevelId } from '../config/levels';
+import { renderReportCardDataUrl } from '../render/reportCardCanvas';
+import { FullReport } from '../sim/types';
 
-export interface ReportModalProps {
-  state: SimState;
-  reduceMotion: boolean;
+interface ReportModalProps {
+  report: FullReport;
   onReplay: () => void;
-  onSelectLevel: (levelId: LevelId) => void;
-  onGoHome: () => void;
+  onNextLevel: (nextId: LevelId) => void;
+  onBackHome: () => void;
 }
 
-const ReportModal: React.FC<ReportModalProps> = ({
-  state,
-  reduceMotion,
+export const ReportModal: React.FC<ReportModalProps> = ({
+  report,
   onReplay,
-  onSelectLevel,
-  onGoHome,
+  onNextLevel,
+  onBackHome,
 }) => {
-  const report = useMemo(() => buildFullReport(state), [state]);
-  const [posterUrl, setPosterUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
 
-  const level = LEVEL_CONFIGS[state.levelId];
-  const shareText = useMemo(() => buildShareText(report), [report]);
+  const posterDataUrl = useMemo(() => renderReportCardDataUrl(report), [report]);
+  const { metrics, titleRule } = report;
+
+  const currentIdx = LEVELS.findIndex((l) => l.id === metrics.levelId);
+  const nextLevel = LEVELS[(currentIdx + 1) % LEVELS.length];
 
   useEffect(() => {
-    const url = renderReportCardDataUrl(report);
-    setPosterUrl(url);
-  }, [report]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || reduceMotion) return;
-    const isTopTier =
-      report.titleRule.id === 'early_bodhisattva' ||
-      report.titleRule.id === 'south_gate_anchor' ||
-      report.titleRule.id === 'bus_vip_escort' ||
-      report.titleRule.id === 'cat_whisperer';
-    try {
-      void confetti({
-        particleCount: isTopTier ? 90 : 38,
-        spread: isTopTier ? 74 : 52,
-        origin: { y: 0.62 },
-        colors: ['#F5B700', '#16C47F', '#F97316', '#38BDF8', '#FEF08A'],
+    if (metrics.finishedOnTime) {
+      confetti({
+        particleCount: 85,
+        spread: 75,
+        origin: { y: 0.55 },
+        colors: ['#76b900', '#22d3ee', '#e879f9', '#f59e0b'],
       });
-    } catch {
-      // 无 canvas 环境安全降级
     }
-  }, [report.titleRule.id, reduceMotion]);
+  }, [metrics.finishedOnTime]);
 
   const handleDownload = () => {
-    if (!posterUrl) return;
-    const link = document.createElement('a');
-    link.href = posterUrl;
-    link.download = `南门交通体检单-${level.name}-${report.titleRule.title}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const a = document.createElement('a');
+    a.href = posterDataUrl;
+    a.download = `TokenRush算力压测单-${titleRule.title}.png`;
+    a.click();
   };
 
   const handleCopyShare = async () => {
     try {
-      await navigator.clipboard.writeText(shareText);
+      await navigator.clipboard.writeText(report.shareText);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
+      setTimeout(() => setCopied(false), 2000);
     } catch {
-      const ta = document.createElement('textarea');
-      ta.value = shareText;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
+      setCopied(false);
     }
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="report-modal-title"
-      className="fixed inset-0 z-50 bg-[#0B0E14]/80 backdrop-blur-md overflow-y-auto flex items-start sm:items-center justify-center p-3 sm:p-5"
-    >
-      <div className="w-full max-w-2xl bg-[#161B24] text-[#F5F2EA] rounded-2xl shadow-2xl border border-[#2D3648] overflow-hidden my-auto">
-        <div className="h-1.5 w-full bg-[#B94533]" />
-        <div className="px-5 py-4 bg-[#1A202C] flex items-center justify-between gap-3 border-b border-[#2D3648]">
-          <div>
-            <div className="text-xs font-bold text-[#F5B700]">08:00 上课铃响，早高峰执勤结束</div>
-            <h2 id="report-modal-title" className="text-xl sm:text-2xl font-black text-[#F5F2EA]">
-              《南门交通体检单》已生成
-            </h2>
-          </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs sm:text-sm font-black bg-[#F5B700] text-[#12161E] shrink-0">
-            <Award className="w-4 h-4" />
-            {report.titleRule.title}
-          </span>
-        </div>
-
-        <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-          {/* 左侧高清体检单海报 */}
-          <div className="md:col-span-6 flex flex-col items-center">
-            {posterUrl ? (
-              <img
-                src={posterUrl}
-                alt={`南门交通体检单：${report.titleRule.title}`}
-                className="w-full max-w-[320px] rounded-xl shadow-xl border border-[#2D3648] select-auto"
-              />
-            ) : (
-              <div className="w-full max-w-[320px] aspect-[760/1040] rounded-xl bg-[#1A202C] animate-pulse" />
-            )}
-            <p className="inline-flex items-center gap-1.5 text-xs text-[#9BA5B7] mt-2.5 text-center">
-              <Smartphone className="w-3.5 h-3.5 text-[#F5B700]" />
-              <span>手机或微信长按上方图片即可保存到相册</span>
+    <div className="fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-md overflow-y-auto p-3 sm:p-6 flex items-center justify-center">
+      <div className="w-full max-w-4xl rounded-2xl bg-[#070d1a] border border-[#76b900]/35 shadow-2xl overflow-hidden my-auto">
+        <div className="grid grid-cols-1 md:grid-cols-12">
+          <div className="md:col-span-6 bg-[#040812] p-4 sm:p-5 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-white/10">
+            <img
+              src={posterDataUrl}
+              alt={`光速 Token 算力压测体检单 - ${titleRule.title}`}
+              className="w-full max-w-[360px] rounded-xl shadow-2xl border border-white/10"
+            />
+            <p className="mt-2.5 text-[11px] text-slate-400">
+              电脑点击右侧下载，手机/微信长按上方图片即可直接保存晒单
             </p>
           </div>
 
-          {/* 右侧称号诊断与操作 */}
-          <div className="md:col-span-6 space-y-3.5">
-            <div
-              className="rounded-xl p-4 border-2 text-slate-900"
-              style={{
-                backgroundColor: report.titleRule.bgTint,
-                borderColor: report.titleRule.accentColor,
-              }}
-            >
+          <div className="md:col-span-6 p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <span
-                  className="text-xs font-black"
-                  style={{ color: report.titleRule.accentColor }}
+                  className={`inline-flex items-center gap-1.5 text-xs font-mono font-bold px-2.5 py-1 rounded-full ${
+                    metrics.finishedOnTime
+                      ? 'bg-[#76b900]/20 text-[#a3e635] border border-[#76b900]/50'
+                      : 'bg-rose-500/15 text-rose-300 border border-rose-400/40'
+                  }`}
                 >
-                  综合称号评定
+                  <Trophy className="w-3.5 h-3.5" />
+                  {metrics.statusCodeText}
                 </span>
-                <span
-                  className="text-xs font-black px-2 py-0.5 rounded bg-white/85"
-                  style={{ color: report.titleRule.accentColor }}
+                <span className="text-xs font-mono text-slate-400">
+                  SCORE {metrics.score.toLocaleString()}
+                </span>
+              </div>
+
+              <div>
+                <div className="text-xs font-mono text-slate-400">BENCHMARK TITLE // 获评称号</div>
+                <h2 className="text-3xl font-black mt-0.5" style={{ color: titleRule.badgeColor }}>
+                  {titleRule.title}
+                </h2>
+                <p className="text-sm text-slate-300 mt-1.5 leading-relaxed">{report.diagnosis}</p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5">
+                  <div className="text-[11px] text-slate-400">峰值算力</div>
+                  <div className="font-mono font-black text-base text-[#a3e635]">
+                    {metrics.topTokPerSec} <span className="text-[10px]">T/S</span>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5">
+                  <div className="text-[11px] text-slate-400">贴墙擦肩</div>
+                  <div className="font-mono font-black text-lg text-cyan-300">
+                    {metrics.nearMisses} 次
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white/[0.04] border border-white/10 p-2.5">
+                  <div className="text-[11px] text-slate-400">最高共振</div>
+                  <div className="font-mono font-black text-lg text-fuchsia-300">
+                    ×{metrics.maxCombo}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-slate-950/75 border border-white/10 p-3 text-xs text-slate-300 leading-relaxed">
+                {report.shareText}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="btn-hardware h-12 rounded-xl bg-[#76b900] text-slate-950 font-black text-sm flex items-center justify-center gap-1.5 shadow-[0_4px_0_#3f6212]"
                 >
-                  {report.titleRule.stamp}
-                </span>
+                  <Download className="w-4 h-4" />
+                  保存压测单
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyShare}
+                  className="btn-hardware h-12 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-bold text-sm flex items-center justify-center gap-1.5"
+                >
+                  {copied ? <Check className="w-4 h-4 text-[#a3e635]" /> : <Copy className="w-4 h-4" />}
+                  {copied ? '已复制战报' : '复制炫耀文案'}
+                </button>
               </div>
-              <div className="text-2xl font-black text-slate-900 mt-1">
-                {report.titleRule.title}
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={onReplay}
+                  className="btn-hardware h-11 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-sm flex items-center justify-center gap-1.5"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  再压测一局
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNextLevel(nextLevel.id)}
+                  className="btn-hardware h-11 rounded-xl bg-fuchsia-500/20 hover:bg-fuchsia-500/30 border border-fuchsia-400/40 text-fuchsia-200 font-bold text-sm flex items-center justify-center gap-1.5"
+                >
+                  <span>切换：{nextLevel.name.slice(0, 4)}</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-              <p className="text-xs sm:text-sm text-slate-700 mt-1.5 leading-relaxed">
-                {report.diagnosis}
-              </p>
-            </div>
 
-            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                autoFocus
-                onClick={handleDownload}
-                className="btn-hardware min-h-[48px] rounded-xl bg-[#F5B700] hover:bg-[#FFC724] text-[#12161E] font-black text-sm px-3 shadow-[0_3px_0_#A17400] flex items-center justify-center gap-1.5"
+                onClick={onBackHome}
+                className="btn-hardware w-full h-10 rounded-xl text-slate-400 hover:text-white text-xs font-semibold flex items-center justify-center gap-1.5"
               >
-                <Download className="w-4 h-4" />
-                <span>保存体检单</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopyShare()}
-                className="btn-hardware min-h-[48px] rounded-xl bg-[#232B3A] hover:bg-[#2C3648] text-[#F5F2EA] font-extrabold text-sm px-3 border border-[#38445A] flex items-center justify-center gap-1.5"
-              >
-                {copied ? (
-                  <Check className="w-4 h-4 text-[#16C47F]" />
-                ) : (
-                  <Copy className="w-4 h-4 text-[#F5B700]" />
-                )}
-                <span>{copied ? '已复制文案' : '复制分享文案'}</span>
-              </button>
-            </div>
-
-            <div className="bg-[#12161E] rounded-xl p-3 border border-[#242C3B] text-xs text-[#C4CCD9] leading-relaxed select-text">
-              {shareText}
-            </div>
-
-            <div>
-              <div className="text-xs font-bold text-[#9BA5B7] mb-1.5">切换其他关卡挑战</div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {LEVEL_LIST.map((lvl) => (
-                  <button
-                    key={lvl.id}
-                    type="button"
-                    onClick={() => onSelectLevel(lvl.id)}
-                    className={`btn-hardware min-h-[46px] rounded-xl border text-xs font-extrabold px-1.5 py-1 ${
-                      lvl.id === state.levelId
-                        ? 'bg-[#232B3A] border-[#F5B700] text-[#F5B700]'
-                        : 'bg-[#1A202C] border-[#2D3648] text-[#C4CCD9] hover:border-[#475569]'
-                    }`}
-                  >
-                    <div>{lvl.badge}</div>
-                    <div className="truncate font-bold">{lvl.name}</div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <button
-                type="button"
-                onClick={onReplay}
-                className="btn-hardware min-h-[48px] rounded-xl bg-[#16C47F] hover:bg-[#1AD98E] text-[#0B1F16] font-black text-sm shadow-[0_3px_0_#0D7D50] flex items-center justify-center gap-1.5"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>再来一局</span>
-              </button>
-              <button
-                type="button"
-                onClick={onGoHome}
-                className="btn-hardware min-h-[48px] rounded-xl bg-[#232B3A] hover:bg-[#2C3648] text-[#F5F2EA] font-extrabold text-sm border border-[#38445A] flex items-center justify-center gap-1.5"
-              >
-                <Home className="w-4 h-4" />
-                <span>返回首页</span>
+                <Home className="w-3.5 h-3.5" />
+                返回芯片扇区选择
               </button>
             </div>
           </div>
@@ -231,5 +175,3 @@ const ReportModal: React.FC<ReportModalProps> = ({
     </div>
   );
 };
-
-export default ReportModal;

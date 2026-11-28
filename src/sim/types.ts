@@ -1,137 +1,155 @@
-export type DirectionAxis = 'EW' | 'NS';
+import { LevelId } from '../config/levels';
 
-export type LaneId =
-  | 'EW_WB_DELIVERY'
-  | 'EW_WB_CAR'
-  | 'EW_EB_CAR'
-  | 'EW_EB_DELIVERY'
-  | 'NS_PED'
-  | 'NS_EBIKE'
-  | 'NS_TIDAL';
+export type EntityKind =
+  | 'firewall'   // 巨型红色防火墙块（不可跳，高大压迫感）
+  | 'memleak'    // 内存泄漏数据块
+  | 'gcblock'    // GC 垃圾回收压路块
+  | 'bugdrone'   // 飘移 Bug 无人机（提前 0.85s 预警切线）
+  | 'glitchcat'  // 躺平死循环全息电猫（可起跳飞跃！）
+  | 'laserbar'   // 语法报错低空激光栏（可跳/超频撞碎！）
+  | 'lagstrip'   // 延迟抖动脉冲带（可跳）
+  | 'heatzone'   // 显卡过热降频区（可跳）
+  | 'ddos'       // DDoS 慢速碎片方阵（可跳）
+  | 'crystal'    // 液冷算力晶体（补给：+38% 超频能量）
+  | 'rootkey';   // ROOT 权限密钥（补给：4.8s 绿波护盾）
 
-export type EntityKind = 'car' | 'taxi' | 'bus' | 'delivery' | 'ebike' | 'student';
+export type EntityCategory = 'traffic' | 'hazard' | 'pickup';
 
-export type LevelId = 'regular' | 'rainy' | 'holiday';
-
-export type SignalPhase =
-  | 'EW_GREEN'
-  | 'EW_YELLOW'
-  | 'NS_GREEN'
-  | 'NS_YELLOW'
-  | 'ALL_RED';
-
-export type RequestedSignal = 'EW_GREEN' | 'NS_GREEN' | 'ALL_RED';
-
-export interface SimEntity {
-  id: string;
+export interface RoadEntity {
+  id: number;
   kind: EntityKind;
-  lane: LaneId;
-  axis: DirectionAxis;
-  dir: 1 | -1;
-  /** 沿车道方向中心坐标（EW为x，NS为y） */
-  pos: number;
-  /** 垂直方向轻微偏移（仅行人视觉丰富度） */
-  lateralOffset: number;
+  category: EntityCategory;
+  lane: number;
+  targetLane: number;
+  laneChangeTelegraph: number;
+  laneChangeProgress: number;
+  x: number;
+  z: number;
   speed: number;
-  maxSpeed: number;
-  length: number;
   width: number;
-  minGap: number;
-  waitTime: number;
-  inConflict: boolean;
-  hasPassedStopLine: boolean;
-  priorityGranted: boolean;
-  colorVariant: number;
-  hasSuitcase: boolean;
-  hasUmbrella: boolean;
-  lateMarked: boolean;
+  length: number;
+  height: number;
+  jumpable: boolean;
+  colorIndex: number;
+  nearMissed: boolean;
+  vaulted: boolean;
+  consumed: boolean;
+  smashed: boolean;
+  smashVx: number;
+  smashVy: number;
 }
 
-export interface SignalState {
-  phase: SignalPhase;
-  targetPhase: RequestedSignal;
-  yellowRemaining: number;
-  /** 校巴优先绿波正在护航的校巴 ID */
-  busOverrideBusId: string | null;
+export type SignalColor = 'green' | 'yellow' | 'red'; // 200 OK | 429 WARN | 503 BLOCK
+
+export interface IntersectionGate {
+  id: number;
+  z: number;
+  cycleOffset: number;
+  currentSignal: SignalColor;
+  passed: boolean;
+  openLaneOnRed: number; // 503 拦截时开放的青色代理后门通道
 }
 
-export interface ConflictZoneState {
-  owner: 'NONE' | DirectionAxis;
-  occupantIds: string[];
+export interface PlayerInput {
+  steer: number;
+  jumpPressed: boolean;
+  boostHeld: boolean;
+  brakeHeld: boolean;
 }
 
-export interface TidalLaneState {
-  activeRemaining: number;
-  cooldownRemaining: number;
-  timesActivated: number;
-}
-
-export interface CatState {
-  id: string;
-  lane: LaneId;
-  axis: DirectionAxis;
-  /** 猫咪坐定阻挡的车道坐标（EW为x，NS为y） */
-  blockCoord: number;
-  /** 猫咪当前屏幕坐标 */
+export interface PlayerState {
   x: number;
+  vx: number;
   y: number;
-  startX: number;
-  startY: number;
-  targetX: number;
-  targetY: number;
-  phase: 'entering' | 'sitting' | 'fleeing';
-  phaseTimer: number;
-}
-
-export interface FloatingToast {
-  id: string;
-  text: string;
-  x: number;
-  y: number;
-  color: string;
-  ttl: number;
-  maxTtl: number;
+  vy: number;
+  z: number;
+  speed: number;
+  leanAngle: number;
+  pitchAngle: number;
+  nitro: number;
+  boosting: boolean;
+  shieldTimer: number;
+  invulnTimer: number;
+  stumbleTimer: number;
+  slipTimer: number;
+  jumpBufferTimer: number;
+  coyoteTimer: number;
+  combo: number;
+  maxCombo: number;
+  comboTimer: number;
+  feverActive: boolean;
 }
 
 export type SimEventType =
-  | 'SIGNAL_SWITCH'
-  | 'TIDAL_OPEN'
-  | 'BUS_APPROACH'
-  | 'BUS_PRIORITY'
-  | 'BUS_PASSED_ONTIME'
-  | 'CAT_APPEAR'
-  | 'CAT_SHOOED'
-  | 'SUBWAY_WAVE'
-  | 'DEADLOCK_CLEARED'
-  | 'GAME_FINISHED';
+  | 'near_miss'
+  | 'crash'
+  | 'shield_smash'
+  | 'barrier_smash'
+  | 'jump'
+  | 'land'
+  | 'glitch_vault'
+  | 'obstacle_vault'
+  | 'lag_hit'
+  | 'heat_hit'
+  | 'pickup_crystal'
+  | 'pickup_root'
+  | 'boost_start'
+  | 'fever_start'
+  | 'rate_dash'
+  | 'ok_pass'
+  | 'block_penalty'
+  | 'finish_win'
+  | 'finish_timeout';
 
 export interface SimEvent {
   type: SimEventType;
-  label?: string;
+  label: string;
+  points: number;
+  x: number;
+  y: number;
+  z: number;
+  combo?: number;
+  entityKind?: EntityKind;
 }
 
-export interface SimMetrics {
-  onTimeCommuters: number;
-  lateCommuters: number;
-  totalWaitSec: number;
-  completedCount: number;
-  maxQueueLength: number;
-  deadlockCount: number;
-  busesPassed: number;
-  busesOnTime: number;
-  busPriorityUsed: number;
-  catsShooed: number;
-  vehiclesPassed: number;
-}
-
-export interface ReportMetrics extends SimMetrics {
-  avgWaitSec: number;
-  busOnTimeRate: number;
+export interface MatchMetrics {
   levelId: LevelId;
   seed: number;
+  finishedOnTime: boolean;
+  distanceMeters: number;
+  targetDistance: number;
+  elapsedSec: number;
+  remainingSec: number;
+  statusCodeText: string; // 例如 "HTTP 200 OK (68.4s)" 或 "HTTP 504 TIMEOUT"
+  score: number;
+  topTokPerSec: number;
+  avgTokPerSec: number;
+  nearMisses: number;
+  maxCombo: number;
+  glitchCatsVaulted: number;
+  obstaclesVaulted: number;
+  crystalsCollected: number;
+  rootKeysCollected: number;
+  rateDashes: number;
+  crashes: number;
+  blockPenalties: number;
 }
 
-export type TutorialStep = 'switch_signal' | 'open_tidal' | 'bus_priority' | 'done';
+export interface TitleRule {
+  id: string;
+  title: string;
+  tagline: string;
+  badgeColor: string;
+  accentBg: string;
+  match: (m: MatchMetrics) => boolean;
+}
+
+export interface FullReport {
+  metrics: MatchMetrics;
+  titleRule: TitleRule;
+  diagnosis: string;
+  shareText: string;
+}
 
 export interface SimState {
   levelId: LevelId;
@@ -139,47 +157,35 @@ export interface SimState {
   rngState: number;
   tick: number;
   elapsedSec: number;
+  remainingSec: number;
+  targetDistance: number;
+  progressRatio: number;
+  beatName: string;
+  beatIntensity: number;
   finished: boolean;
-  nextEntitySeq: number;
-  nextToastSeq: number;
-  signal: SignalState;
-  conflictZone: ConflictZoneState;
-  tidal: TidalLaneState;
-  busPriorityUsesLeft: number;
-  entities: SimEntity[];
-  cat: CatState | null;
-  /** 已经触发过计划校巴/校园猫的索引 */
-  spawnedBusIndices: number[];
-  spawnedCatIndices: number[];
-  nextWaveSec: number;
-  /** 各类连续生成累加器（避免概率抖动并保证确定性） */
-  spawnAccum: {
-    car: number;
-    taxi: number;
-    delivery: number;
-    student: number;
-    ebike: number;
-  };
-  deadlockTimer: number;
-  securityUncleTimer: number;
-  laneQueueCounts: Record<LaneId, number>;
-  metrics: SimMetrics;
-  toasts: FloatingToast[];
-  /** 当前这一帧新产生的领域事件（供音频和 UI 播报消费） */
-  events: SimEvent[];
-  tutorialStep: TutorialStep;
-  tutorialEnabled: boolean;
-  announcement: {
+  finishedOnTime: boolean;
+  player: PlayerState;
+  entities: RoadEntity[];
+  gates: IntersectionGate[];
+  nextEntityId: number;
+  nextWaveZ: number;
+  score: number;
+  topSpeedMps: number;
+  nearMisses: number;
+  glitchCatsVaulted: number;
+  obstaclesVaulted: number;
+  crystalsCollected: number;
+  rootKeysCollected: number;
+  rateDashes: number;
+  crashes: number;
+  blockPenalties: number;
+  lastCallout: {
+    id: number;
     text: string;
-    tone: 'info' | 'warn' | 'success' | 'danger';
+    subtext?: string;
+    tone: 'gold' | 'cyan' | 'emerald' | 'rose';
     ttl: number;
   } | null;
+  calloutSeq: number;
+  events: SimEvent[];
 }
-
-export type SimInput =
-  | { type: 'SET_SIGNAL'; target: RequestedSignal }
-  | { type: 'TOGGLE_SIGNAL' }
-  | { type: 'ACTIVATE_TIDAL' }
-  | { type: 'TRIGGER_BUS_PRIORITY'; entityId?: string }
-  | { type: 'SHOO_CAT' }
-  | { type: 'SKIP_TUTORIAL' };

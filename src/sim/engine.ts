@@ -1,1017 +1,871 @@
 import {
-  BUS_ONTIME_WAIT_LIMIT_SEC,
-  BUS_PRIORITY_MAX_USES,
-  BUS_PRIORITY_SPEED_MULTIPLIER,
-  CAT_BLOCK_CLEARANCE,
-  CAT_ENTER_DURATION_SEC,
-  CAT_FLEE_DURATION_SEC,
-  DEADLOCK_THRESHOLD_SEC,
-  DEADLOCK_TIME_PENALTY_SEC,
-  DUAL_GRIDLOCK_EW_QUEUE,
-  DUAL_GRIDLOCK_NS_QUEUE,
-  ENTITY_SPECS,
+  BRAKE_DECEL,
+  COYOTE_TIME_SEC,
+  CRASH_INVULN_SEC,
+  CRASH_RECOVER_SPEED,
+  CRASH_STUMBLE_SEC,
+  CRASH_TIME_PENALTY_SEC,
+  CRUISE_ACCEL,
+  DESPAWN_BEHIND,
+  FEVER_BONUS_SPEED,
+  FEVER_COMBO_THRESHOLD,
   FIXED_DT,
-  GAME_DURATION_SEC,
-  LANE_DEFS,
-  SECURITY_UNCLE_ANIM_SEC,
-  SINGLE_AXIS_OVERFLOW_EW,
-  SINGLE_AXIS_OVERFLOW_NS,
-  STALL_SPEED_EPSILON,
-  STUDENT_LATE_WAIT_SEC,
-  SUBWAY_WAVE_INTERVAL_SEC,
-  TIDAL_COOLDOWN_SEC,
-  TIDAL_DURATION_SEC,
-  TIDAL_SPEED_MULTIPLIER,
-  TUTORIAL_MAX_DURATION_SEC,
-  YELLOW_DURATION_SEC,
+  JUMP_BUFFER_SEC,
+  JUMP_GRAVITY,
+  JUMP_VELOCITY,
+  LANE_CENTERS,
+  MAX_LEAN_RAD,
+  NEAR_MISS_COOLDOWN_DECAY,
+  NEAR_MISS_LAT_MARGIN,
+  NEAR_MISS_MIN_SPEED,
+  NITRO_BONUS_SPEED,
+  NITRO_DRAIN_PER_SEC,
+  NITRO_GAIN_CRYSTAL,
+  NITRO_GAIN_GLITCH_VAULT,
+  NITRO_GAIN_NEAR_MISS,
+  NITRO_GAIN_RATE_DASH,
+  NITRO_MAX,
+  NITRO_MIN_TO_START,
+  NITRO_PASSIVE_PER_SEC,
+  NITRO_START,
+  PLAYER_HALF_L,
+  PLAYER_HALF_W,
+  PLAYER_MAX_X,
+  PLAYER_MIN_X,
+  RACE_TIME_LIMIT_SEC,
+  RED_LIGHT_PENALTY_SEC,
+  SCORE_CRYSTAL,
+  SCORE_FINISH_BONUS_PER_SEC,
+  SCORE_GLITCH_VAULT,
+  SCORE_NEAR_MISS_BASE,
+  SCORE_OBSTACLE_VAULT,
+  SCORE_OK_PASS,
+  SCORE_PER_METER,
+  SCORE_RATE_DASH,
+  SCORE_ROOT_KEY,
+  SHIELD_DURATION_SEC,
+  SLIP_STEER_MULTIPLIER,
+  SPEEDBUMP_SLOW_FACTOR,
+  STEER_ACCEL,
+  STEER_DAMPING,
+  STEER_MAX_VX,
+  VAULT_CLEARANCE_TOLERANCE,
 } from '../config/constants';
-import { LEVEL_CONFIGS } from '../config/levels';
-import {
-  computeConflictZone,
-  doesSignalAllowEntry,
-  getEffectiveLane,
-  isEntityInConflictBox,
-  isPastStopLine,
-  isPositionInConflictBox,
-} from './conflict';
+import { getIntensityAtProgress, getLevelConfig, LevelId } from '../config/levels';
 import { normalizeSeed } from './prng';
-import {
-  canSpawnOnLane,
-  createEntity,
-  getTrafficPressure,
-  pickEbikeLane,
-  pickEwLane,
-  spawnCampusCat,
-  spawnPulseWave,
-} from './spawner';
-import type {
-  LaneId,
-  LevelId,
-  RequestedSignal,
-  SimEntity,
-  SimInput,
-  SimState,
-} from './types';
+import { computeGateSignal, createInitialGates, spawnWavesAhead } from './spawner';
+import { PlayerInput, RoadEntity, SimEvent, SimState } from './types';
 
-const ALL_LANES: LaneId[] = [
-  'EW_WB_DELIVERY',
-  'EW_WB_CAR',
-  'EW_EB_CAR',
-  'EW_EB_DELIVERY',
-  'NS_PED',
-  'NS_EBIKE',
-  'NS_TIDAL',
-];
+export const EMPTY_INPUT: PlayerInput = {
+  steer: 0,
+  jumpPressed: false,
+  boostHeld: false,
+  brakeHeld: false,
+};
 
-function createEmptyLaneCounts(): Record<LaneId, number> {
+export function createInitialState(levelId: LevelId = 'greenbus', customSeed?: number): SimState {
+  const level = getLevelConfig(levelId);
+  const seed = normalizeSeed(customSeed ?? level.defaultSeed);
+  const initialGates = createInitialGates(level.targetDistance, seed);
+
+  const initWave = spawnWavesAhead({
+    playerZ: 0,
+    targetDistance: level.targetDistance,
+    nextWaveZ: 68,
+    nextEntityId: 1,
+    rngState: initialGates.rngState,
+    level,
+    existingEntities: [],
+    gates: initialGates.gates,
+  });
+
+  const beat = getIntensityAtProgress(level, 0);
+
   return {
-    EW_WB_DELIVERY: 0,
-    EW_WB_CAR: 0,
-    EW_EB_CAR: 0,
-    EW_EB_DELIVERY: 0,
-    NS_PED: 0,
-    NS_EBIKE: 0,
-    NS_TIDAL: 0,
-  };
-}
-
-export interface CreateSimOptions {
-  levelId?: LevelId;
-  seed?: number;
-  enableTutorial?: boolean;
-}
-
-/**
- * 创建初始模拟状态，默认预置少量初始车流与早八人流，开局 1 秒内即有生动画面。
- */
-export function createInitialState(options: CreateSimOptions = {}): SimState {
-  const levelId: LevelId = options.levelId ?? 'regular';
-  const level = LEVEL_CONFIGS[levelId];
-  const seed = normalizeSeed(options.seed ?? level.defaultSeed);
-  const tutorialEnabled = options.enableTutorial ?? levelId === 'regular';
-
-  const state: SimState = {
     levelId,
     seed,
-    rngState: seed,
+    rngState: initWave.rngState,
     tick: 0,
     elapsedSec: 0,
+    remainingSec: RACE_TIME_LIMIT_SEC,
+    targetDistance: level.targetDistance,
+    progressRatio: 0,
+    beatName: beat.name,
+    beatIntensity: beat.intensity,
     finished: false,
-    nextEntitySeq: 1,
-    nextToastSeq: 1,
-    signal: {
-      phase: 'EW_GREEN',
-      targetPhase: 'EW_GREEN',
-      yellowRemaining: 0,
-      busOverrideBusId: null,
+    finishedOnTime: false,
+    player: {
+      x: LANE_CENTERS[1],
+      vx: 0,
+      y: 0,
+      vy: 0,
+      z: 0,
+      speed: 16,
+      leanAngle: 0,
+      pitchAngle: 0,
+      nitro: NITRO_START,
+      boosting: false,
+      shieldTimer: 0,
+      invulnTimer: 0,
+      stumbleTimer: 0,
+      slipTimer: 0,
+      jumpBufferTimer: 0,
+      coyoteTimer: COYOTE_TIME_SEC,
+      combo: 0,
+      maxCombo: 0,
+      comboTimer: 0,
+      feverActive: false,
     },
-    conflictZone: {
-      owner: 'NONE',
-      occupantIds: [],
-    },
-    tidal: {
-      activeRemaining: 0,
-      cooldownRemaining: 0,
-      timesActivated: 0,
-    },
-    busPriorityUsesLeft: BUS_PRIORITY_MAX_USES,
-    entities: [],
-    cat: null,
-    spawnedBusIndices: [],
-    spawnedCatIndices: [],
-    nextWaveSec: 22,
-    spawnAccum: {
-      car: 0.4,
-      taxi: 0.2,
-      delivery: 0.35,
-      student: 0.6,
-      ebike: 0.5,
-    },
-    deadlockTimer: 0,
-    securityUncleTimer: 0,
-    laneQueueCounts: createEmptyLaneCounts(),
-    metrics: {
-      onTimeCommuters: 0,
-      lateCommuters: 0,
-      totalWaitSec: 0,
-      completedCount: 0,
-      maxQueueLength: 0,
-      deadlockCount: 0,
-      busesPassed: 0,
-      busesOnTime: 0,
-      busPriorityUsed: 0,
-      catsShooed: 0,
-      vehiclesPassed: 0,
-    },
-    toasts: [],
+    entities: initWave.spawned,
+    gates: initialGates.gates,
+    nextEntityId: initWave.nextEntityId,
+    nextWaveZ: initWave.nextWaveZ,
+    score: 0,
+    topSpeedMps: 16,
+    nearMisses: 0,
+    glitchCatsVaulted: 0,
+    obstaclesVaulted: 0,
+    crystalsCollected: 0,
+    rootKeysCollected: 0,
+    rateDashes: 0,
+    crashes: 0,
+    blockPenalties: 0,
+    lastCallout: null,
+    calloutSeq: 0,
     events: [],
-    tutorialStep: tutorialEnabled ? 'switch_signal' : 'done',
-    tutorialEnabled,
-    announcement: null,
-  };
-
-  // 开局预置 2 辆车 + 3 位学生 + 2 辆电动车，评委点开立刻能看到生动路口
-  const initialSeeds: Array<{ kind: SimEntity['kind']; lane: LaneId; offsetFromSpawn: number }> = [
-    { kind: levelId === 'holiday' ? 'taxi' : 'car', lane: 'EW_EB_CAR', offsetFromSpawn: 120 },
-    { kind: 'delivery', lane: 'EW_WB_DELIVERY', offsetFromSpawn: 140 },
-    { kind: 'student', lane: 'NS_PED', offsetFromSpawn: 110 },
-    { kind: 'student', lane: 'NS_PED', offsetFromSpawn: 155 },
-    { kind: 'student', lane: 'NS_PED', offsetFromSpawn: 200 },
-    { kind: 'ebike', lane: 'NS_EBIKE', offsetFromSpawn: 125 },
-    { kind: 'ebike', lane: 'NS_EBIKE', offsetFromSpawn: 175 },
-  ];
-
-  for (const item of initialSeeds) {
-    const created = createEntity(state, level, item.kind, item.lane);
-    const geo = getEffectiveLane(item.lane, level.reversePedestrianFlow);
-    created.entity.pos = geo.spawnPos + geo.dir * item.offsetFromSpawn;
-    state.entities.push(created.entity);
-    state.rngState = created.nextRngState;
-    state.nextEntitySeq = created.nextSeq;
-  }
-
-  return state;
-}
-
-function cloneState(state: SimState): SimState {
-  return {
-    ...state,
-    signal: { ...state.signal },
-    conflictZone: {
-      owner: state.conflictZone.owner,
-      occupantIds: [...state.conflictZone.occupantIds],
-    },
-    tidal: { ...state.tidal },
-    entities: state.entities.map((e) => ({ ...e })),
-    cat: state.cat ? { ...state.cat } : null,
-    spawnedBusIndices: [...state.spawnedBusIndices],
-    spawnedCatIndices: [...state.spawnedCatIndices],
-    spawnAccum: { ...state.spawnAccum },
-    laneQueueCounts: { ...state.laneQueueCounts },
-    metrics: { ...state.metrics },
-    toasts: state.toasts.map((t) => ({ ...t })),
-    events: [],
-    announcement: state.announcement ? { ...state.announcement } : null,
   };
 }
 
-function pushToast(
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function setCallout(
   state: SimState,
   text: string,
-  x: number,
-  y: number,
-  color: string,
-  ttl = 1.4
+  tone: 'gold' | 'cyan' | 'emerald' | 'rose',
+  subtext?: string
 ): void {
-  state.toasts.push({
-    id: `toast_${state.nextToastSeq++}`,
+  state.calloutSeq += 1;
+  state.lastCallout = {
+    id: state.calloutSeq,
     text,
-    x,
-    y,
-    color,
-    ttl,
-    maxTtl: ttl,
-  });
-}
-
-function applySignalRequest(state: SimState, target: RequestedSignal): void {
-  const sig = state.signal;
-  // 任何玩家主动切灯都解除旧的校巴锁定
-  if (target !== 'EW_GREEN') {
-    sig.busOverrideBusId = null;
-  }
-
-  if (target === 'ALL_RED') {
-    if (sig.phase === 'ALL_RED') return;
-    sig.phase = 'ALL_RED';
-    sig.targetPhase = 'ALL_RED';
-    sig.yellowRemaining = 0;
-    state.events.push({ type: 'SIGNAL_SWITCH', label: 'ALL_RED' });
-    return;
-  }
-
-  if (sig.phase === target) {
-    sig.targetPhase = target;
-    return;
-  }
-
-  // 如果当前正好是绿灯且切到对向，必须先经过 2 秒黄灯清空
-  if (sig.phase === 'EW_GREEN' && target === 'NS_GREEN') {
-    sig.phase = 'EW_YELLOW';
-    sig.targetPhase = 'NS_GREEN';
-    sig.yellowRemaining = YELLOW_DURATION_SEC;
-    state.events.push({ type: 'SIGNAL_SWITCH', label: 'EW_YELLOW' });
-    return;
-  }
-  if (sig.phase === 'NS_GREEN' && target === 'EW_GREEN') {
-    sig.phase = 'NS_YELLOW';
-    sig.targetPhase = 'EW_GREEN';
-    sig.yellowRemaining = YELLOW_DURATION_SEC;
-    state.events.push({ type: 'SIGNAL_SWITCH', label: 'NS_YELLOW' });
-    return;
-  }
-
-  // 若正处于黄灯阶段，更新目标相位（若切回原方向则直接恢复绿灯）
-  if (sig.phase === 'EW_YELLOW') {
-    if (target === 'EW_GREEN') {
-      sig.phase = 'EW_GREEN';
-      sig.targetPhase = 'EW_GREEN';
-      sig.yellowRemaining = 0;
-    } else {
-      sig.targetPhase = target;
-    }
-    state.events.push({ type: 'SIGNAL_SWITCH', label: target });
-    return;
-  }
-  if (sig.phase === 'NS_YELLOW') {
-    if (target === 'NS_GREEN') {
-      sig.phase = 'NS_GREEN';
-      sig.targetPhase = 'NS_GREEN';
-      sig.yellowRemaining = 0;
-    } else {
-      sig.targetPhase = target;
-    }
-    state.events.push({ type: 'SIGNAL_SWITCH', label: target });
-    return;
-  }
-
-  // 从 ALL_RED 切换到绿灯：立即切换（实际入区仍受冲突区互斥保护）
-  if (sig.phase === 'ALL_RED') {
-    sig.phase = target;
-    sig.targetPhase = target;
-    sig.yellowRemaining = 0;
-    state.events.push({ type: 'SIGNAL_SWITCH', label: target });
-  }
-}
-
-function activateTidalLane(state: SimState): void {
-  if (state.tidal.activeRemaining > 0 || state.tidal.cooldownRemaining > 0) {
-    return;
-  }
-  const level = LEVEL_CONFIGS[state.levelId];
-  state.tidal.activeRemaining = TIDAL_DURATION_SEC;
-  state.tidal.timesActivated += 1;
-  state.events.push({ type: 'TIDAL_OPEN' });
-
-  // 立即将正在 NS_EBIKE 排队的电动车分流一半到 NS_TIDAL，立刻产生爽感！
-  const waitingEbikes = state.entities
-    .filter((e) => e.lane === 'NS_EBIKE' && !e.hasPassedStopLine)
-    .sort((a, b) => (a.dir === -1 ? a.pos - b.pos : b.pos - a.pos));
-
-  let shifted = 0;
-  for (let i = 0; i < waitingEbikes.length; i++) {
-    if (i % 2 === 1) {
-      const candidate = waitingEbikes[i];
-      const overlapsTidal = state.entities.some(
-        (other) =>
-          other.lane === 'NS_TIDAL' &&
-          Math.abs(other.pos - candidate.pos) < (other.length + candidate.length) / 2 + candidate.minGap
-      );
-      if (!overlapsTidal) {
-        candidate.lane = 'NS_TIDAL';
-        shifted++;
-      }
-    }
-  }
-
-  pushToast(
-    state,
-    shifted > 0 ? `潮汐通道开启！分流 ${shifted} 辆` : '潮汐通道开启 20s！',
-    488,
-    510,
-    '#059669',
-    1.8
-  );
-
-  // 新手引导：如果卡在第2步，立即推进到第3步并确保校巴即将到位
-  if (state.tutorialStep === 'open_tidal') {
-    state.tutorialStep = 'bus_priority';
-    const hasApproachingBus = state.entities.some(
-      (e) => e.kind === 'bus' && !e.hasPassedStopLine && !e.priorityGranted
-    );
-    if (!hasApproachingBus && canSpawnOnLane(state.entities, 'EW_EB_CAR', 'bus', level.reversePedestrianFlow)) {
-      const created = createEntity(state, level, 'bus', 'EW_EB_CAR');
-      created.entity.pos = 95;
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
-      if (!state.spawnedBusIndices.includes(0)) {
-        state.spawnedBusIndices.push(0);
-      }
-      state.events.push({ type: 'BUS_APPROACH' });
-    }
-  }
-}
-
-/**
- * 查找当前可接受绿波优先的校巴（已入场、未越过停车线、尚未获得优先权）。
- */
-export function findEligiblePriorityBus(
-  state: SimState,
-  entityId?: string
-): SimEntity | undefined {
-  const candidates = state.entities.filter(
-    (e) =>
-      e.kind === 'bus' &&
-      !e.priorityGranted &&
-      !e.hasPassedStopLine &&
-      e.pos > -50 &&
-      e.pos < 850
-  );
-  if (entityId) {
-    const exact = candidates.find((e) => e.id === entityId);
-    if (exact) return exact;
-  }
-  if (candidates.length === 0) return undefined;
-  // 优先挑最接近停车线的校巴
-  candidates.sort((a, b) => {
-    const distA = Math.abs(LANE_DEFS[a.lane].stopLine - a.pos);
-    const distB = Math.abs(LANE_DEFS[b.lane].stopLine - b.pos);
-    return distA - distB;
-  });
-  return candidates[0];
-}
-
-function triggerBusPriority(state: SimState, entityId?: string): void {
-  if (state.busPriorityUsesLeft <= 0) return;
-  const bus = findEligiblePriorityBus(state, entityId);
-  if (!bus) return;
-
-  bus.priorityGranted = true;
-  state.busPriorityUsesLeft -= 1;
-  state.metrics.busPriorityUsed += 1;
-  state.signal.busOverrideBusId = bus.id;
-
-  // 若当前非东西绿灯，安全发起优先切换（仍走黄灯清空，确保冲突区绝不碰撞）
-  if (state.signal.phase === 'NS_GREEN') {
-    state.signal.phase = 'NS_YELLOW';
-    state.signal.targetPhase = 'EW_GREEN';
-    state.signal.yellowRemaining = Math.min(1.2, YELLOW_DURATION_SEC);
-  } else if (state.signal.phase === 'NS_YELLOW') {
-    state.signal.targetPhase = 'EW_GREEN';
-    state.signal.yellowRemaining = Math.min(state.signal.yellowRemaining, 1.0);
-  } else if (state.signal.phase === 'EW_YELLOW' || state.signal.phase === 'ALL_RED') {
-    state.signal.phase = 'EW_GREEN';
-    state.signal.targetPhase = 'EW_GREEN';
-    state.signal.yellowRemaining = 0;
-  }
-
-  state.events.push({ type: 'BUS_PRIORITY' });
-  const laneY = LANE_DEFS[bus.lane].fixedCoord;
-  pushToast(state, '校巴绿波直通！', Math.max(120, Math.min(680, bus.pos)), laneY - 26, '#D97706', 1.8);
-
-  if (state.tutorialStep === 'bus_priority') {
-    state.tutorialStep = 'done';
-    state.announcement = {
-      text: '上手成功！撑到 08:00 上课铃响吧！',
-      tone: 'success',
-      ttl: 3.0,
-    };
-  }
-}
-
-function shooCampusCat(state: SimState, byPlayer: boolean): void {
-  if (!state.cat || state.cat.phase === 'fleeing') return;
-  state.cat.phase = 'fleeing';
-  state.cat.phaseTimer = CAT_FLEE_DURATION_SEC;
-  if (byPlayer) {
-    state.metrics.catsShooed += 1;
-    state.events.push({ type: 'CAT_SHOOED' });
-    pushToast(state, '喵呜！猫猫跑开啦', state.cat.x, state.cat.y - 24, '#EA580C', 1.5);
-  }
-}
-
-function processInputs(state: SimState, inputs: readonly SimInput[]): void {
-  for (const input of inputs) {
-    switch (input.type) {
-      case 'SET_SIGNAL':
-        applySignalRequest(state, input.target);
-        if (state.tutorialStep === 'switch_signal') {
-          state.tutorialStep = 'open_tidal';
-        }
-        break;
-      case 'TOGGLE_SIGNAL': {
-        const nextTarget: RequestedSignal =
-          state.signal.phase === 'EW_GREEN' || state.signal.phase === 'NS_YELLOW'
-            ? 'NS_GREEN'
-            : 'EW_GREEN';
-        applySignalRequest(state, nextTarget);
-        if (state.tutorialStep === 'switch_signal') {
-          state.tutorialStep = 'open_tidal';
-        }
-        break;
-      }
-      case 'ACTIVATE_TIDAL':
-        activateTidalLane(state);
-        break;
-      case 'TRIGGER_BUS_PRIORITY':
-        triggerBusPriority(state, input.entityId);
-        break;
-      case 'SHOO_CAT':
-        shooCampusCat(state, true);
-        break;
-      case 'SKIP_TUTORIAL':
-        state.tutorialStep = 'done';
-        state.tutorialEnabled = false;
-        break;
-    }
-  }
-}
-
-function updateSpawners(state: SimState, dt: number): void {
-  const level = LEVEL_CONFIGS[state.levelId];
-  const pressure = getTrafficPressure(state.elapsedSec);
-
-  // 1. 计划校巴生成
-  for (let i = 0; i < level.busScheduleSec.length; i++) {
-    if (state.spawnedBusIndices.includes(i)) continue;
-    if (state.elapsedSec >= level.busScheduleSec[i]) {
-      const picked = pickEwLane(state.rngState, 'bus');
-      state.rngState = picked.nextRngState;
-      const fallbackLane: LaneId = picked.lane === 'EW_EB_CAR' ? 'EW_WB_CAR' : 'EW_EB_CAR';
-      const chosenLane = canSpawnOnLane(state.entities, picked.lane, 'bus', level.reversePedestrianFlow)
-        ? picked.lane
-        : canSpawnOnLane(state.entities, fallbackLane, 'bus', level.reversePedestrianFlow)
-          ? fallbackLane
-          : null;
-      if (chosenLane) {
-        const created = createEntity(state, level, 'bus', chosenLane);
-        state.entities.push(created.entity);
-        state.rngState = created.nextRngState;
-        state.nextEntitySeq = created.nextSeq;
-        state.spawnedBusIndices.push(i);
-        state.events.push({ type: 'BUS_APPROACH' });
-        state.announcement = {
-          text: '黄色校巴进站接近！可点校巴开启绿波',
-          tone: 'warn',
-          ttl: 2.8,
-        };
-      }
-    }
-  }
-
-  // 2. 计划校园猫事件
-  if (!state.cat) {
-    for (let i = 0; i < level.catScheduleSec.length; i++) {
-      if (state.spawnedCatIndices.includes(i)) continue;
-      if (state.elapsedSec >= level.catScheduleSec[i]) {
-        const spawned = spawnCampusCat(state, level);
-        state.cat = spawned.cat;
-        state.rngState = spawned.nextRngState;
-        state.spawnedCatIndices.push(i);
-        state.events.push({ type: 'CAT_APPEAR' });
-        state.announcement = {
-          text: '校园橘猫横穿路口！快点它让开车道',
-          tone: 'warn',
-          ttl: 3.4,
-        };
-        break;
-      }
-    }
-  }
-
-  // 3. 地铁出站 / 放假下课脉冲
-  if (state.elapsedSec >= state.nextWaveSec && state.elapsedSec < GAME_DURATION_SEC - 10) {
-    spawnPulseWave(state, level);
-    state.nextWaveSec += SUBWAY_WAVE_INTERVAL_SEC;
-  }
-
-  // 4. 连续流量生成（累加器模式：节奏稳定、纯确定性）
-  const acc = state.spawnAccum;
-  acc.car += level.spawnRates.car * pressure * dt;
-  acc.taxi += level.spawnRates.taxi * pressure * dt;
-  acc.delivery += level.spawnRates.delivery * pressure * dt;
-  acc.student += level.spawnRates.student * pressure * dt;
-  acc.ebike += level.spawnRates.ebike * pressure * dt;
-
-  if (acc.car >= 1) {
-    acc.car -= 1;
-    const picked = pickEwLane(state.rngState, 'car');
-    state.rngState = picked.nextRngState;
-    if (canSpawnOnLane(state.entities, picked.lane, 'car', level.reversePedestrianFlow)) {
-      const created = createEntity(state, level, 'car', picked.lane);
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
-    }
-  }
-
-  if (acc.taxi >= 1) {
-    acc.taxi -= 1;
-    const picked = pickEwLane(state.rngState, 'taxi');
-    state.rngState = picked.nextRngState;
-    if (canSpawnOnLane(state.entities, picked.lane, 'taxi', level.reversePedestrianFlow)) {
-      const created = createEntity(state, level, 'taxi', picked.lane);
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
-    }
-  }
-
-  if (acc.delivery >= 1) {
-    acc.delivery -= 1;
-    const picked = pickEwLane(state.rngState, 'delivery');
-    state.rngState = picked.nextRngState;
-    if (canSpawnOnLane(state.entities, picked.lane, 'delivery', level.reversePedestrianFlow)) {
-      const created = createEntity(state, level, 'delivery', picked.lane);
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
-    }
-  }
-
-  if (acc.student >= 1) {
-    acc.student -= 1;
-    if (canSpawnOnLane(state.entities, 'NS_PED', 'student', level.reversePedestrianFlow)) {
-      const created = createEntity(state, level, 'student', 'NS_PED');
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
-    }
-  }
-
-  if (acc.ebike >= 1) {
-    acc.ebike -= 1;
-    const ebikeLane = pickEbikeLane(state, level);
-    if (ebikeLane) {
-      const created = createEntity(state, level, 'ebike', ebikeLane);
-      state.entities.push(created.entity);
-      state.rngState = created.nextRngState;
-      state.nextEntitySeq = created.nextSeq;
-    }
-  }
-}
-
-function updateCat(state: SimState, dt: number): void {
-  const cat = state.cat;
-  if (!cat) return;
-
-  if (cat.phase === 'entering') {
-    cat.phaseTimer = Math.max(0, cat.phaseTimer - dt);
-    const progress = 1 - cat.phaseTimer / CAT_ENTER_DURATION_SEC;
-    cat.x = cat.startX + (cat.targetX - cat.startX) * progress;
-    cat.y = cat.startY + (cat.targetY - cat.startY) * progress;
-    if (cat.phaseTimer <= 0) {
-      cat.phase = 'sitting';
-      cat.x = cat.targetX;
-      cat.y = cat.targetY;
-    }
-  } else if (cat.phase === 'fleeing') {
-    cat.phaseTimer = Math.max(0, cat.phaseTimer - dt);
-    const progress = 1 - cat.phaseTimer / CAT_FLEE_DURATION_SEC;
-    const fleeTargetX = cat.startX + (cat.startX - cat.targetX) * 1.1;
-    const fleeTargetY = cat.startY + (cat.startY - cat.targetY) * 1.1;
-    cat.x = cat.targetX + (fleeTargetX - cat.targetX) * progress;
-    cat.y = cat.targetY + (fleeTargetY - cat.targetY) * progress;
-    if (cat.phaseTimer <= 0) {
-      state.cat = null;
-    }
-  }
-}
-
-function resolveDeadlockWithSecurityUncle(state: SimState): void {
-  const level = LEVEL_CONFIGS[state.levelId];
-  state.metrics.deadlockCount += 1;
-  state.elapsedSec = Math.min(GAME_DURATION_SEC, state.elapsedSec + DEADLOCK_TIME_PENALTY_SEC);
-  state.deadlockTimer = 0;
-  state.securityUncleTimer = SECURITY_UNCLE_ANIM_SEC;
-
-  // 1. 驱离挡路猫猫
-  if (state.cat && state.cat.phase !== 'fleeing') {
-    shooCampusCat(state, false);
-  }
-
-  // 2. 疏通卡在冲突区内部的实体，并从最堵的车道疏散少量排头车辆，确保解除死锁
-  const kept: SimEntity[] = [];
-  let clearedCount = 0;
-
-  // 优先清除在冲突区内停滞的实体
-  for (const e of state.entities) {
-    if (e.inConflict && e.speed < STALL_SPEED_EPSILON) {
-      clearedCount++;
-      if (e.kind === 'student' || e.kind === 'ebike') {
-        state.metrics.lateCommuters += 1;
-        state.metrics.completedCount += 1;
-        state.metrics.totalWaitSec += e.waitTime;
-      } else if (e.kind === 'bus') {
-        state.metrics.busesPassed += 1;
-        state.metrics.completedCount += 1;
-        state.metrics.totalWaitSec += e.waitTime;
-      } else {
-        state.metrics.vehiclesPassed += 1;
-        state.metrics.completedCount += 1;
-        state.metrics.totalWaitSec += e.waitTime;
-      }
-      continue;
-    }
-    kept.push(e);
-  }
-
-  // 若路口内无停滞实体（由双向极端积压触发），从南北和东西各自最长的队首疏导 2 个实体
-  if (clearedCount === 0) {
-    const ewIds = new Set(
-      kept
-        .filter((e) => e.axis === 'EW' && !e.hasPassedStopLine)
-        .sort((a, b) => b.waitTime - a.waitTime)
-        .slice(0, 2)
-        .map((e) => e.id)
-    );
-    const nsIds = new Set(
-      kept
-        .filter((e) => e.axis === 'NS' && !e.hasPassedStopLine)
-        .sort((a, b) => b.waitTime - a.waitTime)
-        .slice(0, 3)
-        .map((e) => e.id)
-    );
-    state.entities = kept.filter((e) => {
-      if (ewIds.has(e.id) || nsIds.has(e.id)) {
-        if (e.kind === 'student' || e.kind === 'ebike') {
-          state.metrics.lateCommuters += 1;
-        } else if (e.kind === 'bus') {
-          state.metrics.busesPassed += 1;
-        } else {
-          state.metrics.vehiclesPassed += 1;
-        }
-        state.metrics.completedCount += 1;
-        state.metrics.totalWaitSec += e.waitTime;
-        return false;
-      }
-      return true;
-    });
-  } else {
-    state.entities = kept;
-  }
-
-  // 重新计算冲突区并切给排队更重的一方放行
-  state.conflictZone = computeConflictZone(state.entities);
-  const ewWaiting = state.entities.filter((e) => e.axis === 'EW' && !e.hasPassedStopLine).length;
-  const nsWaiting = state.entities.filter((e) => e.axis === 'NS' && !e.hasPassedStopLine).length;
-  const preferredPhase = nsWaiting >= ewWaiting ? 'NS_GREEN' : 'EW_GREEN';
-  if (state.conflictZone.owner === 'NONE') {
-    state.signal.phase = preferredPhase;
-    state.signal.targetPhase = preferredPhase;
-    state.signal.yellowRemaining = 0;
-  }
-
-  state.events.push({ type: 'DEADLOCK_CLEARED' });
-  state.announcement = {
-    text: `路口死锁！保安大叔出动疏通（扣 ${DEADLOCK_TIME_PENALTY_SEC} 秒）`,
-    tone: 'danger',
-    ttl: 3.4,
+    subtext,
+    tone,
+    ttl: 1.55,
   };
-  pushToast(
-    state,
-    `保安大叔出动！-${DEADLOCK_TIME_PENALTY_SEC}s`,
-    400,
-    level.reversePedestrianFlow ? 340 : 400,
-    '#DC2626',
-    2.4
-  );
 }
 
-/**
- * 纯函数模拟步进：step(state, inputs, dt) -> nextState
- * 固定 30Hz（dt = 1/30），绝不修改输入 state。
- */
-export function step(
-  prevState: SimState,
-  inputs: readonly SimInput[] = [],
-  dt: number = FIXED_DT
-): SimState {
-  if (prevState.finished) {
-    return prevState;
-  }
+export function computeAutopilotInput(state: SimState): PlayerInput {
+  const px = state.player.x;
+  const pz = state.player.z;
 
-  const state = cloneState(prevState);
-  const level = LEVEL_CONFIGS[state.levelId];
+  const laneRisk = [0, 0, 0, 0];
+  const imminentBlock = [false, false, false, false];
+  let needJump = false;
 
-  // 1. 消费本帧输入指令
-  processInputs(state, inputs);
-
-  // 2. 更新各类计时器
-  state.tick += 1;
-  state.elapsedSec = Math.min(GAME_DURATION_SEC, state.elapsedSec + dt);
-
-  if (state.tutorialEnabled && state.tutorialStep !== 'done' && state.elapsedSec >= TUTORIAL_MAX_DURATION_SEC) {
-    state.tutorialStep = 'done';
-  }
-
-  // 信号黄灯计时
-  if (state.signal.phase === 'EW_YELLOW' || state.signal.phase === 'NS_YELLOW') {
-    state.signal.yellowRemaining = Math.max(0, state.signal.yellowRemaining - dt);
-    if (state.signal.yellowRemaining <= 0) {
-      state.signal.phase = state.signal.targetPhase;
+  for (const g of state.gates) {
+    const gz = g.z - pz;
+    if (!g.passed && gz > 0 && gz < 48 && g.currentSignal === 'red') {
+      for (let l = 0; l < 4; l++) {
+        if (l !== g.openLaneOnRed) laneRisk[l] += 2.2;
+      }
     }
   }
 
-  // 潮汐通道计时
-  if (state.tidal.activeRemaining > 0) {
-    state.tidal.activeRemaining = Math.max(0, state.tidal.activeRemaining - dt);
-    if (state.tidal.activeRemaining <= 0) {
-      state.tidal.cooldownRemaining = TIDAL_COOLDOWN_SEC;
-      pushToast(state, '潮汐通道已关闭，进入冷却', 488, 510, '#64748B', 1.6);
-    }
-  } else if (state.tidal.cooldownRemaining > 0) {
-    state.tidal.cooldownRemaining = Math.max(0, state.tidal.cooldownRemaining - dt);
-  }
-
-  // 保安大叔动画计时
-  if (state.securityUncleTimer > 0) {
-    state.securityUncleTimer = Math.max(0, state.securityUncleTimer - dt);
-  }
-
-  // 公告与飘字衰减
-  if (state.announcement) {
-    state.announcement.ttl -= dt;
-    if (state.announcement.ttl <= 0) {
-      state.announcement = null;
-    }
-  }
-  state.toasts = state.toasts
-    .map((t) => ({ ...t, y: t.y - 18 * dt, ttl: t.ttl - dt }))
-    .filter((t) => t.ttl > 0);
-
-  // 3. 更新校园猫
-  updateCat(state, dt);
-
-  // 4. 生成新车辆、学生、校巴、校园猫
-  updateSpawners(state, dt);
-
-  // 5. 计算当前冲突区独占所有权（严格互斥锁）
-  const initialConflict = computeConflictZone(state.entities);
-  let activeConflictOwner = initialConflict.owner;
-
-  // 6. 按车道执行无重叠跟车与冲突区准入更新
-  // 优先更新当前拥有冲突权或绿灯方向的车道，保证交接平滑
-  const laneOrder: LaneId[] =
-    activeConflictOwner === 'NS' ||
-    (activeConflictOwner === 'NONE' && state.signal.phase === 'NS_GREEN')
-      ? ['NS_PED', 'NS_EBIKE', 'NS_TIDAL', 'EW_EB_CAR', 'EW_WB_CAR', 'EW_EB_DELIVERY', 'EW_WB_DELIVERY']
-      : ['EW_EB_CAR', 'EW_WB_CAR', 'EW_EB_DELIVERY', 'EW_WB_DELIVERY', 'NS_PED', 'NS_EBIKE', 'NS_TIDAL'];
-
-  for (const laneId of laneOrder) {
-    const geo = getEffectiveLane(laneId, level.reversePedestrianFlow);
-    const laneEntities = state.entities.filter((e) => e.lane === laneId);
-    // 按领头车到队尾排序
-    laneEntities.sort((a, b) => (geo.dir === 1 ? b.pos - a.pos : a.pos - b.pos));
-
-    let leadEntity: SimEntity | null = null;
-
-    for (const entity of laneEntities) {
-      const spec = ENTITY_SPECS[entity.kind];
-      const half = entity.length / 2;
-      const dir = entity.dir;
-      const myFront = entity.pos + dir * half;
-
-      // 实体期望巡航速度（潮汐车道电动车 & 校巴绿波均享受加速）
-      let desiredSpeed = entity.maxSpeed;
-      if (entity.lane === 'NS_TIDAL' && state.tidal.activeRemaining > 0) {
-        desiredSpeed *= TIDAL_SPEED_MULTIPLIER;
-      }
-      if (entity.priorityGranted) {
-        desiredSpeed *= BUS_PRIORITY_SPEED_MULTIPLIER;
-      }
-
-      // 寻找最紧前向约束 limitFront（我方车头不可越过该坐标）
-      let limitFront = dir === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
-      let stoppedBySignal = false;
-
-      // 约束 A：同车道前车（严格保持 minGap，永不重叠）
-      if (leadEntity) {
-        const leadRear = leadEntity.pos - dir * (leadEntity.length / 2);
-        const followLimit = leadRear - dir * entity.minGap;
-        if (dir === 1 ? followLimit < limitFront : followLimit > limitFront) {
-          limitFront = followLimit;
-        }
-      }
-
-      // 约束 B：校园猫挡道
-      if (
-        state.cat &&
-        (state.cat.phase === 'entering' || state.cat.phase === 'sitting') &&
-        state.cat.lane === entity.lane
-      ) {
-        const distToCat = dir * (state.cat.blockCoord - myFront);
-        if (distToCat >= -6) {
-          const catLimit = state.cat.blockCoord - dir * CAT_BLOCK_CLEARANCE;
-          if (dir === 1 ? catLimit < limitFront : catLimit > limitFront) {
-            limitFront = catLimit;
-          }
-        }
-      }
-
-      // 约束 C：停止线与冲突区严格互斥门禁
-      const alreadyInConflict = isEntityInConflictBox(entity);
-      const passedStop = entity.hasPassedStopLine || isPastStopLine(entity.pos, dir, entity.length, geo.stopLine);
-
-      if (!alreadyInConflict && !passedStop) {
-        const signalAllows = doesSignalAllowEntry(state.signal, entity);
-        const conflictAllows =
-          activeConflictOwner === 'NONE' || activeConflictOwner === entity.axis;
-        if (!signalAllows || !conflictAllows) {
-          if (dir === 1 ? geo.stopLine < limitFront : geo.stopLine > limitFront) {
-            limitFront = geo.stopLine;
-            stoppedBySignal = true;
-          }
-        }
-      }
-
-      // 根据到最近障碍的距离计算舒适制动速度
-      const distToLimit = dir * (limitFront - myFront);
-      let targetSpeed = desiredSpeed;
-
-      if (Number.isFinite(distToLimit)) {
-        if (distToLimit <= 0.5) {
-          targetSpeed = 0;
-        } else {
-          // v_max = sqrt(2 * decel * dist) 保证无过冲刹车
-          const safeBrakeSpeed = Math.sqrt(2 * spec.decel * Math.max(0, distToLimit - 0.5));
-          targetSpeed = Math.min(desiredSpeed, safeBrakeSpeed);
-        }
-      }
-
-      // 速度积分
-      if (entity.speed < targetSpeed) {
-        entity.speed = Math.min(targetSpeed, entity.speed + spec.accel * dt);
-      } else {
-        entity.speed = Math.max(targetSpeed, entity.speed - spec.decel * dt);
-      }
-      if (entity.speed < 0.01) entity.speed = 0;
-
-      // 位置推进 + 硬边界钳位（杜绝浮点穿模/重叠/闯禁区）
-      let nextPos = entity.pos + dir * entity.speed * dt;
-      const nextFront = nextPos + dir * half;
-      if (dir === 1 && nextFront > limitFront) {
-        nextPos = limitFront - half;
-        entity.speed = 0;
-      } else if (dir === -1 && nextFront < limitFront) {
-        nextPos = limitFront + half;
-        entity.speed = 0;
-      }
-
-      // 二次铁律校验：如果这一步将首次踏入冲突区，再次验证冲突区互斥锁
-      const willEnterConflict = !alreadyInConflict && isPositionInConflictBox(entity.axis, nextPos, entity.length);
-      if (willEnterConflict) {
-        if (activeConflictOwner === 'NONE' || activeConflictOwner === entity.axis) {
-          activeConflictOwner = entity.axis;
-        } else {
-          // 绝对拦截：不允许双方向同时占用冲突区
-          nextPos = geo.stopLine - dir * half;
-          entity.speed = 0;
-          stoppedBySignal = true;
-        }
-      }
-
-      entity.pos = nextPos;
-      entity.inConflict = isEntityInConflictBox(entity);
-      if (entity.inConflict || isPastStopLine(entity.pos, dir, entity.length, geo.stopLine)) {
-        entity.hasPassedStopLine = true;
-      }
-
-      // 统计等待时间（低速排队时累计）
-      if (entity.speed < STALL_SPEED_EPSILON && (!entity.hasPassedStopLine || entity.inConflict || stoppedBySignal)) {
-        entity.waitTime += dt;
-        if (
-          (entity.kind === 'student' || entity.kind === 'ebike') &&
-          !entity.lateMarked &&
-          entity.waitTime > STUDENT_LATE_WAIT_SEC
-        ) {
-          entity.lateMarked = true;
-        }
-      }
-
-      leadEntity = entity;
-    }
-  }
-
-  // 7. 移除已离开地图的实体并记录结算指标
-  const remaining: SimEntity[] = [];
   for (const e of state.entities) {
-    const geo = getEffectiveLane(e.lane, level.reversePedestrianFlow);
-    const exited = geo.dir === 1 ? e.pos >= geo.despawnPos : e.pos <= geo.despawnPos;
-    if (exited) {
-      state.metrics.completedCount += 1;
-      state.metrics.totalWaitSec += e.waitTime;
+    if (e.consumed || e.smashed) continue;
+    const dz = e.z - pz;
+    const rearEdge = dz - e.length * 0.5;
+    const frontEdge = dz + e.length * 0.5;
+    if (frontEdge < -2 || rearEdge > 58) continue;
 
-      if (e.kind === 'student' || e.kind === 'ebike') {
-        if (e.waitTime <= STUDENT_LATE_WAIT_SEC) {
-          state.metrics.onTimeCommuters += 1;
-        } else {
-          state.metrics.lateCommuters += 1;
-        }
-      } else if (e.kind === 'bus') {
-        state.metrics.busesPassed += 1;
-        if (e.waitTime <= BUS_ONTIME_WAIT_LIMIT_SEC || e.priorityGranted) {
-          state.metrics.busesOnTime += 1;
-          state.events.push({ type: 'BUS_PASSED_ONTIME' });
-          pushToast(state, '校巴准点通过！', 400, LANE_DEFS[e.lane].fixedCoord - 24, '#059669', 1.4);
-        }
-        if (state.signal.busOverrideBusId === e.id) {
-          state.signal.busOverrideBusId = null;
-        }
-      } else {
-        state.metrics.vehiclesPassed += 1;
-      }
+    if (e.category === 'pickup') {
+      if (dz > 4 && dz < 42) laneRisk[e.lane] -= 0.7;
       continue;
     }
-    // 若优先校巴已彻底离开冲突区，释放校巴绿波自动锁
-    if (state.signal.busOverrideBusId === e.id && e.hasPassedStopLine && !e.inConflict) {
-      state.signal.busOverrideBusId = null;
+
+    const latDist = Math.abs(e.x - px);
+    if (e.jumpable && latDist < 1.35 && rearEdge > 1 && rearEdge < 14) {
+      needJump = true;
     }
-    remaining.push(e);
-  }
-  state.entities = remaining;
 
-  // 8. 刷新冲突区占有状态与各车道排队长度
-  state.conflictZone = computeConflictZone(state.entities);
-
-  const counts = createEmptyLaneCounts();
-  let ewWaitingTotal = 0;
-  let nsWaitingTotal = 0;
-  let hasStalledInConflict = false;
-
-  for (const e of state.entities) {
-    const isQueued = !e.hasPassedStopLine && e.speed < STALL_SPEED_EPSILON * 2;
-    if (isQueued) {
-      counts[e.lane] += 1;
-      if (e.axis === 'EW') ewWaitingTotal += 1;
-      else nsWaitingTotal += 1;
-    }
-    if (e.inConflict && e.speed < STALL_SPEED_EPSILON) {
-      hasStalledInConflict = true;
-    }
-  }
-  state.laneQueueCounts = counts;
-
-  // 记录单车道历史最长排队长度
-  for (const lane of ALL_LANES) {
-    if (counts[lane] > state.metrics.maxQueueLength) {
-      state.metrics.maxQueueLength = counts[lane];
+    const dist = Math.max(0, rearEdge);
+    const urgency = dist < 18 ? 20.0 : Math.pow((60 - dist) / 60, 2.2) * 4.0;
+    const hazardWeight = e.jumpable ? 1.5 : 7.0;
+    for (let l = 0; l < 4; l++) {
+      const hitLane =
+        Math.abs(LANE_CENTERS[l] - e.x) < e.width * 0.5 + 1.0 ||
+        (e.targetLane !== e.lane && e.targetLane === l);
+      if (hitLane) {
+        laneRisk[l] += hazardWeight * urgency;
+        if (!e.jumpable && frontEdge > -1.5 && rearEdge < 18) {
+          imminentBlock[l] = true;
+        }
+      }
     }
   }
 
-  // 9. 死锁检测（持续超过 5 秒 -> 保安大叔出动，扣 10 秒游戏时间）
-  const dualAxisGridlock =
-    ewWaitingTotal >= DUAL_GRIDLOCK_EW_QUEUE && nsWaitingTotal >= DUAL_GRIDLOCK_NS_QUEUE;
-  const singleAxisOverflow =
-    ewWaitingTotal >= SINGLE_AXIS_OVERFLOW_EW || nsWaitingTotal >= SINGLE_AXIS_OVERFLOW_NS;
-  const stalledDeadlock = hasStalledInConflict || dualAxisGridlock || singleAxisOverflow;
+  let curLane = 0;
+  let minCur = Infinity;
+  for (let l = 0; l < 4; l++) {
+    const d = Math.abs(LANE_CENTERS[l] - px);
+    if (d < minCur) {
+      minCur = d;
+      curLane = l;
+    }
+  }
 
-  if (stalledDeadlock) {
-    state.deadlockTimer += dt;
-    if (state.deadlockTimer >= DEADLOCK_THRESHOLD_SEC) {
-      resolveDeadlockWithSecurityUncle(state);
+  let bestLane = curLane;
+  let bestScore = Infinity;
+  for (let l = 0; l < 4; l++) {
+    let pathPenalty = Math.abs(l - curLane) * 0.45;
+    const lo = Math.min(curLane, l);
+    const hi = Math.max(curLane, l);
+    for (let mid = lo + 1; mid < hi; mid++) {
+      if (imminentBlock[mid]) pathPenalty += 80;
+    }
+    const score = laneRisk[l] + pathPenalty;
+    if (score < bestScore) {
+      bestScore = score;
+      bestLane = l;
+    }
+  }
+
+  const targetX = LANE_CENTERS[bestLane];
+  const dx = targetX - px;
+  const steer = Math.abs(dx) < 0.14 ? 0 : clamp(dx * 1.4, -1, 1);
+
+  return {
+    steer,
+    jumpPressed: needJump,
+    boostHeld: state.player.nitro > 30 && !imminentBlock[bestLane] && !needJump,
+    brakeHeld: imminentBlock[curLane] && imminentBlock[bestLane],
+  };
+}
+
+export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT): SimState {
+  if (prev.finished) {
+    return { ...prev, events: [] };
+  }
+
+  const level = getLevelConfig(prev.levelId);
+  const events: SimEvent[] = [];
+
+  const state: SimState = {
+    ...prev,
+    tick: prev.tick + 1,
+    elapsedSec: prev.elapsedSec + dt,
+    remainingSec: prev.remainingSec - dt,
+    player: { ...prev.player },
+    entities: prev.entities.map((e) => ({ ...e })),
+    gates: prev.gates.map((g) => ({ ...g })),
+    lastCallout: prev.lastCallout
+      ? { ...prev.lastCallout, ttl: prev.lastCallout.ttl - dt }
+      : null,
+    events,
+  };
+
+  if (state.lastCallout && state.lastCallout.ttl <= 0) {
+    state.lastCallout = null;
+  }
+
+  const p = state.player;
+  const beat = getIntensityAtProgress(level, prev.progressRatio);
+  state.beatName = beat.name;
+  state.beatIntensity = beat.intensity;
+
+  p.shieldTimer = Math.max(0, p.shieldTimer - dt);
+  p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+  p.stumbleTimer = Math.max(0, p.stumbleTimer - dt);
+  p.slipTimer = Math.max(0, p.slipTimer - dt);
+
+  if (p.combo > 0) {
+    p.comboTimer -= dt;
+    if (p.comboTimer <= 0) {
+      p.combo = 0;
+      p.comboTimer = 0;
+      p.feverActive = false;
+    }
+  }
+
+  // 液冷超频推进
+  const wasBoosting = p.boosting;
+  if (input.boostHeld && p.stumbleTimer <= 0) {
+    if (p.boosting && p.nitro > 0.5) {
+      p.boosting = true;
+    } else if (!p.boosting && p.nitro >= NITRO_MIN_TO_START) {
+      p.boosting = true;
+      events.push({
+        type: 'boost_start',
+        label: '液冷超频推进！',
+        points: 0,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+      });
+    } else {
+      p.boosting = false;
     }
   } else {
-    state.deadlockTimer = Math.max(0, state.deadlockTimer - dt * 1.5);
+    p.boosting = false;
   }
 
-  // 10. 3 分钟结束判定（08:00 上课铃响，规避 1/30 浮点累加误差）
-  if (state.elapsedSec >= GAME_DURATION_SEC - 1e-6) {
-    state.elapsedSec = GAME_DURATION_SEC;
+  if (p.boosting) {
+    p.nitro = Math.max(0, p.nitro - NITRO_DRAIN_PER_SEC * dt);
+    if (p.nitro <= 0.1) p.boosting = false;
+  } else {
+    p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_PASSIVE_PER_SEC * dt);
+  }
+  if (!wasBoosting && p.boosting) {
+    p.speed = Math.max(p.speed, level.baseCruiseSpeed + 4.5);
+  }
+
+  // 纵向速度推进
+  const progressSpeedBonus = prev.progressRatio * 3.8 + (prev.progressRatio > 0.84 ? 2.4 : 0);
+  const feverBonus = p.feverActive ? FEVER_BONUS_SPEED : 0;
+  const nitroBonus = p.boosting ? NITRO_BONUS_SPEED : 0;
+  const shieldBonus = p.shieldTimer > 0 ? 3.2 : 0;
+  let targetSpeed = level.baseCruiseSpeed + progressSpeedBonus + feverBonus + nitroBonus + shieldBonus;
+
+  if (p.stumbleTimer > 0) {
+    targetSpeed = CRASH_RECOVER_SPEED;
+  } else if (input.brakeHeld && !p.boosting) {
+    targetSpeed = Math.max(13, level.baseCruiseSpeed * 0.58);
+  }
+
+  if (p.speed < targetSpeed) {
+    const accel = p.boosting ? CRUISE_ACCEL * 2.1 : CRUISE_ACCEL;
+    p.speed = Math.min(targetSpeed, p.speed + accel * dt);
+  } else {
+    const decel = input.brakeHeld ? BRAKE_DECEL * 1.4 : BRAKE_DECEL * 0.65;
+    p.speed = Math.max(targetSpeed, p.speed - decel * dt);
+  }
+
+  if (p.speed > state.topSpeedMps) {
+    state.topSpeedMps = p.speed;
+  }
+
+  const prevZ = p.z;
+  const dzForward = p.speed * dt;
+  p.z += dzForward;
+  state.score += dzForward * SCORE_PER_METER * (p.boosting ? 2.0 : p.feverActive ? 1.5 : 1.0);
+
+  // 横向滚转压弯
+  const steerClamped = clamp(input.steer, -1, 1);
+  const grip = level.gripMultiplier * (p.slipTimer > 0 ? SLIP_STEER_MULTIPLIER : 1.0);
+  const maxVx = STEER_MAX_VX * (p.boosting ? 1.14 : 1.0);
+
+  if (Math.abs(steerClamped) > 0.04) {
+    p.vx += steerClamped * STEER_ACCEL * grip * dt;
+    p.vx = clamp(p.vx, -maxVx, maxVx);
+  } else {
+    const damp = Math.exp(-STEER_DAMPING * grip * dt);
+    p.vx *= damp;
+    if (Math.abs(p.vx) < 0.05) p.vx = 0;
+  }
+
+  p.x += p.vx * dt;
+  if (p.x < PLAYER_MIN_X) {
+    p.x = PLAYER_MIN_X;
+    if (p.vx < 0) p.vx = 0;
+  } else if (p.x > PLAYER_MAX_X) {
+    p.x = PLAYER_MAX_X;
+    if (p.vx > 0) p.vx = 0;
+  }
+
+  const targetLean = clamp(-p.vx * 0.028, -MAX_LEAN_RAD, MAX_LEAN_RAD);
+  p.leanAngle += (targetLean - p.leanAngle) * Math.min(1, dt * 13);
+
+  // 脉冲跳跃物理
+  const onGround = p.y <= 0.001 && p.vy <= 0;
+  if (onGround) {
+    p.coyoteTimer = COYOTE_TIME_SEC;
+  } else {
+    p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+  }
+
+  if (input.jumpPressed) {
+    p.jumpBufferTimer = JUMP_BUFFER_SEC;
+  } else {
+    p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+  }
+
+  if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0 && p.stumbleTimer <= 0) {
+    p.vy = JUMP_VELOCITY;
+    p.y = 0.02;
+    p.jumpBufferTimer = 0;
+    p.coyoteTimer = 0;
+    events.push({
+      type: 'jump',
+      label: '脉冲跃迁',
+      points: 0,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+    });
+  }
+
+  const wasAirborne = p.y > 0.01;
+  if (p.y > 0 || p.vy > 0) {
+    p.vy -= JUMP_GRAVITY * dt;
+    p.y += p.vy * dt;
+    if (p.y <= 0) {
+      p.y = 0;
+      p.vy = 0;
+      if (wasAirborne) {
+        events.push({
+          type: 'land',
+          label: '总线回落',
+          points: 0,
+          x: p.x,
+          y: 0,
+          z: p.z,
+        });
+      }
+    }
+  }
+
+  const targetPitch = p.y > 0 ? clamp(p.vy * 0.022, -0.14, 0.22) : p.boosting ? 0.045 : 0;
+  p.pitchAngle += (targetPitch - p.pitchAngle) * Math.min(1, dt * 11);
+
+  // API 限流闸门判定（200 OK / 429 WARN / 503 BLOCK）
+  for (const gate of state.gates) {
+    if (p.shieldTimer > 0 && gate.z > p.z - 5 && gate.z < p.z + 90) {
+      gate.currentSignal = 'green';
+    } else {
+      gate.currentSignal = computeGateSignal(state.elapsedSec, gate.cycleOffset);
+    }
+
+    if (!gate.passed && prevZ < gate.z && p.z >= gate.z) {
+      gate.passed = true;
+      if (gate.currentSignal === 'yellow') {
+        state.rateDashes += 1;
+        state.score += SCORE_RATE_DASH;
+        p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_GAIN_RATE_DASH);
+        setCallout(state, '429 极限卡点冲关！', 'gold', `+${SCORE_RATE_DASH} 分 · 超频 +${NITRO_GAIN_RATE_DASH}%`);
+        events.push({
+          type: 'rate_dash',
+          label: '429 卡点冲关！',
+          points: SCORE_RATE_DASH,
+          x: p.x,
+          y: p.y,
+          z: gate.z,
+        });
+      } else if (gate.currentSignal === 'green') {
+        state.score += SCORE_OK_PASS;
+        setCallout(state, '200 OK 绿波直通', 'emerald', `+${SCORE_OK_PASS} 分`);
+        events.push({
+          type: 'ok_pass',
+          label: '200 OK 直通',
+          points: SCORE_OK_PASS,
+          x: p.x,
+          y: p.y,
+          z: gate.z,
+        });
+      } else {
+        const gapX = LANE_CENTERS[gate.openLaneOnRed];
+        const threadedGap = Math.abs(p.x - gapX) <= 1.35 || p.shieldTimer > 0 || p.invulnTimer > 0;
+        if (threadedGap) {
+          state.score += SCORE_OK_PASS;
+          setCallout(state, '503 代理后门极速绕行！', 'cyan', `+${SCORE_OK_PASS} 分`);
+          events.push({
+            type: 'near_miss',
+            label: '代理绕行',
+            points: SCORE_OK_PASS,
+            x: p.x,
+            y: p.y,
+            z: gate.z,
+          });
+        } else {
+          state.blockPenalties += 1;
+          state.remainingSec = Math.max(0, state.remainingSec - RED_LIGHT_PENALTY_SEC);
+          p.speed = Math.max(14, p.speed * 0.72);
+          p.combo = 0;
+          p.feverActive = false;
+          setCallout(state, '触发 503 限流拦截！', 'rose', `超时扣减 -${RED_LIGHT_PENALTY_SEC}s`);
+          events.push({
+            type: 'block_penalty',
+            label: '503 限流拦截',
+            points: 0,
+            x: p.x,
+            y: p.y,
+            z: gate.z,
+          });
+        }
+      }
+    }
+  }
+
+  // 同车道防穿模跟车限速
+  for (let i = 0; i < state.entities.length; i++) {
+    const e = state.entities[i];
+    if (e.category !== 'traffic' || e.smashed || e.consumed) continue;
+    for (let j = 0; j < state.entities.length; j++) {
+      if (i === j) continue;
+      const ahead = state.entities[j];
+      if (ahead.category !== 'traffic' || ahead.smashed || ahead.consumed) continue;
+      if (Math.abs(ahead.x - e.x) < (ahead.width + e.width) * 0.55 && ahead.z > e.z) {
+        const gap = ahead.z - e.z - (ahead.length + e.length) * 0.5;
+        if (gap < 4.5 && e.speed > ahead.speed) {
+          e.speed = ahead.speed;
+        }
+      }
+    }
+  }
+
+  const surviving: RoadEntity[] = [];
+
+  for (const e of state.entities) {
+    if (e.smashed) {
+      e.x += e.smashVx * dt;
+      e.z += (p.speed + 12) * dt;
+      e.smashVy -= 24 * dt;
+      if (e.z - p.z < 90 && Math.abs(e.x) < 28) surviving.push(e);
+      continue;
+    }
+
+    e.z += e.speed * dt;
+
+    // Bug 无人机提前 0.85s 预告切线
+    if (e.kind === 'bugdrone' && e.targetLane !== e.lane) {
+      const distAhead = e.z - p.z;
+      if (e.laneChangeTelegraph === 0 && e.laneChangeProgress === 0 && distAhead < 60 && distAhead > 20) {
+        e.laneChangeTelegraph = 0.85;
+      } else if (e.laneChangeTelegraph > 0) {
+        e.laneChangeTelegraph = Math.max(0, e.laneChangeTelegraph - dt);
+        if (e.laneChangeTelegraph === 0) e.laneChangeProgress = 0.01;
+      } else if (e.laneChangeProgress > 0 && e.laneChangeProgress < 1) {
+        e.laneChangeProgress = Math.min(1, e.laneChangeProgress + dt * 1.65);
+        const t = e.laneChangeProgress;
+        const smooth = t * t * (3 - 2 * t);
+        const startX = LANE_CENTERS[e.lane];
+        const endX = LANE_CENTERS[e.targetLane];
+        e.x = startX + (endX - startX) * smooth;
+        if (e.laneChangeProgress >= 1) {
+          e.lane = e.targetLane;
+          e.x = endX;
+        }
+      }
+    }
+
+    if (e.z < p.z - DESPAWN_BEHIND || e.consumed) continue;
+
+    const dz = Math.abs(e.z - p.z);
+    const dx = Math.abs(e.x - p.x);
+    const hitZ = e.length * 0.5 + PLAYER_HALF_L;
+    const hitX = e.width * 0.5 + PLAYER_HALF_W;
+
+    // A. 拾取液冷算力晶体 / ROOT 权限密钥
+    if (e.category === 'pickup') {
+      if (dz < hitZ + 0.85 && dx < hitX + 0.55) {
+        e.consumed = true;
+        if (e.kind === 'crystal') {
+          state.crystalsCollected += 1;
+          p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_GAIN_CRYSTAL);
+          p.speed = Math.min(level.baseCruiseSpeed + NITRO_BONUS_SPEED + 6, p.speed + 4.5);
+          state.score += SCORE_CRYSTAL;
+          setCallout(state, '吸收液冷算力晶体！', 'cyan', `超频能量 +${NITRO_GAIN_CRYSTAL}% · +${SCORE_CRYSTAL} 分`);
+          events.push({
+            type: 'pickup_crystal',
+            label: '液冷晶体',
+            points: SCORE_CRYSTAL,
+            x: e.x,
+            y: 0.9,
+            z: e.z,
+          });
+        } else {
+          state.rootKeysCollected += 1;
+          p.shieldTimer = Math.max(p.shieldTimer, SHIELD_DURATION_SEC);
+          state.score += SCORE_ROOT_KEY;
+          setCallout(state, '获得 ROOT 超级权限盾！', 'emerald', `${SHIELD_DURATION_SEC.toFixed(0)} 秒无敌破墙 + 全绿波`);
+          events.push({
+            type: 'pickup_root',
+            label: 'ROOT 权限盾',
+            points: SCORE_ROOT_KEY,
+            x: e.x,
+            y: 0.9,
+            z: e.z,
+          });
+        }
+        continue;
+      }
+      surviving.push(e);
+      continue;
+    }
+
+    // B. 碰撞与跃迁跳过判定
+    if (dz < hitZ && dx < hitX) {
+      if (e.jumpable && p.y >= e.height - VAULT_CLEARANCE_TOLERANCE) {
+        if (!e.vaulted) {
+          e.vaulted = true;
+          if (e.kind === 'glitchcat') {
+            state.glitchCatsVaulted += 1;
+            p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_GAIN_GLITCH_VAULT);
+            state.score += SCORE_GLITCH_VAULT;
+            incrementCombo(state, events, e);
+            setCallout(state, '跃过 while(true) 全息电猫！', 'gold', `+${SCORE_GLITCH_VAULT} 分 · 超频 +${NITRO_GAIN_GLITCH_VAULT}%`);
+            events.push({
+              type: 'glitch_vault',
+              label: '跳过死循环！',
+              points: SCORE_GLITCH_VAULT,
+              x: e.x,
+              y: p.y,
+              z: e.z,
+              entityKind: 'glitchcat',
+            });
+          } else {
+            state.obstaclesVaulted += 1;
+            state.score += SCORE_OBSTACLE_VAULT;
+            p.nitro = Math.min(NITRO_MAX, p.nitro + 8);
+            setCallout(state, '脉冲腾空跃迁！', 'cyan', `+${SCORE_OBSTACLE_VAULT} 分`);
+            events.push({
+              type: 'obstacle_vault',
+              label: '脉冲跃迁',
+              points: SCORE_OBSTACLE_VAULT,
+              x: e.x,
+              y: p.y,
+              z: e.z,
+              entityKind: e.kind,
+            });
+          }
+        }
+        surviving.push(e);
+        continue;
+      }
+
+      if (e.kind === 'heatzone') {
+        if (!e.vaulted) {
+          e.vaulted = true;
+          if (!p.boosting && p.shieldTimer <= 0) {
+            p.slipTimer = 1.65;
+            p.speed = Math.max(15, p.speed * 0.86);
+            setCallout(state, '进入 99°C 显卡过热降频区！', 'cyan', '按 Space 脉冲跃过过热区');
+            events.push({
+              type: 'heat_hit',
+              label: '热节流抖动',
+              points: 0,
+              x: e.x,
+              y: 0.2,
+              z: e.z,
+            });
+          }
+        }
+        surviving.push(e);
+        continue;
+      }
+
+      if (e.kind === 'lagstrip') {
+        if (!e.vaulted) {
+          e.vaulted = true;
+          if (!p.boosting && p.shieldTimer <= 0) {
+            p.speed = Math.max(14, p.speed * SPEEDBUMP_SLOW_FACTOR);
+            setCallout(state, '踩中网络延迟抖动带！', 'gold', '起跳越过可保持满速');
+            events.push({
+              type: 'lag_hit',
+              label: '高延迟降速',
+              points: 0,
+              x: e.x,
+              y: 0.2,
+              z: e.z,
+            });
+          }
+        }
+        surviving.push(e);
+        continue;
+      }
+
+      // 超频推进撞碎语法报错激光栏 / ROOT 护盾轰飞防火墙！
+      if ((p.boosting && e.kind === 'laserbar') || p.shieldTimer > 0) {
+        const isShieldBlock = p.shieldTimer > 0 && e.category === 'traffic';
+        e.smashed = true;
+        e.smashVx = e.x >= p.x ? 14 : -14;
+        e.smashVy = 11;
+        state.score += 240;
+        if (isShieldBlock) {
+          p.shieldTimer = 0;
+          p.invulnTimer = 0.8;
+          setCallout(state, 'ROOT 护盾强制击穿防火墙！', 'emerald', '零降速继续狂飙！');
+          events.push({
+            type: 'shield_smash',
+            label: 'ROOT 破墙！',
+            points: 240,
+            x: e.x,
+            y: 1.0,
+            z: e.z,
+            entityKind: e.kind,
+          });
+        } else {
+          setCallout(state, '超频粉碎语法激光栏！', 'cyan', '+240 分');
+          events.push({
+            type: 'barrier_smash',
+            label: '粉碎激光栏',
+            points: 240,
+            x: e.x,
+            y: 0.6,
+            z: e.z,
+            entityKind: e.kind,
+          });
+        }
+        surviving.push(e);
+        continue;
+      }
+
+      if (p.invulnTimer <= 0) {
+        state.crashes += 1;
+        p.invulnTimer = CRASH_INVULN_SEC;
+        p.stumbleTimer = CRASH_STUMBLE_SEC;
+        p.speed = CRASH_RECOVER_SPEED;
+        p.boosting = false;
+        p.combo = 0;
+        p.comboTimer = 0;
+        p.feverActive = false;
+        state.remainingSec = Math.max(0, state.remainingSec - CRASH_TIME_PENALTY_SEC);
+
+        if (e.category === 'hazard') {
+          e.smashed = true;
+          e.smashVx = e.x >= p.x ? 10 : -10;
+          e.smashVy = 9;
+        }
+
+        const crashMsg =
+          e.kind === 'glitchcat'
+            ? '触发 while(true) 死循环！'
+            : e.kind === 'firewall'
+              ? '撞上红色防火墙块！'
+              : e.kind === 'bugdrone'
+                ? '遭遇 NullPointerException！'
+                : '堆栈异常·自动热重启！';
+
+        setCallout(state, crashMsg, 'rose', `超时扣减 -${CRASH_TIME_PENALTY_SEC}s`);
+        events.push({
+          type: 'crash',
+          label: crashMsg,
+          points: 0,
+          x: p.x,
+          y: 0.8,
+          z: p.z,
+          entityKind: e.kind,
+        });
+      }
+      surviving.push(e);
+      continue;
+    }
+
+    // C. 极限贴墙擦肩判定
+    if (
+      e.category === 'traffic' &&
+      !e.nearMissed &&
+      p.stumbleTimer <= 0 &&
+      p.speed >= NEAR_MISS_MIN_SPEED &&
+      dz < hitZ + 0.55 &&
+      dx >= hitX &&
+      dx <= hitX + NEAR_MISS_LAT_MARGIN
+    ) {
+      e.nearMissed = true;
+      state.nearMisses += 1;
+      incrementCombo(state, events, e);
+    }
+
+    surviving.push(e);
+  }
+
+  state.entities = surviving;
+
+  const waveOut = spawnWavesAhead({
+    playerZ: p.z,
+    targetDistance: state.targetDistance,
+    nextWaveZ: state.nextWaveZ,
+    nextEntityId: state.nextEntityId,
+    rngState: state.rngState,
+    level,
+    existingEntities: state.entities,
+    gates: state.gates,
+  });
+  if (waveOut.spawned.length > 0) state.entities.push(...waveOut.spawned);
+  state.nextWaveZ = waveOut.nextWaveZ;
+  state.nextEntityId = waveOut.nextEntityId;
+  state.rngState = waveOut.rngState;
+
+  state.progressRatio = clamp(p.z / state.targetDistance, 0, 1);
+
+  if (p.z >= state.targetDistance) {
     state.finished = true;
-    state.events.push({ type: 'GAME_FINISHED' });
+    state.finishedOnTime = true;
+    const bonus = Math.round(Math.max(0, state.remainingSec) * SCORE_FINISH_BONUS_PER_SEC);
+    state.score += bonus;
+    setCallout(state, 'HTTP 200 OK · 突破端口！', 'gold', `提前输出奖励 +${bonus} 分`);
+    events.push({
+      type: 'finish_win',
+      label: 'HTTP 200 OK！',
+      points: bonus,
+      x: p.x,
+      y: p.y,
+      z: state.targetDistance,
+    });
+  } else if (state.remainingSec <= 1e-6) {
+    state.remainingSec = 0;
+    state.finished = true;
+    state.finishedOnTime = false;
+    setCallout(state, 'HTTP 504 GATEWAY TIMEOUT', 'rose', '差一点点就完成输出了…');
+    events.push({
+      type: 'finish_timeout',
+      label: '504 请求超时！',
+      points: 0,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+    });
   }
 
   return state;
+}
+
+function incrementCombo(state: SimState, events: SimEvent[], e: RoadEntity): void {
+  const p = state.player;
+  p.combo += 1;
+  if (p.combo > p.maxCombo) p.maxCombo = p.combo;
+  p.comboTimer = NEAR_MISS_COOLDOWN_DECAY;
+
+  const mult = Math.min(8, p.combo);
+  const pts = Math.round(SCORE_NEAR_MISS_BASE * mult * (p.boosting ? 2 : 1));
+  state.score += pts;
+  p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_GAIN_NEAR_MISS);
+
+  const entityTag =
+    e.kind === 'firewall'
+      ? '零延迟贴墙绕过！'
+      : e.kind === 'bugdrone'
+        ? '完美闪避 Bug 无人机！'
+        : e.kind === 'gcblock'
+          ? '甩开 GC 回收块！'
+          : '极限光纤擦肩！';
+
+  if (!p.feverActive && p.combo >= FEVER_COMBO_THRESHOLD) {
+    p.feverActive = true;
+    setCallout(state, `⚡ 算力超频共振 OVERDRIVE ×${p.combo}`, 'gold', `音画律动暴走 · 积分倍率拉满！`);
+    events.push({
+      type: 'fever_start',
+      label: `OVERDRIVE ×${p.combo}`,
+      points: pts,
+      x: e.x,
+      y: 1.2,
+      z: e.z,
+      combo: p.combo,
+      entityKind: e.kind,
+    });
+  } else {
+    setCallout(state, `${entityTag} ×${p.combo}`, 'cyan', `+${pts} 分 · 超频 +${NITRO_GAIN_NEAR_MISS}%`);
+  }
+
+  events.push({
+    type: 'near_miss',
+    label: entityTag,
+    points: pts,
+    x: e.x,
+    y: 1.1,
+    z: e.z,
+    combo: p.combo,
+    entityKind: e.kind,
+  });
 }

@@ -1,72 +1,83 @@
-import { CLOCK_SPAN_MINUTES, CLOCK_START_MINUTES, GAME_DURATION_SEC } from '../config/constants';
-import { evaluateTitle, type TitleRule } from '../config/titles';
-import type { ReportMetrics, SimState } from './types';
+import {
+  COMPETITION_HASHTAG,
+  DISPLAY_TOKS_SCALE,
+  RACE_TIME_LIMIT_SEC,
+} from '../config/constants';
+import { getLevelConfig } from '../config/levels';
+import { evaluateTitle } from '../config/titles';
+import { FullReport, MatchMetrics, SimState } from './types';
 
-/**
- * 将当前游戏已进行秒数格式化为 07:40 ~ 08:00 校园早八时钟。
- */
-export function formatCampusClock(elapsedSec: number): string {
-  const ratio = Math.max(0, Math.min(1, elapsedSec / GAME_DURATION_SEC));
-  const totalGameSeconds = Math.floor(ratio * CLOCK_SPAN_MINUTES * 60);
-  const startTotalSeconds = CLOCK_START_MINUTES * 60;
-  const currentSeconds = startTotalSeconds + totalGameSeconds;
-  const hours = Math.floor(currentSeconds / 3600);
-  const minutes = Math.floor((currentSeconds % 3600) / 60);
-  const secs = currentSeconds % 60;
-  const hh = String(hours).padStart(2, '0');
-  const mm = String(minutes).padStart(2, '0');
-  const ss = String(secs).padStart(2, '0');
-  return `${hh}:${mm}:${ss}`;
+export function formatTimeoutClock(remainingSec: number): string {
+  const s = Math.max(0, Math.min(RACE_TIME_LIMIT_SEC, remainingSec));
+  const mins = Math.floor(s / 60);
+  const secs = Math.floor(s % 60);
+  const tenths = Math.floor((s * 10) % 10);
+  return `T-${mins}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
-/**
- * 汇总结算《南门交通体检单》所需的全部指标。
- */
-export function buildReportMetrics(state: SimState): ReportMetrics {
-  const m = state.metrics;
-
-  // 若游戏结束时仍有未通过路口的等待学生/电动车，也计入迟到统计
-  let lingeringLate = 0;
-  let lingeringWaitSum = 0;
-  let lingeringCount = 0;
-
-  if (state.finished) {
-    for (const e of state.entities) {
-      if ((e.kind === 'student' || e.kind === 'ebike') && !e.hasPassedStopLine) {
-        lingeringLate++;
-        lingeringWaitSum += e.waitTime;
-        lingeringCount++;
-      }
-    }
-  }
-
-  const totalCompleted = m.completedCount + lingeringCount;
-  const avgWaitSec =
-    totalCompleted > 0 ? Number(((m.totalWaitSec + lingeringWaitSum) / totalCompleted).toFixed(1)) : 0;
-
-  const busOnTimeRate =
-    m.busesPassed > 0 ? Math.round((m.busesOnTime / m.busesPassed) * 100) : 100;
+export function computeMetrics(state: SimState): MatchMetrics {
+  const elapsed = Math.max(0.1, state.elapsedSec);
+  const avgMps = state.player.z / elapsed;
 
   return {
-    ...m,
-    lateCommuters: m.lateCommuters + lingeringLate,
-    avgWaitSec,
-    busOnTimeRate,
     levelId: state.levelId,
     seed: state.seed,
+    finishedOnTime: state.finishedOnTime,
+    distanceMeters: Math.min(state.targetDistance, Math.round(state.player.z)),
+    targetDistance: state.targetDistance,
+    elapsedSec: Number(state.elapsedSec.toFixed(1)),
+    remainingSec: Number(Math.max(0, state.remainingSec).toFixed(1)),
+    statusCodeText: state.finishedOnTime
+      ? `HTTP 200 OK · ${state.elapsedSec.toFixed(1)}s`
+      : 'HTTP 504 GATEWAY TIMEOUT',
+    score: Math.round(state.score),
+    topTokPerSec: Math.round(state.topSpeedMps * DISPLAY_TOKS_SCALE),
+    avgTokPerSec: Math.round(avgMps * DISPLAY_TOKS_SCALE),
+    nearMisses: state.nearMisses,
+    maxCombo: state.player.maxCombo,
+    glitchCatsVaulted: state.glitchCatsVaulted,
+    obstaclesVaulted: state.obstaclesVaulted,
+    crystalsCollected: state.crystalsCollected,
+    rootKeysCollected: state.rootKeysCollected,
+    rateDashes: state.rateDashes,
+    crashes: state.crashes,
+    blockPenalties: state.blockPenalties,
   };
 }
 
-export function buildFullReport(state: SimState): {
-  metrics: ReportMetrics;
-  titleRule: TitleRule;
-  diagnosis: string;
-} {
-  const metrics = buildReportMetrics(state);
+export function buildDiagnosis(m: MatchMetrics): string {
+  if (m.finishedOnTime && m.crashes === 0 && m.nearMisses >= 10) {
+    return `全程零堆栈异常，${m.nearMisses} 次极限贴墙擦肩拉满 ×${m.maxCombo} 共振连击，峰值算力飙到 ${m.topTokPerSec} TOK/S 优雅返回 200 OK！`;
+  }
+  if (!m.finishedOnTime) {
+    const gap = Math.max(1, m.targetDistance - m.distanceMeters);
+    return `距离 200 OK 量子输出端口仅差 ${gap}m 时触发了 HTTP 504 超时！多贴墙攒液冷超频、别忘跃过死循环全息电猫。`;
+  }
+  if (m.crashes >= 3) {
+    return `虽然中途蓝屏热重启了 ${m.crashes} 次，但你硬靠吞下 ${m.crystalsCollected} 颗液冷晶体在 ${m.elapsedSec}s 成功把响应流送出芯片！`;
+  }
+  if (m.glitchCatsVaulted >= 2) {
+    return `空中优雅跳过 ${m.glitchCatsVaulted} 只 while(true) 全息电猫，全程 ${m.nearMisses} 次极限贴墙，核心算力温度稳如泰山！`;
+  }
+  return `耗时 ${m.elapsedSec}s 稳定返回 HTTP 200 OK！峰值吞吐 ${m.topTokPerSec} TOK/S、最高共振 ×${m.maxCombo}，贴近防火墙掠过可解锁更高分。`;
+}
+
+export function buildFullReport(state: SimState): FullReport {
+  const metrics = computeMetrics(state);
   const titleRule = evaluateTitle(metrics);
+  const level = getLevelConfig(state.levelId);
+  const diagnosis = buildDiagnosis(metrics);
+
+  const statusText = metrics.finishedOnTime
+    ? `${metrics.elapsedSec}s 冲出 200 OK 量子端口`
+    : `差 ${Math.max(1, metrics.targetDistance - metrics.distanceMeters)}m 触发 HTTP 504 超时`;
+
+  const shareText = `我在《光速 Token：算力突围 3D》【${level.name}】斩获称号「${titleRule.title}」——${statusText}！峰值 ${metrics.topTokPerSec} TOK/S、贴墙擦肩 ${metrics.nearMisses} 次、最高共振 ×${metrics.maxCombo}、压测分 ${metrics.score}！ ${COMPETITION_HASHTAG}`;
+
   return {
     metrics,
     titleRule,
-    diagnosis: titleRule.diagnosis(metrics),
+    diagnosis,
+    shareText,
   };
 }

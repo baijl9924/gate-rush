@@ -1,497 +1,396 @@
 import React from 'react';
 import {
-  AlertTriangle,
-  Bus,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Camera,
-  Car,
-  Cat,
-  CheckCircle2,
   Clock,
-  Footprints,
-  OctagonX,
+  Cpu,
+  Flame,
+  Home,
   Pause,
-  ShieldAlert,
+  Play,
+  RotateCcw,
+  Shield,
   Volume2,
   VolumeX,
   Zap,
 } from 'lucide-react';
-import { GAME_DURATION_SEC, LANE_DEFS } from '../config/constants';
-import { LEVEL_CONFIGS } from '../config/levels';
-import type { CameraPreset } from '../render/threeRenderer';
-import { formatCampusClock } from '../sim/metrics';
-import type { RequestedSignal, SimState } from '../sim/types';
+import { DISPLAY_TOKS_SCALE } from '../config/constants';
+import { getLevelConfig } from '../config/levels';
+import { CameraMode } from '../render/threeRenderer';
+import { formatTimeoutClock } from '../sim/metrics';
+import { SimState } from '../sim/types';
 
-export interface HudSnapshot {
-  levelId: SimState['levelId'];
-  seed: number;
-  elapsedSec: number;
-  signalPhase: SimState['signal']['phase'];
-  signalTarget: SimState['signal']['targetPhase'];
-  yellowRemaining: number;
-  tidalActiveRemaining: number;
-  tidalCooldownRemaining: number;
-  busPriorityUsesLeft: number;
-  hasApproachingBus: boolean;
-  catBlocking: boolean;
-  ewQueue: number;
-  nsQueue: number;
-  ewWarn: boolean;
-  nsWarn: boolean;
-  onTimeCommuters: number;
-  lateCommuters: number;
-  deadlockCount: number;
-  deadlockTimer: number;
-  busesOnTime: number;
-  busesPassed: number;
-  maxQueueLength: number;
-  tutorialEnabled: boolean;
-  tutorialStep: SimState['tutorialStep'];
-  announcement: SimState['announcement'];
-  finished: boolean;
-}
-
-export function extractHudSnapshot(state: SimState, hasApproachingBus: boolean): HudSnapshot {
-  const q = state.laneQueueCounts;
-  const ewQueue = q.EW_EB_CAR + q.EW_WB_CAR + q.EW_EB_DELIVERY + q.EW_WB_DELIVERY;
-  const nsQueue = q.NS_PED + q.NS_EBIKE + q.NS_TIDAL;
-  const ewWarn =
-    q.EW_EB_CAR >= LANE_DEFS.EW_EB_CAR.congestionWarnCount ||
-    q.EW_WB_CAR >= LANE_DEFS.EW_WB_CAR.congestionWarnCount ||
-    q.EW_EB_DELIVERY >= LANE_DEFS.EW_EB_DELIVERY.congestionWarnCount ||
-    q.EW_WB_DELIVERY >= LANE_DEFS.EW_WB_DELIVERY.congestionWarnCount;
-  const nsWarn =
-    q.NS_PED >= LANE_DEFS.NS_PED.congestionWarnCount ||
-    q.NS_EBIKE >= LANE_DEFS.NS_EBIKE.congestionWarnCount;
-
-  return {
-    levelId: state.levelId,
-    seed: state.seed,
-    elapsedSec: state.elapsedSec,
-    signalPhase: state.signal.phase,
-    signalTarget: state.signal.targetPhase,
-    yellowRemaining: state.signal.yellowRemaining,
-    tidalActiveRemaining: state.tidal.activeRemaining,
-    tidalCooldownRemaining: state.tidal.cooldownRemaining,
-    busPriorityUsesLeft: state.busPriorityUsesLeft,
-    hasApproachingBus,
-    catBlocking: state.cat !== null && state.cat.phase !== 'fleeing',
-    ewQueue,
-    nsQueue,
-    ewWarn,
-    nsWarn,
-    onTimeCommuters: state.metrics.onTimeCommuters,
-    lateCommuters: state.metrics.lateCommuters,
-    deadlockCount: state.metrics.deadlockCount,
-    deadlockTimer: state.deadlockTimer,
-    busesOnTime: state.metrics.busesOnTime,
-    busesPassed: state.metrics.busesPassed,
-    maxQueueLength: state.metrics.maxQueueLength,
-    tutorialEnabled: state.tutorialEnabled,
-    tutorialStep: state.tutorialStep,
-    announcement: state.announcement,
-    finished: state.finished,
-  };
-}
-
-const CAMERA_OPTIONS: ReadonlyArray<{ id: CameraPreset; label: string }> = [
-  { id: 'street', label: '现场视角' },
-  { id: 'diorama', label: '3/4 沙盘' },
-  { id: 'isometric', label: '45° 立体' },
-  { id: 'tactical', label: '高空俯视' },
-];
-
-interface GameHudTopProps {
-  hud: HudSnapshot;
+interface GameHudProps {
+  state: SimState;
+  paused: boolean;
   muted: boolean;
-  cameraPreset: CameraPreset;
-  onChangeCamera: (preset: CameraPreset) => void;
+  reduceMotion: boolean;
+  cameraMode: CameraMode;
+  onTogglePause: () => void;
   onToggleMute: () => void;
-  onPause: () => void;
+  onToggleReduceMotion: () => void;
+  onToggleCamera: () => void;
+  onRestart: () => void;
+  onBackHome: () => void;
+  onTouchSteer: (dir: number) => void;
+  onTouchJump: (pressed: boolean) => void;
+  onTouchBoost: (held: boolean) => void;
 }
 
-export const GameHudTop: React.FC<GameHudTopProps> = React.memo(
-  ({ hud, muted, cameraPreset, onChangeCamera, onToggleMute, onPause }) => {
-    const level = LEVEL_CONFIGS[hud.levelId];
-    const remainingSec = Math.max(0, Math.ceil(GAME_DURATION_SEC - hud.elapsedSec));
-    const remMin = Math.floor(remainingSec / 60);
-    const remSecStr = String(remainingSec % 60).padStart(2, '0');
-    const isFinalSprint = remainingSec <= 25;
+export const GameHud: React.FC<GameHudProps> = ({
+  state,
+  paused,
+  muted,
+  reduceMotion,
+  cameraMode,
+  onTogglePause,
+  onToggleMute,
+  onToggleReduceMotion,
+  onToggleCamera,
+  onRestart,
+  onBackHome,
+  onTouchSteer,
+  onTouchJump,
+  onTouchBoost,
+}) => {
+  const level = getLevelConfig(state.levelId);
+  const p = state.player;
+  const toks = Math.round(p.speed * DISPLAY_TOKS_SCALE);
+  const distLeft = Math.max(0, Math.round(state.targetDistance - p.z));
+  const progressPct = Math.min(100, Math.round(state.progressRatio * 100));
+  const urgent = state.remainingSec <= 25;
 
-    return (
-      <header className="w-full max-w-6xl mx-auto px-2.5 sm:px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1.5 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onPause}
-            aria-label="暂停菜单"
-            className="btn-hardware min-h-[42px] min-w-[42px] rounded-xl bg-[#1A202C] border border-[#2D3648] text-[#F5F2EA] flex items-center justify-center hover:bg-[#232B3A]"
-          >
-            <Pause className="w-4 h-4" />
-          </button>
+  let quickTip: string | null = null;
+  if (state.elapsedSec < 4) {
+    quickTip = '← / →（或 A / D）左右滚转压弯，贴近红色防火墙擦肩充能！';
+  } else if (state.elapsedSec < 8) {
+    quickTip = '按 Space（或 ↑）脉冲跳跃，飞跃前方全息电猫与红色激光栏！';
+  } else if (state.elapsedSec < 12) {
+    quickTip = '按住 Shift 启动液冷超频推进，抢在 504 超时前冲破 200 OK 端口！';
+  }
 
-          <div
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${
-              isFinalSprint
-                ? 'bg-[#3B1519] border-[#E5484D] text-[#FFD6D9]'
-                : 'bg-[#1A202C] border-[#2D3648] text-[#F5F2EA]'
-            }`}
-          >
-            <Clock
-              className={`w-4 h-4 ${isFinalSprint ? 'text-[#E5484D]' : 'text-[#F5B700]'}`}
-            />
-            <span className="font-mono font-black text-base sm:text-lg tabular-nums tracking-tight">
-              {formatCampusClock(hud.elapsedSec)}
-            </span>
-            <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#12161E] text-[#9BA5B7] font-mono tabular-nums">
-              {remMin}:{remSecStr}
-            </span>
-          </div>
+  const calloutStyle =
+    state.lastCallout?.tone === 'gold'
+      ? 'border-amber-400/80 bg-amber-950/90 text-amber-200'
+      : state.lastCallout?.tone === 'cyan'
+        ? 'border-cyan-400/80 bg-cyan-950/90 text-cyan-200'
+        : state.lastCallout?.tone === 'emerald'
+          ? 'border-[#76b900]/80 bg-[#0d220a]/90 text-[#bef264]'
+          : 'border-rose-500/80 bg-rose-950/90 text-rose-200';
 
-          <span className="hidden md:inline-flex items-center px-2.5 py-1.5 rounded-xl bg-[#1A202C] text-[#F5B700] text-xs font-extrabold border border-[#2D3648] truncate">
-            {level.badge} {level.name}
-          </span>
-        </div>
-
-        {/* 桌面端 3D 相机预设切换 */}
-        <div className="hidden sm:flex items-center gap-1 bg-[#1A202C] border border-[#2D3648] rounded-xl p-1">
-          <Camera className="w-3.5 h-3.5 text-[#9BA5B7] ml-1.5 mr-0.5" />
-          {CAMERA_OPTIONS.map((opt) => (
+  return (
+    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.65rem,env(safe-area-inset-top))]">
+      {/* 顶部区域：状态栏 + 紧贴其下的无遮挡飘浮播报（100% 让出中心量子地平线视野！） */}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* 左上：暂停 + HTTP 504 超时倒计时 */}
+          <div className="pointer-events-auto flex items-center gap-2">
             <button
-              key={opt.id}
               type="button"
-              onClick={() => onChangeCamera(opt.id)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
-                cameraPreset === opt.id
-                  ? 'bg-[#F5B700] text-[#12161E]'
-                  : 'text-[#C4CCD9] hover:bg-[#232B3A]'
-              }`}
+              onClick={onTogglePause}
+              aria-label="暂停传输"
+              className="btn-hardware w-11 h-11 rounded-xl bg-[#070d1a]/90 border border-white/20 backdrop-blur-md flex items-center justify-center text-white hover:bg-slate-900"
             >
-              {opt.label}
+              {paused ? <Play className="w-5 h-5" /> : <Pause className="w-5 h-5" />}
             </button>
-          ))}
-        </div>
 
-        {/* 右侧核心计数 + 静音 */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-[#1A202C] border border-[#2D3648] text-xs sm:text-sm font-extrabold font-mono tabular-nums">
-            <span
-              className="inline-flex items-center gap-1 text-[#16C47F]"
-              title={level.commuterOnTimeLabel}
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              {hud.onTimeCommuters}
-            </span>
-            <span
-              className="inline-flex items-center gap-1 text-[#F5B700]"
-              title={level.commuterLateLabel}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              {hud.lateCommuters}
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 ${
-                hud.deadlockCount > 0 ? 'text-[#E5484D]' : 'text-[#8B95A8]'
+            <div
+              className={`flex items-center gap-2 px-3 py-2 rounded-xl border backdrop-blur-md tabular-nums ${
+                urgent
+                  ? 'bg-rose-950/90 border-rose-500 text-rose-200 animate-pulse'
+                  : 'bg-[#070d1a]/90 border-white/20 text-white'
               }`}
-              title="保安出动次数"
             >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              {hud.deadlockCount}
-            </span>
+              <Clock className={`w-4 h-4 ${urgent ? 'text-rose-400' : 'text-[#a3e635]'}`} />
+              <span className="font-mono font-black text-base sm:text-lg tracking-wider">
+                {formatTimeoutClock(state.remainingSec)}
+              </span>
+              <span className="hidden md:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
+                504 TTL
+              </span>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-label={muted ? '开启音效' : '静音'}
-            className="btn-hardware min-h-[42px] min-w-[42px] rounded-xl bg-[#1A202C] border border-[#2D3648] text-[#F5F2EA] flex items-center justify-center hover:bg-[#232B3A]"
-          >
-            {muted ? (
-              <VolumeX className="w-4 h-4 text-[#8B95A8]" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-[#F5B700]" />
-            )}
-          </button>
-        </div>
-      </header>
-    );
-  }
-);
-GameHudTop.displayName = 'GameHudTop';
-
-interface TutorialOverlayProps {
-  enabled: boolean;
-  step: SimState['tutorialStep'];
-  onSkip: () => void;
-}
-
-const TUTORIAL_COPY = {
-  switch_signal: {
-    stepNum: '第 1 步 / 共 3 步',
-    title: '切换信号放行早八学生',
-    body: '点击下方「南北人车」或直接点 3D 红绿灯柱，经 2 秒黄灯清空后放行过街人流。',
-  },
-  open_tidal: {
-    stepNum: '第 2 步 / 共 3 步',
-    title: '开启潮汐电动车通道',
-    body: '点击「开潮汐通道」自动降下 3D 锥桶，打开 20 秒双道分流并提速。',
-  },
-  bus_priority: {
-    stepNum: '第 3 步 / 共 3 步',
-    title: '给黄色校巴开启绿波直通',
-    body: '直接点击画面里发光的 3D 校巴，或按下方「校巴绿波」让它优先通过路口。',
-  },
-} as const;
-
-export const TutorialOverlay: React.FC<TutorialOverlayProps> = React.memo(
-  ({ enabled, step, onSkip }) => {
-    if (!enabled || step === 'done') return null;
-    const copy = TUTORIAL_COPY[step];
-
-    return (
-      <div className="pointer-events-auto absolute left-3 right-3 bottom-3 z-20 bg-[#12161E]/94 backdrop-blur-md text-[#F5F2EA] rounded-2xl px-4 py-3 shadow-2xl border border-[#F5B700]/75 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded bg-[#F5B700] text-[#12161E] text-[11px] font-black">
-              {copy.stepNum}
-            </span>
-            <span className="font-extrabold text-sm text-[#F5F2EA] truncate">{copy.title}</span>
+          {/* 顶部中央：距 HTTP 200 OK 量子端口传输进度 */}
+          <div className="order-3 sm:order-2 w-full sm:w-auto sm:min-w-[280px] sm:max-w-[390px] flex-1 rounded-xl bg-[#070d1a]/85 border border-white/20 backdrop-blur-md px-3.5 py-2">
+            <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+              <span className="text-[#a3e635] truncate">
+                {level.name} · {state.beatName}
+              </span>
+              <span className="inline-flex items-center gap-1 text-white tabular-nums font-mono">
+                <Cpu className="w-3.5 h-3.5 text-cyan-400" />
+                200 OK 距 <strong className="text-cyan-300">{distLeft}m</strong>
+              </span>
+            </div>
+            <div className="relative h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#76b900] via-cyan-400 to-fuchsia-400 transition-[width] duration-150"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
           </div>
-          <p className="text-xs text-[#C4CCD9] mt-1 leading-snug">{copy.body}</p>
+
+          {/* 右上：得分 + 视角切换 + 音效开关 */}
+          <div className="pointer-events-auto order-2 sm:order-3 flex items-center gap-2">
+            <div className="px-3 py-2 rounded-xl bg-[#070d1a]/90 border border-white/20 backdrop-blur-md text-right tabular-nums">
+              <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 leading-none">
+                BENCHMARK
+              </div>
+              <div className="font-mono font-black text-base sm:text-lg text-cyan-300 leading-tight">
+                {Math.round(state.score).toLocaleString()}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleCamera}
+              title="切换视角 (V)"
+              className="btn-hardware h-11 px-3 rounded-xl bg-[#070d1a]/90 border border-white/20 backdrop-blur-md flex items-center gap-1.5 text-xs font-bold text-slate-100 hover:bg-slate-900"
+            >
+              <Camera className="w-4 h-4 text-[#a3e635]" />
+              <span className="hidden md:inline">
+                {cameraMode === 'fpv' ? '光梭舱内' : '追尾光梭'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={muted ? '开启音画同步音效' : '静音'}
+              className="btn-hardware w-11 h-11 rounded-xl bg-[#070d1a]/90 border border-white/20 backdrop-blur-md flex items-center justify-center text-white hover:bg-slate-900"
+            >
+              {muted ? (
+                <VolumeX className="w-5 h-5 text-slate-400" />
+              ) : (
+                <Volume2 className="w-5 h-5 text-[#a3e635]" />
+              )}
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onSkip}
-          className="shrink-0 text-xs font-bold text-[#C4CCD9] hover:text-white px-3 py-1.5 rounded-lg bg-[#232B3A] border border-[#364154]"
-        >
-          跳过引导
-        </button>
-      </div>
-    );
-  }
-);
-TutorialOverlay.displayName = 'TutorialOverlay';
 
-interface ControlDeckProps {
-  hud: HudSnapshot;
-  cameraPreset: CameraPreset;
-  onCycleCamera: () => void;
-  onSetSignal: (target: RequestedSignal) => void;
-  onActivateTidal: () => void;
-  onTriggerBusPriority: () => void;
-  onShooCat: () => void;
-}
-
-export const ControlDeck: React.FC<ControlDeckProps> = React.memo(
-  ({
-    hud,
-    cameraPreset,
-    onCycleCamera,
-    onSetSignal,
-    onActivateTidal,
-    onTriggerBusPriority,
-    onShooCat,
-  }) => {
-    const phase = hud.signalPhase;
-    const targetPhase = hud.signalTarget;
-    const tidalActive = hud.tidalActiveRemaining > 0;
-    const tidalCooling = hud.tidalCooldownRemaining > 0;
-
-    const ewActive = phase === 'EW_GREEN' || (phase === 'EW_YELLOW' && targetPhase !== 'NS_GREEN');
-    const nsActive = phase === 'NS_GREEN' || (phase === 'NS_YELLOW' && targetPhase !== 'EW_GREEN');
-    const allRedActive = phase === 'ALL_RED';
-    const isYellow = phase === 'EW_YELLOW' || phase === 'NS_YELLOW';
-
-    const highlightSignal = hud.tutorialEnabled && hud.tutorialStep === 'switch_signal';
-    const highlightTidal = hud.tutorialEnabled && hud.tutorialStep === 'open_tidal';
-    const highlightBus =
-      (hud.tutorialEnabled && hud.tutorialStep === 'bus_priority') ||
-      (hud.hasApproachingBus && hud.busPriorityUsesLeft > 0);
-
-    const camLabel =
-      cameraPreset === 'street'
-        ? '现场视角'
-        : cameraPreset === 'diorama'
-          ? '3/4 沙盘'
-          : cameraPreset === 'isometric'
-            ? '45° 立体'
-            : '高空俯视';
-
-    return (
-      <div className="w-full max-w-xl lg:max-w-sm mx-auto px-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-1 space-y-2 shrink-0">
-        {hud.catBlocking && (
-          <button
-            type="button"
-            onClick={onShooCat}
-            className="btn-hardware w-full min-h-[48px] rounded-xl bg-orange-500 hover:bg-orange-400 text-[#12161E] font-black text-sm shadow-[0_3px_0_#9A3412] flex items-center justify-center gap-2"
-          >
-            <Cat className="w-5 h-5" />
-            <span>校园橘猫占道，点 3D 猫猫或点此赶走</span>
-          </button>
-        )}
-
-        {/* 第一排：三大物理实体按键风格相位开关（全部 >= 56px） */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            aria-pressed={ewActive}
-            onClick={() => onSetSignal('EW_GREEN')}
-            className={`btn-hardware min-h-[56px] rounded-xl border-2 px-2 py-1.5 flex flex-col items-center justify-center font-extrabold ${
-              ewActive
-                ? 'bg-[#16C47F] border-[#16C47F] text-[#0B1F16] shadow-[0_3px_0_#0D7D50]'
-                : phase === 'NS_YELLOW' && targetPhase === 'EW_GREEN'
-                  ? 'bg-[#F5B700] border-[#F5B700] text-[#12161E]'
-                  : 'bg-[#1A202C] border-[#2D3648] text-[#F5F2EA] shadow-[0_3px_0_#0D1017] hover:bg-[#232B3A]'
-            }`}
-          >
-            <span className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] leading-tight">
-              <Car className="w-4 h-4 shrink-0" />
-              <span>东西车行</span>
-            </span>
-            <span
-              className={`text-[11px] font-bold mt-0.5 font-mono tabular-nums ${
-                ewActive
-                  ? 'text-[#0B1F16]/85'
-                  : hud.ewWarn
-                    ? 'text-[#FF6B6F] font-black'
-                    : 'text-[#9BA5B7]'
+        {/* 紧贴顶栏下方的共振连击与高能提示 */}
+        <div className="flex flex-col items-center gap-1.5">
+          {p.combo >= 2 && (
+            <div
+              className={`px-4 py-1 rounded-full border backdrop-blur-md font-black tracking-wide flex items-center gap-2 shadow-lg ${
+                p.feverActive
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-200 shadow-amber-500/25'
+                  : 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
               }`}
             >
-              {phase === 'NS_YELLOW' && targetPhase === 'EW_GREEN'
-                ? `黄灯 ${hud.yellowRemaining.toFixed(1)}s`
-                : `排队 ${hud.ewQueue}${hud.ewWarn ? ' 拥堵' : ''}`}
-            </span>
-          </button>
+              <Flame className={`w-4 h-4 ${p.feverActive ? 'text-amber-300 animate-bounce' : 'text-cyan-300'}`} />
+              <span className="text-sm sm:text-base tabular-nums font-mono">
+                {p.feverActive ? `⚡ OVERDRIVE 共振 ×${p.combo}` : `零延迟擦肩 ×${p.combo}`}
+              </span>
+            </div>
+          )}
 
-          <button
-            type="button"
-            aria-pressed={nsActive}
-            onClick={() => onSetSignal('NS_GREEN')}
-            className={`btn-hardware min-h-[56px] rounded-xl border-2 px-2 py-1.5 flex flex-col items-center justify-center font-extrabold ${
-              nsActive
-                ? 'bg-[#16C47F] border-[#16C47F] text-[#0B1F16] shadow-[0_3px_0_#0D7D50]'
-                : phase === 'EW_YELLOW' && targetPhase === 'NS_GREEN'
-                  ? 'bg-[#F5B700] border-[#F5B700] text-[#12161E]'
-                  : 'bg-[#1A202C] border-[#2D3648] text-[#F5F2EA] shadow-[0_3px_0_#0D1017] hover:bg-[#232B3A]'
-            } ${highlightSignal ? 'animate-pulse-gold border-[#F5B700]' : ''}`}
-          >
-            <span className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] leading-tight">
-              <Footprints className="w-4 h-4 shrink-0" />
-              <span>南北人车</span>
-            </span>
-            <span
-              className={`text-[11px] font-bold mt-0.5 font-mono tabular-nums ${
-                nsActive
-                  ? 'text-[#0B1F16]/85'
-                  : hud.nsWarn
-                    ? 'text-[#FF6B6F] font-black'
-                    : 'text-[#9BA5B7]'
-              }`}
+          {state.lastCallout && (
+            <div
+              key={state.lastCallout.id}
+              className={`px-4 py-1.5 rounded-xl border backdrop-blur-md text-center shadow-xl ${calloutStyle}`}
             >
-              {phase === 'EW_YELLOW' && targetPhase === 'NS_GREEN'
-                ? `黄灯 ${hud.yellowRemaining.toFixed(1)}s`
-                : `排队 ${hud.nsQueue}${hud.nsWarn ? ' 拥堵' : ''}`}
-            </span>
-          </button>
+              <div className="font-black text-sm sm:text-base tracking-wide">
+                {state.lastCallout.text}
+              </div>
+              {state.lastCallout.subtext && (
+                <div className="text-[11px] opacity-90 mt-0.5">{state.lastCallout.subtext}</div>
+              )}
+            </div>
+          )}
 
-          <button
-            type="button"
-            aria-pressed={allRedActive}
-            onClick={() => onSetSignal('ALL_RED')}
-            className={`btn-hardware min-h-[56px] rounded-xl border-2 px-2 py-1.5 flex flex-col items-center justify-center font-extrabold ${
-              allRedActive
-                ? 'bg-[#E5484D] border-[#E5484D] text-white shadow-[0_3px_0_#991B1B]'
-                : 'bg-[#1A202C] border-[#2D3648] text-[#E2E8F0] shadow-[0_3px_0_#0D1017] hover:border-[#E5484D]/70'
-            }`}
-          >
-            <span className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] leading-tight">
-              <OctagonX className="w-4 h-4 shrink-0" />
-              <span>全红清空</span>
-            </span>
-            <span
-              className={`text-[11px] font-bold mt-0.5 font-mono tabular-nums ${
-                allRedActive ? 'text-red-100' : 'text-[#9BA5B7]'
-              }`}
-            >
-              {isYellow ? `过渡 ${hud.yellowRemaining.toFixed(1)}s` : '清空冲突区'}
-            </span>
-          </button>
-        </div>
-
-        {/* 第二排：潮汐通道 & 校巴绿波 */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={tidalActive || tidalCooling}
-            onClick={onActivateTidal}
-            className={`btn-hardware min-h-[56px] rounded-xl border-2 px-3 py-1.5 flex flex-col items-center justify-center font-extrabold ${
-              tidalActive
-                ? 'bg-[#16C47F]/15 border-[#16C47F] text-[#34D399] cursor-default'
-                : tidalCooling
-                  ? 'bg-[#151A23] border-[#242C3B] text-[#64748B] cursor-not-allowed'
-                  : 'bg-[#0F9D7A] hover:bg-[#14B58D] border-[#16C47F] text-[#091A14] shadow-[0_3px_0_#095E49]'
-            } ${highlightTidal ? 'animate-pulse-gold' : ''}`}
-          >
-            <span className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] leading-tight">
-              <Zap className="w-4 h-4 shrink-0" />
-              <span>{tidalActive ? '潮汐运行中' : '开潮汐通道'}</span>
-            </span>
-            <span className="text-[11px] font-bold opacity-90 mt-0.5 font-mono tabular-nums">
-              {tidalActive
-                ? `剩余 ${Math.ceil(hud.tidalActiveRemaining)}s`
-                : tidalCooling
-                  ? `冷却 ${Math.ceil(hud.tidalCooldownRemaining)}s`
-                  : '电动车双道 20s'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={hud.busPriorityUsesLeft <= 0 || !hud.hasApproachingBus}
-            onClick={onTriggerBusPriority}
-            className={`btn-hardware min-h-[56px] rounded-xl border-2 px-3 py-1.5 flex flex-col items-center justify-center font-extrabold ${
-              hud.hasApproachingBus && hud.busPriorityUsesLeft > 0
-                ? 'bg-[#F5B700] hover:bg-[#FFC724] border-[#F5B700] text-[#12161E] shadow-[0_3px_0_#A17400]'
-                : 'bg-[#151A23] border-[#242C3B] text-[#64748B] cursor-not-allowed'
-            } ${highlightBus ? 'animate-pulse-gold' : ''}`}
-          >
-            <span className="inline-flex items-center gap-1.5 text-sm sm:text-[15px] leading-tight">
-              <Bus className="w-4 h-4 shrink-0" />
-              <span>校巴绿波 (余{hud.busPriorityUsesLeft})</span>
-            </span>
-            <span className="text-[11px] font-bold opacity-90 mt-0.5">
-              {hud.busPriorityUsesLeft <= 0
-                ? '本局已用完'
-                : hud.hasApproachingBus
-                  ? '校巴接近，点此直通'
-                  : '等待校巴驶入'}
-            </span>
-          </button>
-        </div>
-
-        {/* 移动端切视角条 */}
-        <div className="flex sm:hidden items-center justify-between text-[11px] text-[#9BA5B7] px-1">
-          <span>单指拖拽旋转 3D 视角</span>
-          <button
-            type="button"
-            onClick={onCycleCamera}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1A202C] border border-[#2D3648] text-[#F5B700] font-bold"
-          >
-            <Camera className="w-3 h-3" />
-            <span>视角：{camLabel}</span>
-          </button>
-        </div>
-
-        {/* 桌面端快捷键提示（单行整齐不折断） */}
-        <div className="hidden lg:flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] text-[#8B95A8] px-1 pt-1">
-          <span className="whitespace-nowrap">1/2/3 切灯</span>
-          <span className="whitespace-nowrap">Space 翻转</span>
-          <span className="whitespace-nowrap">Q 潮汐</span>
-          <span className="whitespace-nowrap">E 绿波</span>
-          <span className="whitespace-nowrap">C 赶猫</span>
-          <span className="whitespace-nowrap">V 切视角</span>
+          {!state.lastCallout && quickTip && (
+            <div className="px-4 py-1 rounded-full bg-[#070d1a]/85 border border-[#76b900]/55 backdrop-blur-md text-xs sm:text-sm font-bold text-[#d9f99d]">
+              {quickTip}
+            </div>
+          )}
         </div>
       </div>
-    );
-  }
-);
-ControlDeck.displayName = 'ControlDeck';
+
+      {/* 底部算力仪表盘 + 手机触屏控制垫 */}
+      <div className="flex items-end justify-between gap-2.5">
+        {/* 手机触屏左右滚转大按键（≥ 64px） */}
+        <div className="pointer-events-auto flex items-center gap-2 sm:hidden">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              onTouchSteer(-1);
+            }}
+            onPointerUp={() => onTouchSteer(0)}
+            onPointerLeave={() => onTouchSteer(0)}
+            onPointerCancel={() => onTouchSteer(0)}
+            aria-label="向左滚转"
+            className="btn-hardware w-16 h-16 rounded-2xl bg-[#070d1a]/90 border-2 border-cyan-400/45 backdrop-blur-md flex items-center justify-center text-white active:bg-cyan-500/40"
+          >
+            <ArrowLeft className="w-7 h-7" />
+          </button>
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              onTouchSteer(1);
+            }}
+            onPointerUp={() => onTouchSteer(0)}
+            onPointerLeave={() => onTouchSteer(0)}
+            onPointerCancel={() => onTouchSteer(0)}
+            aria-label="向右滚转"
+            className="btn-hardware w-16 h-16 rounded-2xl bg-[#070d1a]/90 border-2 border-cyan-400/45 backdrop-blur-md flex items-center justify-center text-white active:bg-cyan-500/40"
+          >
+            <ArrowRight className="w-7 h-7" />
+          </button>
+        </div>
+
+        {/* 桌面端左下角键位条 + ROOT 护盾指示 */}
+        <div className="hidden sm:flex flex-col gap-1.5">
+          {p.shieldTimer > 0 && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0b2610]/90 border border-[#76b900] text-[#bef264] text-xs font-mono font-bold backdrop-blur-md">
+              <Shield className="w-4 h-4 text-[#a3e635]" />
+              ROOT SHIELD {p.shieldTimer.toFixed(1)}s
+            </div>
+          )}
+          <div className="px-3 py-1.5 rounded-xl bg-[#070d1a]/85 border border-white/15 backdrop-blur-md text-[11px] text-slate-300 font-medium">
+            <span className="text-white font-bold">A/D</span> 滚转变道 ·{' '}
+            <span className="text-amber-300 font-bold">Space</span> 脉冲跳跃 ·{' '}
+            <span className="text-cyan-300 font-bold">Shift</span> 液冷超频 ·{' '}
+            <span className="text-[#a3e635] font-bold">V</span> 切视角
+          </div>
+        </div>
+
+        {/* 右下：TOK/S 实时吞吐仪表 + 液冷超频能量槽 + 手机端跳跃/超频大按钮 */}
+        <div className="flex items-end gap-2">
+          <div className="rounded-2xl bg-[#070d1a]/90 border border-white/20 backdrop-blur-md px-2.5 sm:px-3.5 py-2 sm:py-2.5 min-w-[130px] sm:min-w-[202px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span
+                className={`font-mono font-black text-2xl sm:text-4xl leading-none tabular-nums ${
+                  p.boosting
+                    ? 'text-cyan-300'
+                    : p.feverActive
+                      ? 'text-amber-300'
+                      : 'text-[#a3e635]'
+                }`}
+              >
+                {toks}
+              </span>
+              <span className="text-[11px] font-mono font-bold text-slate-400">TOK/S</span>
+            </div>
+
+            <div className="mt-2">
+              <div className="flex items-center justify-between text-[10px] font-mono font-bold mb-1">
+                <span className="inline-flex items-center gap-1 text-cyan-300">
+                  <Zap className="w-3 h-3" />
+                  OVERCLOCK
+                </span>
+                <span className="text-slate-300 tabular-nums">{Math.round(p.nitro)}%</span>
+              </div>
+              <div className="h-2.5 rounded-full bg-slate-800 overflow-hidden border border-white/10">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-75 ${
+                    p.boosting
+                      ? 'bg-gradient-to-r from-cyan-300 via-sky-400 to-white'
+                      : 'bg-gradient-to-r from-[#76b900] via-cyan-400 to-fuchsia-400'
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(0, p.nitro))}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pointer-events-auto flex flex-col gap-2 sm:hidden">
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                onTouchJump(true);
+              }}
+              onPointerUp={() => onTouchJump(false)}
+              onPointerLeave={() => onTouchJump(false)}
+              onPointerCancel={() => onTouchJump(false)}
+              className="btn-hardware w-16 h-14 rounded-2xl bg-amber-400 text-slate-950 font-black text-xs flex flex-col items-center justify-center shadow-lg"
+            >
+              <ArrowUp className="w-5 h-5" />
+              跃迁
+            </button>
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                onTouchBoost(true);
+              }}
+              onPointerUp={() => onTouchBoost(false)}
+              onPointerLeave={() => onTouchBoost(false)}
+              onPointerCancel={() => onTouchBoost(false)}
+              className={`btn-hardware w-16 h-14 rounded-2xl font-black text-xs flex flex-col items-center justify-center shadow-lg border ${
+                p.nitro >= 14
+                  ? 'bg-[#76b900] text-slate-950 border-lime-200'
+                  : 'bg-slate-800/85 text-slate-400 border-white/10'
+              }`}
+            >
+              <Zap className="w-5 h-5" />
+              超频
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 暂停遮罩弹窗 */}
+      {paused && (
+        <div className="pointer-events-auto fixed inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#070d1a] border border-[#76b900]/40 p-6 shadow-2xl space-y-4">
+            <div className="text-center">
+              <div className="text-xs font-mono font-bold text-[#a3e635] uppercase tracking-widest">
+                STREAM SUSPENDED
+              </div>
+              <h2 className="text-2xl font-black text-white mt-1">线程挂起暂停</h2>
+              <p className="text-xs font-mono text-slate-400 mt-1">
+                距 200 OK 端口 {distLeft}m · 压测分 {Math.round(state.score).toLocaleString()}
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={onTogglePause}
+                className="btn-hardware w-full h-12 rounded-xl bg-[#76b900] text-slate-950 font-black flex items-center justify-center gap-2"
+              >
+                <Play className="w-4 h-4 fill-slate-950" />
+                恢复超频传输
+              </button>
+
+              <button
+                type="button"
+                onClick={onRestart}
+                className="btn-hardware w-full h-11 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold flex items-center justify-center gap-2"
+              >
+                <RotateCcw className="w-4 h-4" />
+                重新压测起跑
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleReduceMotion}
+                className="btn-hardware w-full h-11 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-sm font-semibold flex items-center justify-between px-4"
+              >
+                <span>减弱震动与闪烁</span>
+                <span className={reduceMotion ? 'text-[#a3e635] font-bold' : 'text-slate-400'}>
+                  {reduceMotion ? '已开启' : '关闭'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onBackHome}
+                className="btn-hardware w-full h-11 rounded-xl bg-transparent hover:bg-white/5 text-slate-400 hover:text-white text-sm font-semibold flex items-center justify-center gap-2"
+              >
+                <Home className="w-4 h-4" />
+                返回芯片扇区选择
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

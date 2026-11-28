@@ -1,253 +1,87 @@
-import type { EntityKind, LaneId, DirectionAxis } from '../sim/types';
+/**
+ * 《光速 Token：算力突围 · TOKEN RUSH 3D》全局集中配置
+ * 专为 2026 Qoder × NVIDIA 高校创造力大赛 · LifeHack（音乐与视觉实验 / 3分钟浏览器创意小游戏）打造。
+ */
 
-/** 逻辑世界尺寸（正方形，桌面端与手机竖屏等比适配） */
-export const WORLD_SIZE = 800;
+export const FIXED_DT = 1 / 60; // 60Hz 确定性固定步长
+export const RACE_TIME_LIMIT_SEC = 120; // 120 秒响应超时倒计时（归零触发 HTTP 504 Timeout）
 
-/** 固定模拟步频：每秒 30 步 */
-export const SIM_HZ = 30;
-export const FIXED_DT = 1 / SIM_HZ;
+// 4 通道 GPU 光纤数据总线尺寸（单位：米）
+export const LANE_COUNT = 4;
+export const LANE_WIDTH = 3.2;
+export const ROAD_WIDTH = LANE_COUNT * LANE_WIDTH; // 12.8m
+export const ROAD_HALF_WIDTH = ROAD_WIDTH / 2; // 6.4m
+export const LANE_CENTERS: readonly number[] = [-4.8, -1.6, 1.6, 4.8];
+export const PLAYER_MIN_X = -5.55;
+export const PLAYER_MAX_X = 5.55;
 
-/** 单局总时长：3 分钟 = 180 秒，对应游戏时钟 07:40 -> 08:00 */
-export const GAME_DURATION_SEC = 180;
-export const CLOCK_START_MINUTES = 7 * 60 + 40; // 07:40
-export const CLOCK_SPAN_MINUTES = 20; // 20 分钟早高峰
+// 玩家赛博光梭碰撞体尺寸
+export const PLAYER_HALF_W = 0.44;
+export const PLAYER_HALF_L = 0.95;
+export const PLAYER_HEIGHT = 1.45;
 
-/** 信号灯参数 */
-export const YELLOW_DURATION_SEC = 2.0;
+// 吞吐速率与动力学（显示吞吐 = speed * DISPLAY_TOKS_SCALE，单位 TOK/S）
+export const DISPLAY_TOKS_SCALE = 3.6; // 巡航 ~100 TOK/S，超频飙破 165+ TOK/S！
+export const CRUISE_ACCEL = 16.5;
+export const BRAKE_DECEL = 22.0;
+export const NITRO_BONUS_SPEED = 15.0; // 超频推进额外速度
+export const FEVER_BONUS_SPEED = 4.6; // 共振狂暴（Combo >= 5）额外速度
+export const CRASH_RECOVER_SPEED = 12.0; // 撞墙降频后的重启速度
+export const SPEEDBUMP_SLOW_FACTOR = 0.74; // 未跃过延迟脉冲带时的降速系数
 
-/** 潮汐通道参数 */
-export const TIDAL_DURATION_SEC = 20.0;
-export const TIDAL_COOLDOWN_SEC = 30.0;
-export const TIDAL_SPEED_MULTIPLIER = 1.35;
+// 横向漂移压弯手感
+export const STEER_ACCEL = 76.0;
+export const STEER_MAX_VX = 10.4;
+export const STEER_DAMPING = 11.5;
+export const SLIP_STEER_MULTIPLIER = 0.56; // 过热降频区抓地衰减
+export const MAX_LEAN_RAD = 0.3; // 光梭机翼最大滚转倾角 ~17°
 
-/** 校巴优先绿波参数 */
-export const BUS_PRIORITY_MAX_USES = 3;
-export const BUS_PRIORITY_SPEED_MULTIPLIER = 1.38;
-export const BUS_ONTIME_WAIT_LIMIT_SEC = 11.0;
+// 脉冲跃迁跳跃（实测滞空 ~0.71s，最高点 ~1.87m，轻松飞跃所有低矮安全障碍）
+export const JUMP_VELOCITY = 10.6;
+export const JUMP_GRAVITY = 30.0;
+export const JUMP_BUFFER_SEC = 0.14;
+export const COYOTE_TIME_SEC = 0.08;
+export const VAULT_CLEARANCE_TOLERANCE = 0.14;
 
-/** 迟到判定：学生/进校电动车等待超过该时长即视为早八迟到 */
-export const STUDENT_LATE_WAIT_SEC = 22.0;
+// 液冷超频能量与 ROOT 护盾
+export const NITRO_MAX = 100;
+export const NITRO_START = 38;
+export const NITRO_MIN_TO_START = 14;
+export const NITRO_DRAIN_PER_SEC = 28;
+export const NITRO_PASSIVE_PER_SEC = 2.6;
+export const NITRO_GAIN_NEAR_MISS = 18;
+export const NITRO_GAIN_CRYSTAL = 38;
+export const NITRO_GAIN_GLITCH_VAULT = 22;
+export const NITRO_GAIN_RATE_DASH = 20;
+export const SHIELD_DURATION_SEC = 4.8;
 
-/** 死锁与保安大叔参数 */
-export const DEADLOCK_THRESHOLD_SEC = 5.0;
-export const DEADLOCK_TIME_PENALTY_SEC = 10.0;
-export const SECURITY_UNCLE_ANIM_SEC = 3.2;
-export const DUAL_GRIDLOCK_EW_QUEUE = 7;
-export const DUAL_GRIDLOCK_NS_QUEUE = 9;
-export const SINGLE_AXIS_OVERFLOW_EW = 16;
-export const SINGLE_AXIS_OVERFLOW_NS = 24;
-export const STALL_SPEED_EPSILON = 6.0;
+// 极限贴墙擦肩（Near-Miss）与超频共振（OVERDRIVE）
+export const NEAR_MISS_LAT_MARGIN = 1.08;
+export const NEAR_MISS_MIN_SPEED = 18.0;
+export const NEAR_MISS_COOLDOWN_DECAY = 3.8;
+export const FEVER_COMBO_THRESHOLD = 5;
 
-/** 校园猫参数 */
-export const CAT_ENTER_DURATION_SEC = 1.2;
-export const CAT_FLEE_DURATION_SEC = 0.85;
-export const CAT_HIT_RADIUS = 56; // 慷慨的触控半径，手机端一戳即中
-export const CAT_BLOCK_CLEARANCE = 24;
+// 容错与惩罚（永不中途强制退场，保证完整输出或 504 结算）
+export const CRASH_TIME_PENALTY_SEC = 3.5; // 触发堆栈异常自动热重启 -3.5s
+export const CRASH_INVULN_SEC = 2.1;
+export const CRASH_STUMBLE_SEC = 0.48;
+export const RED_LIGHT_PENALTY_SEC = 3.0; // 硬撞 503 限流墙扣时 -3.0s
 
-/** 路口核心冲突区（同一时刻仅允许 EW 或 NS 一个方向占用） */
-export const CONFLICT_BOX = {
-  minX: 274,
-  maxX: 526,
-  minY: 274,
-  maxY: 526,
-} as const;
+// 算力积分体系
+export const SCORE_PER_METER = 1.0;
+export const SCORE_NEAR_MISS_BASE = 200;
+export const SCORE_GLITCH_VAULT = 480;
+export const SCORE_OBSTACLE_VAULT = 200;
+export const SCORE_CRYSTAL = 280;
+export const SCORE_ROOT_KEY = 320;
+export const SCORE_RATE_DASH = 420;
+export const SCORE_OK_PASS = 140;
+export const SCORE_FINISH_BONUS_PER_SEC = 90;
 
-/** 道路绘制边界 */
-export const ROAD_GEOMETRY = {
-  ewRoadTop: 280,
-  ewRoadBottom: 520,
-  ewCenterY: 400,
-  nsCorridorLeft: 294,
-  nsCorridorRight: 516,
-  gateY: 165,
-  securityBooth: { x: 576, y: 122, w: 66, h: 56 },
-  trafficPoleHitCenter: { x: 244, y: 244, radius: 42 },
-} as const;
+// 生成与剔除视野窗口（米）
+export const SPAWN_AHEAD_MIN = 115;
+export const SPAWN_AHEAD_MAX = 145;
+export const DESPAWN_BEHIND = 26;
+export const INTERSECTION_SPACING = 460; // 每 460 米一座 API 限流安全闸门
 
-export interface LaneDefinition {
-  id: LaneId;
-  axis: DirectionAxis;
-  /** 垂直于行驶方向的固定坐标（EW为y，NS为x） */
-  fixedCoord: number;
-  /** 默认行进方向：+1 为坐标递增，-1 为坐标递减 */
-  defaultDir: 1 | -1;
-  /** 默认出生点坐标（沿行驶轴） */
-  spawnPos: number;
-  /** 默认离开地图坐标（沿行驶轴） */
-  despawnPos: number;
-  /** 默认停车线（实体车头/前沿停在此线外侧，严格在 CONFLICT_BOX 之外） */
-  stopLine: number;
-  /** 拥堵红闪阈值（该车道等待人数/车数） */
-  congestionWarnCount: number;
-  /** 车道宽度 */
-  width: number;
-  label: string;
-}
-
-export const LANE_DEFS: Record<LaneId, LaneDefinition> = {
-  EW_WB_DELIVERY: {
-    id: 'EW_WB_DELIVERY',
-    axis: 'EW',
-    fixedCoord: 310,
-    defaultDir: -1,
-    spawnPos: 848,
-    despawnPos: -60,
-    stopLine: 534,
-    congestionWarnCount: 4,
-    width: 44,
-    label: '西行外卖道',
-  },
-  EW_WB_CAR: {
-    id: 'EW_WB_CAR',
-    axis: 'EW',
-    fixedCoord: 358,
-    defaultDir: -1,
-    spawnPos: 860,
-    despawnPos: -85,
-    stopLine: 534,
-    congestionWarnCount: 4,
-    width: 48,
-    label: '西行机动车道',
-  },
-  EW_EB_CAR: {
-    id: 'EW_EB_CAR',
-    axis: 'EW',
-    fixedCoord: 442,
-    defaultDir: 1,
-    spawnPos: -60,
-    despawnPos: 885,
-    stopLine: 266,
-    congestionWarnCount: 4,
-    width: 48,
-    label: '东行机动车道',
-  },
-  EW_EB_DELIVERY: {
-    id: 'EW_EB_DELIVERY',
-    axis: 'EW',
-    fixedCoord: 490,
-    defaultDir: 1,
-    spawnPos: -48,
-    despawnPos: 860,
-    stopLine: 266,
-    congestionWarnCount: 4,
-    width: 44,
-    label: '东行外卖道',
-  },
-  NS_PED: {
-    id: 'NS_PED',
-    axis: 'NS',
-    fixedCoord: 345,
-    defaultDir: -1,
-    spawnPos: 825,
-    despawnPos: 120,
-    stopLine: 538,
-    congestionWarnCount: 6,
-    width: 72,
-    label: '学生斑马线',
-  },
-  NS_EBIKE: {
-    id: 'NS_EBIKE',
-    axis: 'NS',
-    fixedCoord: 430,
-    defaultDir: -1,
-    spawnPos: 830,
-    despawnPos: 120,
-    stopLine: 538,
-    congestionWarnCount: 4,
-    width: 46,
-    label: '电动车进校道',
-  },
-  NS_TIDAL: {
-    id: 'NS_TIDAL',
-    axis: 'NS',
-    fixedCoord: 488,
-    defaultDir: -1,
-    spawnPos: 830,
-    despawnPos: 120,
-    stopLine: 538,
-    congestionWarnCount: 4,
-    width: 44,
-    label: '潮汐电动车通道',
-  },
-};
-
-export interface EntitySpec {
-  kind: EntityKind;
-  length: number;
-  width: number;
-  baseSpeed: number;
-  accel: number;
-  decel: number;
-  minGap: number;
-  isCommuter: boolean; // 是否计入早八学生/进出校人数统计
-}
-
-export const ENTITY_SPECS: Record<EntityKind, EntitySpec> = {
-  car: {
-    kind: 'car',
-    length: 44,
-    width: 24,
-    baseSpeed: 120,
-    accel: 150,
-    decel: 270,
-    minGap: 14,
-    isCommuter: false,
-  },
-  taxi: {
-    kind: 'taxi',
-    length: 44,
-    width: 24,
-    baseSpeed: 128,
-    accel: 165,
-    decel: 280,
-    minGap: 14,
-    isCommuter: false,
-  },
-  bus: {
-    kind: 'bus',
-    length: 78,
-    width: 28,
-    baseSpeed: 98,
-    accel: 110,
-    decel: 220,
-    minGap: 18,
-    isCommuter: false,
-  },
-  delivery: {
-    kind: 'delivery',
-    length: 28,
-    width: 16,
-    baseSpeed: 148,
-    accel: 210,
-    decel: 320,
-    minGap: 12,
-    isCommuter: false,
-  },
-  ebike: {
-    kind: 'ebike',
-    length: 26,
-    width: 15,
-    baseSpeed: 120,
-    accel: 195,
-    decel: 300,
-    minGap: 11,
-    isCommuter: true,
-  },
-  student: {
-    kind: 'student',
-    length: 16,
-    width: 16,
-    baseSpeed: 82,
-    accel: 185,
-    decel: 310,
-    minGap: 9,
-    isCommuter: true,
-  },
-};
-
-/** 地铁出站波次间隔与新手引导关键时刻 */
-export const SUBWAY_WAVE_INTERVAL_SEC = 26;
-export const TUTORIAL_MAX_DURATION_SEC = 18;
-
-/** 车队生成时的安全边界检查距离 */
-export const SPAWN_SAFE_CLEARANCE = 16;
+export const COMPETITION_HASHTAG = '#2026 Qoder 高校创造力大赛';
