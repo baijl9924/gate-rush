@@ -1,0 +1,286 @@
+import * as THREE from 'three';
+
+export type FeedbackTier = 'small' | 'medium' | 'large';
+
+export interface CameraShakeOutput {
+  offsetX: number;
+  offsetY: number;
+  offsetZ: number;
+}
+
+interface PopSpring {
+  target: string;
+  timer: number;
+  duration: number;
+  intensity: number;
+}
+
+/**
+ * 引擎无关的 Game Feel（手感/果汁感）控制器：
+ * 严格遵循 game-feel 规范：
+ * 1. Trauma^2 + 非谐正弦叠加震屏（纯视觉偏移，不干扰物理碰撞与点击，永不产生随机噪点抖动）；
+ * 2. 可重叠安全 Hit-Stop（仅最新一次触发恢复 timeScale，且按真实未缩放时间衰减）；
+ * 3. 体积守恒 Squash & Stretch 弹性缩放（结束必精确回归 1.0）；
+ * 4. 支持无障碍减弱动态开关（reduceMotion）。
+ */
+export class GameFeelController {
+  public trauma = 0;
+  public readonly decay = 1.45; // 每真实秒衰减量
+  public maxOffset = new THREE.Vector3(1.15, 0.55, 0.85);
+  public shakeStrength = 1.0; // 无障碍强度 0..1
+  public reduceMotion = false;
+
+  private waveClock = 0;
+  private hitStopId = 0;
+  private hitStopRemaining = 0;
+  private hitStopSlowScale = 1.0;
+  private pops = new Map<string, PopSpring>();
+
+  public setReduceMotion(reduce: boolean): void {
+    this.reduceMotion = reduce;
+    this.shakeStrength = reduce ? 0 : 1;
+    if (reduce) {
+      this.trauma = 0;
+      this.hitStopRemaining = 0;
+      this.hitStopSlowScale = 1.0;
+    }
+  }
+
+  public addTrauma(amount: number): void {
+    if (this.reduceMotion || this.shakeStrength <= 0) return;
+    this.trauma = Math.min(1, Math.max(0, this.trauma + amount));
+  }
+
+  /**
+   * 重叠安全 Hit-Stop：连续触发时延长冻结，并保证只有最后一次负责恢复 timeScale=1.0。
+   */
+  public triggerHitStop(durationSec: number, slowScale = 0.12): number {
+    if (this.reduceMotion) return this.hitStopId;
+    const clampedDuration = Math.min(0.14, Math.max(0, durationSec));
+    if (clampedDuration <= 0) return this.hitStopId;
+    this.hitStopId += 1;
+    this.hitStopRemaining = Math.max(this.hitStopRemaining, clampedDuration);
+    this.hitStopSlowScale = slowScale;
+    return this.hitStopId;
+  }
+
+  public triggerPop(targetKey: string, intensity = 0.28, duration = 0.22): void {
+    if (this.reduceMotion) return;
+    // 复用/重置同一对象的弹窗动画，防止双动画打架导致缩放漂移
+    this.pops.set(targetKey, {
+      target: targetKey,
+      timer: 0,
+      duration,
+      intensity,
+    });
+  }
+
+  /**
+   * 按分级反馈表一键触发对应强度的视觉果汁包。
+   */
+  public triggerTier(tier: FeedbackTier, popKey?: string): void {
+    if (tier === 'small') {
+      this.addTrauma(0.14);
+      if (popKey) this.triggerPop(popKey, 0.14, 0.16);
+    } else if (tier === 'medium') {
+      this.addTrauma(0.36);
+      this.triggerHitStop(0.045, 0.25);
+      if (popKey) this.triggerPop(popKey, 0.26, 0.22);
+    } else {
+      this.addTrauma(0.76);
+      this.triggerHitStop(0.09, 0.15);
+      if (popKey) this.triggerPop(popKey, 0.34, 0.28);
+    }
+  }
+
+  public getTimeScale(): number {
+    return this.hitStopRemaining > 0 ? this.hitStopSlowScale : 1.0;
+  }
+
+  /**
+   * 以真实未缩放时间步进（确保震屏在 hit-stop 期间依然平滑衰减，不卡死偏心）。
+   */
+  public update(realDt: number): CameraShakeOutput {
+    const dt = Math.max(0, Math.min(0.1, realDt));
+
+    if (this.hitStopRemaining > 0) {
+      this.hitStopRemaining = Math.max(0, this.hitStopRemaining - dt);
+      if (this.hitStopRemaining === 0) {
+        this.hitStopSlowScale = 1.0;
+      }
+    }
+
+    // 推进所有 Squash & Stretch 弹簧
+    for (const [key, pop] of this.pops) {
+      pop.timer += dt;
+      if (pop.timer >= pop.duration) {
+        this.pops.delete(key);
+      }
+    }
+
+    if (this.trauma <= 0 || this.shakeStrength <= 0) {
+      this.trauma = 0;
+      return { offsetX: 0, offsetY: 0, offsetZ: 0 };
+    }
+
+    this.trauma = Math.max(0, this.trauma - this.decay * dt);
+    if (this.trauma === 0) {
+      return { offsetX: 0, offsetY: 0, offsetZ: 0 };
+    }
+
+    const shake = this.trauma * this.trauma * this.shakeStrength;
+    this.waveClock += dt * 32.0;
+
+    return {
+      offsetX: this.maxOffset.x * shake * Math.sin(this.waveClock * 1.7),
+      offsetY: this.maxOffset.y * shake * Math.sin(this.waveClock * 2.3),
+      offsetZ: this.maxOffset.z * shake * Math.sin(this.waveClock * 1.3),
+    };
+  }
+
+  /**
+   * 获取对象的体积守恒 Squash & Stretch 缩放向量（未激活或结束时精确返回 1,1,1）。
+   */
+  public getPopScale(targetKey: string): { sx: number; sy: number; sz: number } {
+    const pop = this.pops.get(targetKey);
+    if (!pop) return { sx: 1, sy: 1, sz: 1 };
+    const t = Math.min(1, pop.timer / pop.duration);
+    // 带回弹过冲的阻尼正弦，t=1 时精确归零
+    const envelope = (1 - t) * Math.sin(t * Math.PI * 2.2) * pop.intensity;
+    const sy = Math.max(0.7, 1 + envelope);
+    const inv = 1 / Math.sqrt(sy);
+    return { sx: inv, sy, sz: inv };
+  }
+
+  public reset(): void {
+    this.trauma = 0;
+    this.hitStopRemaining = 0;
+    this.hitStopSlowScale = 1.0;
+    this.pops.clear();
+  }
+}
+
+interface BurstParticle {
+  active: boolean;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  age: number;
+  ttl: number;
+  scale: number;
+  color: THREE.Color;
+}
+
+/**
+ * 轻量化 3D InstancedMesh 粒子爆发系统（对象池零 GC，服务于绿波/潮汐/赶猫/保安出动）。
+ */
+export class ParticleBurstSystem {
+  public readonly mesh: THREE.InstancedMesh;
+  private readonly particles: BurstParticle[] = [];
+  private readonly capacity: number;
+  private readonly dummy = new THREE.Object3D();
+  private cursor = 0;
+  private seed = 9001;
+
+  constructor(capacity = 140) {
+    this.capacity = capacity;
+    const geo = new THREE.OctahedronGeometry(0.28, 0);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+
+    const zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < capacity; i++) {
+      this.particles.push({
+        active: false,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        age: 0,
+        ttl: 0.6,
+        scale: 1,
+        color: new THREE.Color(0xffffff),
+      });
+      this.mesh.setMatrixAt(i, zeroMatrix);
+      this.mesh.setColorAt(i, new THREE.Color(0xffffff));
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  private nextRand(): number {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return (this.seed - 1) / 2147483646;
+  }
+
+  public emit(
+    originX: number,
+    originY: number,
+    originZ: number,
+    hexColors: number[],
+    count: number,
+    speed = 9.5
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const p = this.particles[this.cursor];
+      this.cursor = (this.cursor + 1) % this.capacity;
+
+      const angle = this.nextRand() * Math.PI * 2;
+      const horiz = (0.35 + this.nextRand() * 0.85) * speed;
+      const up = (0.55 + this.nextRand() * 0.95) * speed;
+
+      p.active = true;
+      p.pos.set(originX, originY, originZ);
+      p.vel.set(Math.cos(angle) * horiz, up, Math.sin(angle) * horiz);
+      p.age = 0;
+      p.ttl = 0.42 + this.nextRand() * 0.36;
+      p.scale = 0.65 + this.nextRand() * 0.8;
+      p.color.setHex(hexColors[i % hexColors.length]);
+    }
+  }
+
+  public update(dt: number): void {
+    let dirty = false;
+    const gravity = 24;
+
+    for (let i = 0; i < this.capacity; i++) {
+      const p = this.particles[i];
+      if (!p.active) continue;
+      dirty = true;
+      p.age += dt;
+      if (p.age >= p.ttl) {
+        p.active = false;
+        this.dummy.scale.set(0, 0, 0);
+        this.dummy.updateMatrix();
+        this.mesh.setMatrixAt(i, this.dummy.matrix);
+        continue;
+      }
+
+      p.vel.y -= gravity * dt;
+      p.vel.multiplyScalar(Math.max(0, 1 - 1.8 * dt));
+      p.pos.addScaledVector(p.vel, dt);
+      if (p.pos.y < 0.15) {
+        p.pos.y = 0.15;
+        p.vel.y *= -0.35;
+      }
+
+      const lifeLeft = 1 - p.age / p.ttl;
+      const s = p.scale * lifeLeft;
+      this.dummy.position.copy(p.pos);
+      this.dummy.rotation.set(p.age * 7, p.age * 5, 0);
+      this.dummy.scale.setScalar(Math.max(0.001, s));
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+      this.mesh.setColorAt(i, p.color);
+    }
+
+    if (dirty) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  public dispose(): void {
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
