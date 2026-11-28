@@ -1,4 +1,5 @@
 import { COMPETITION_HASHTAG } from '../config/constants';
+import { PRECISION_SPECS } from '../config/inferenceLab';
 import { getLevelConfig } from '../config/levels';
 import { FullReport } from '../sim/types';
 
@@ -122,7 +123,12 @@ export function renderReportCardDataUrl(report: FullReport): string {
   ctx.fillStyle = 'rgba(255,255,255,0.06)';
   ctx.fill();
   ctx.fillStyle = '#cbd5e1';
-  ctx.fillText(`${level.name} · #${metrics.seed}`, 643, 208);
+  const pLabel = PRECISION_SPECS[metrics.inference.precision].label;
+  ctx.fillText(
+    `${level.name} · ${pLabel} B=${metrics.inference.batchSize} (${metrics.estimatedVramGb}G)`,
+    643,
+    208
+  );
 
   // 中央超大极客称号荣誉框
   roundRect(ctx, 56, 254, W - 112, 250, 24);
@@ -173,12 +179,12 @@ export function renderReportCardDataUrl(report: FullReport): string {
   // 6 宫格核心压测指标
   const cards = [
     { label: '峰值输出吞吐', value: `${metrics.topTokPerSec} TOK/S`, color: '#76b900' },
-    { label: '极限贴墙擦肩', value: `${metrics.nearMisses} 次`, color: '#22d3ee' },
+    { label: 'KV Cache 命中', value: `${metrics.crystalsCollected} 次`, color: '#22d3ee' },
+    { label: '投机解码超频', value: `${metrics.speculativeBoosts} 次`, color: '#38bdf8' },
+    { label: '跳出复读电猫', value: `${metrics.glitchCatsVaulted} 只`, color: '#f59e0b' },
     { label: '最高共振连击', value: `×${metrics.maxCombo}`, color: '#e879f9' },
-    { label: '跳过死循环电猫', value: `${metrics.glitchCatsVaulted} 只`, color: '#f59e0b' },
-    { label: '液冷晶体超频', value: `${metrics.crystalsCollected} 颗`, color: '#34d399' },
     {
-      label: '堆栈异常重启',
+      label: 'OOM / 异常重启',
       value: `${metrics.crashes} 次`,
       color: metrics.crashes === 0 ? '#76b900' : '#f87171',
     },

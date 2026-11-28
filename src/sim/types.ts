@@ -1,3 +1,4 @@
+import { InferenceConfig } from '../config/inferenceLab';
 import { LevelId } from '../config/levels';
 
 export type EntityKind =
@@ -115,6 +116,8 @@ export interface SimEvent {
 export interface MatchMetrics {
   levelId: LevelId;
   seed: number;
+  inference: InferenceConfig;
+  estimatedVramGb: number;
   finishedOnTime: boolean;
   distanceMeters: number;
   targetDistance: number;
@@ -130,6 +133,7 @@ export interface MatchMetrics {
   obstaclesVaulted: number;
   crystalsCollected: number;
   rootKeysCollected: number;
+  speculativeBoosts: number;
   rateDashes: number;
   crashes: number;
   blockPenalties: number;
@@ -154,6 +158,7 @@ export interface FullReport {
 export interface SimState {
   levelId: LevelId;
   seed: number;
+  inference: InferenceConfig;
   rngState: number;
   tick: number;
   elapsedSec: number;
@@ -176,6 +181,7 @@ export interface SimState {
   obstaclesVaulted: number;
   crystalsCollected: number;
   rootKeysCollected: number;
+  speculativeBoosts: number;
   rateDashes: number;
   crashes: number;
   blockPenalties: number;

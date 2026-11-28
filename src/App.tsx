@@ -3,6 +3,7 @@ import { soundEngine } from './audio/soundEngine';
 import { GameHud } from './components/GameHud';
 import { StartScreen } from './components/StartScreen';
 import { FIXED_DT } from './config/constants';
+import { DEFAULT_INFERENCE_CONFIG, InferenceConfig } from './config/inferenceLab';
 import { getLevelConfig, LevelId } from './config/levels';
 import { CameraMode, ThreeTokenRenderer } from './render/threeRenderer';
 import { computeAutopilotInput, createInitialState, EMPTY_INPUT, step } from './sim/engine';
@@ -21,6 +22,7 @@ export default function App() {
 
   const [screen, setScreen] = useState<ScreenMode>('home');
   const [selectedLevel, setSelectedLevel] = useState<LevelId>('greenbus');
+  const [inference, setInference] = useState<InferenceConfig>(DEFAULT_INFERENCE_CONFIG);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() =>
@@ -28,17 +30,21 @@ export default function App() {
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   );
   const [cameraMode, setCameraMode] = useState<CameraMode>('fpv');
-  const [hudState, setHudState] = useState<SimState>(() => createInitialState('greenbus'));
+  const [hudState, setHudState] = useState<SimState>(() =>
+    createInitialState('greenbus', undefined, DEFAULT_INFERENCE_CONFIG)
+  );
   const [report, setReport] = useState<FullReport | null>(null);
 
   const simRef = useRef<SimState>(hudState);
   const screenRef = useRef<ScreenMode>(screen);
   const pausedRef = useRef<boolean>(paused);
   const selectedLevelRef = useRef<LevelId>(selectedLevel);
+  const inferenceRef = useRef<InferenceConfig>(inference);
 
   screenRef.current = screen;
   pausedRef.current = paused;
   selectedLevelRef.current = selectedLevel;
+  inferenceRef.current = inference;
 
   const keysRef = useRef({ left: false, right: false, jump: false, boost: false, brake: false });
   const touchRef = useRef({ steer: 0, jump: false, boost: false });
@@ -73,7 +79,7 @@ export default function App() {
           const autoIn = computeAutopilotInput(simRef.current);
           let next = step(simRef.current, autoIn, FIXED_DT);
           if (next.finished || next.player.z > next.targetDistance - 120) {
-            next = createInitialState(selectedLevelRef.current);
+            next = createInitialState(selectedLevelRef.current, undefined, inferenceRef.current);
           }
           simRef.current = next;
         }
@@ -171,13 +177,15 @@ export default function App() {
     rendererRef.current?.setReduceMotion(reduceMotion);
   }, [reduceMotion]);
 
-  const startRun = useCallback((levelId: LevelId) => {
+  const startRun = useCallback((levelId: LevelId, overrideCfg?: InferenceConfig) => {
     soundEngine.unlock();
-    const fresh = createInitialState(levelId);
+    const cfg = overrideCfg ?? inferenceRef.current;
+    const fresh = createInitialState(levelId, undefined, cfg);
     simRef.current = fresh;
     rendererRef.current?.feel.reset();
     rendererRef.current?.applyLevelTheme(levelId);
     setSelectedLevel(levelId);
+    setInference(cfg);
     setHudState(fresh);
     setReport(null);
     setPaused(false);
@@ -186,9 +194,15 @@ export default function App() {
 
   const handleSelectLevel = useCallback((levelId: LevelId) => {
     setSelectedLevel(levelId);
-    const preview = createInitialState(levelId);
+    const preview = createInitialState(levelId, undefined, inferenceRef.current);
     simRef.current = preview;
     rendererRef.current?.applyLevelTheme(levelId);
+  }, []);
+
+  const handleChangeInference = useCallback((cfg: InferenceConfig) => {
+    setInference(cfg);
+    const preview = createInitialState(selectedLevelRef.current, undefined, cfg);
+    simRef.current = preview;
   }, []);
 
   const handleToggleCamera = useCallback(() => {
@@ -282,7 +296,7 @@ export default function App() {
   };
 
   const handleBackHome = () => {
-    const fresh = createInitialState(selectedLevel);
+    const fresh = createInitialState(selectedLevel, undefined, inferenceRef.current);
     simRef.current = fresh;
     rendererRef.current?.applyLevelTheme(selectedLevel);
     setPaused(false);
@@ -307,7 +321,9 @@ export default function App() {
       {screen === 'home' && (
         <StartScreen
           selectedLevel={selectedLevel}
+          inference={inference}
           onSelectLevel={handleSelectLevel}
+          onChangeInference={handleChangeInference}
           onStart={() => startRun(selectedLevel)}
         />
       )}
@@ -348,6 +364,7 @@ export default function App() {
           <ReportModal
             report={report}
             onReplay={() => startRun(selectedLevel)}
+            onReplayWithConfig={(nextCfg) => startRun(selectedLevel, nextCfg)}
             onNextLevel={(nextId) => startRun(nextId)}
             onBackHome={handleBackHome}
           />

@@ -9,6 +9,8 @@ function baseMetrics(overrides: Partial<MatchMetrics> = {}): MatchMetrics {
   return {
     levelId: 'greenbus',
     seed: 20260801,
+    inference: { precision: 'fp16', batchSize: 4 },
+    estimatedVramGb: 18.0,
     finishedOnTime: true,
     distanceMeters: 2200,
     targetDistance: 2200,
@@ -24,6 +26,7 @@ function baseMetrics(overrides: Partial<MatchMetrics> = {}): MatchMetrics {
     obstaclesVaulted: 2,
     crystalsCollected: 2,
     rootKeysCollected: 1,
+    speculativeBoosts: 2,
     rateDashes: 1,
     crashes: 1,
     blockPenalties: 0,

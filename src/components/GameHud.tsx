@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { DISPLAY_TOKS_SCALE } from '../config/constants';
+import { estimateVramUsageGb, PRECISION_SPECS } from '../config/inferenceLab';
 import { getLevelConfig } from '../config/levels';
 import { CameraMode } from '../render/threeRenderer';
 import { formatTimeoutClock } from '../sim/metrics';
@@ -61,14 +62,16 @@ export const GameHud: React.FC<GameHudProps> = ({
   const distLeft = Math.max(0, Math.round(state.targetDistance - p.z));
   const progressPct = Math.min(100, Math.round(state.progressRatio * 100));
   const urgent = state.remainingSec <= 25;
+  const precisionLabel = PRECISION_SPECS[state.inference.precision].label;
+  const vramGb = estimateVramUsageGb(state.inference);
 
   let quickTip: string | null = null;
   if (state.elapsedSec < 4) {
-    quickTip = '← / →（或 A / D）左右滚转压弯，贴近红色防火墙擦肩充能！';
+    quickTip = `当前 ${precisionLabel} · B=${state.inference.batchSize}：A / D 滚转变道，贴近 OOM 显存墙擦肩充能！`;
   } else if (state.elapsedSec < 8) {
-    quickTip = '按 Space（或 ↑）脉冲跳跃，飞跃前方全息电猫与红色激光栏！';
+    quickTip = '按 Space 脉冲跳跃，越过 while(true) 复读电猫与 Attention O(n²) 激光栏！';
   } else if (state.elapsedSec < 12) {
-    quickTip = '按住 Shift 启动液冷超频推进，抢在 504 超时前冲破 200 OK 端口！';
+    quickTip = '吃 KV Cache 晶体后按住 Shift 启动「投机解码超频」，冲破 200 OK 端口！';
   }
 
   const calloutStyle =
@@ -107,8 +110,8 @@ export const GameHud: React.FC<GameHudProps> = ({
               <span className="font-mono font-black text-base sm:text-lg tracking-wider">
                 {formatTimeoutClock(state.remainingSec)}
               </span>
-              <span className="hidden md:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
-                504 TTL
+              <span className="hidden md:inline text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#76b900]/20 text-[#a3e635] border border-[#76b900]/40">
+                {precisionLabel} · B={state.inference.batchSize} · {vramGb}G
               </span>
             </div>
           </div>

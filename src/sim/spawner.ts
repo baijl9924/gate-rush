@@ -228,6 +228,7 @@ export function spawnWavesAhead(params: {
   level: LevelConfig;
   existingEntities: RoadEntity[];
   gates: IntersectionGate[];
+  densityMultiplier?: number;
 }): {
   spawned: RoadEntity[];
   nextWaveZ: number;
@@ -235,6 +236,7 @@ export function spawnWavesAhead(params: {
   rngState: number;
 } {
   const { playerZ, targetDistance, level, gates } = params;
+  const densityMult = params.densityMultiplier ?? 1.0;
   let { nextWaveZ, nextEntityId, rngState } = params;
   const spawned: RoadEntity[] = [];
 
@@ -338,7 +340,7 @@ export function spawnWavesAhead(params: {
     const baseGap = level.waveMaxGapMeters - beat.intensity * gapSpan * 0.78;
     const rGap = nextRandomRange(rngState, 0.85, 1.15);
     rngState = rGap.nextState;
-    const stepMeters = Math.max(19, (baseGap / level.trafficDensity) * rGap.value);
+    const stepMeters = Math.max(19, (baseGap / (level.trafficDensity * densityMult)) * rGap.value);
     nextWaveZ += stepMeters;
   }
 

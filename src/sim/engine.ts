@@ -51,6 +51,12 @@ import {
   STEER_MAX_VX,
   VAULT_CLEARANCE_TOLERANCE,
 } from '../config/constants';
+import {
+  BATCH_SPECS,
+  DEFAULT_INFERENCE_CONFIG,
+  InferenceConfig,
+  PRECISION_SPECS,
+} from '../config/inferenceLab';
 import { getIntensityAtProgress, getLevelConfig, LevelId } from '../config/levels';
 import { normalizeSeed } from './prng';
 import { computeGateSignal, createInitialGates, spawnWavesAhead } from './spawner';
@@ -63,10 +69,15 @@ export const EMPTY_INPUT: PlayerInput = {
   brakeHeld: false,
 };
 
-export function createInitialState(levelId: LevelId = 'greenbus', customSeed?: number): SimState {
+export function createInitialState(
+  levelId: LevelId = 'greenbus',
+  customSeed?: number,
+  inference: InferenceConfig = DEFAULT_INFERENCE_CONFIG
+): SimState {
   const level = getLevelConfig(levelId);
   const seed = normalizeSeed(customSeed ?? level.defaultSeed);
   const initialGates = createInitialGates(level.targetDistance, seed);
+  const batchSpec = BATCH_SPECS[inference.batchSize];
 
   const initWave = spawnWavesAhead({
     playerZ: 0,
@@ -77,6 +88,7 @@ export function createInitialState(levelId: LevelId = 'greenbus', customSeed?: n
     level,
     existingEntities: [],
     gates: initialGates.gates,
+    densityMultiplier: batchSpec.densityScale,
   });
 
   const beat = getIntensityAtProgress(level, 0);
@@ -84,6 +96,7 @@ export function createInitialState(levelId: LevelId = 'greenbus', customSeed?: n
   return {
     levelId,
     seed,
+    inference: { ...inference },
     rngState: initWave.rngState,
     tick: 0,
     elapsedSec: 0,
@@ -127,6 +140,7 @@ export function createInitialState(levelId: LevelId = 'greenbus', customSeed?: n
     obstaclesVaulted: 0,
     crystalsCollected: 0,
     rootKeysCollected: 0,
+    speculativeBoosts: 0,
     rateDashes: 0,
     crashes: 0,
     blockPenalties: 0,
@@ -271,6 +285,9 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
   }
 
   const p = state.player;
+  const precisionSpec = PRECISION_SPECS[state.inference.precision];
+  const batchSpec = BATCH_SPECS[state.inference.batchSize];
+  const configScoreMult = precisionSpec.scoreMultiplier * batchSpec.scoreMultiplier;
   const beat = getIntensityAtProgress(level, prev.progressRatio);
   state.beatName = beat.name;
   state.beatIntensity = beat.intensity;
@@ -289,16 +306,18 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
     }
   }
 
-  // 液冷超频推进
+  // 投机解码超频推进（Speculative Decoding）
   const wasBoosting = p.boosting;
   if (input.boostHeld && p.stumbleTimer <= 0) {
     if (p.boosting && p.nitro > 0.5) {
       p.boosting = true;
     } else if (!p.boosting && p.nitro >= NITRO_MIN_TO_START) {
       p.boosting = true;
+      state.speculativeBoosts += 1;
+      setCallout(state, '投机解码超频启动！', 'cyan', '小模型起草 + 并行验算 · 极速冲关');
       events.push({
         type: 'boost_start',
-        label: '液冷超频推进！',
+        label: '投机解码超频！',
         points: 0,
         x: p.x,
         y: p.y,
@@ -317,21 +336,22 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
   } else {
     p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_PASSIVE_PER_SEC * dt);
   }
+  const scaledBaseCruise = level.baseCruiseSpeed * precisionSpec.speedScale;
   if (!wasBoosting && p.boosting) {
-    p.speed = Math.max(p.speed, level.baseCruiseSpeed + 4.5);
+    p.speed = Math.max(p.speed, scaledBaseCruise + 4.5);
   }
 
-  // 纵向速度推进
+  // 纵向速度推进（量化精度越高→读取更快，Batch 并行→算力积分倍率更高）
   const progressSpeedBonus = prev.progressRatio * 3.8 + (prev.progressRatio > 0.84 ? 2.4 : 0);
   const feverBonus = p.feverActive ? FEVER_BONUS_SPEED : 0;
   const nitroBonus = p.boosting ? NITRO_BONUS_SPEED : 0;
   const shieldBonus = p.shieldTimer > 0 ? 3.2 : 0;
-  let targetSpeed = level.baseCruiseSpeed + progressSpeedBonus + feverBonus + nitroBonus + shieldBonus;
+  let targetSpeed = scaledBaseCruise + progressSpeedBonus + feverBonus + nitroBonus + shieldBonus;
 
   if (p.stumbleTimer > 0) {
     targetSpeed = CRASH_RECOVER_SPEED;
   } else if (input.brakeHeld && !p.boosting) {
-    targetSpeed = Math.max(13, level.baseCruiseSpeed * 0.58);
+    targetSpeed = Math.max(13, scaledBaseCruise * 0.58);
   }
 
   if (p.speed < targetSpeed) {
@@ -349,11 +369,15 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
   const prevZ = p.z;
   const dzForward = p.speed * dt;
   p.z += dzForward;
-  state.score += dzForward * SCORE_PER_METER * (p.boosting ? 2.0 : p.feverActive ? 1.5 : 1.0);
+  state.score +=
+    dzForward * SCORE_PER_METER * configScoreMult * (p.boosting ? 2.0 : p.feverActive ? 1.5 : 1.0);
 
-  // 横向滚转压弯
+  // 横向滚转压弯（INT4 极致量化引入轻微抓地飘逸感，模拟精度噪声权衡）
   const steerClamped = clamp(input.steer, -1, 1);
-  const grip = level.gripMultiplier * (p.slipTimer > 0 ? SLIP_STEER_MULTIPLIER : 1.0);
+  const grip =
+    level.gripMultiplier *
+    precisionSpec.gripScale *
+    (p.slipTimer > 0 ? SLIP_STEER_MULTIPLIER : 1.0);
   const maxVx = STEER_MAX_VX * (p.boosting ? 1.14 : 1.0);
 
   if (Math.abs(steerClamped) > 0.04) {
@@ -554,22 +578,24 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
     const dz = Math.abs(e.z - p.z);
     const dx = Math.abs(e.x - p.x);
     const hitZ = e.length * 0.5 + PLAYER_HALF_L;
-    const hitX = e.width * 0.5 + PLAYER_HALF_W;
+    // 量化压缩模型体积 → 光梭横向碰撞盒变窄，直观感受 INT4 钻显存墙缝隙！
+    const hitX = e.width * 0.5 + PLAYER_HALF_W * precisionSpec.hitboxScale;
 
-    // A. 拾取液冷算力晶体 / ROOT 权限密钥
+    // A. 拾取 KV Cache 命中晶体 / PagedAttention 分页护盾
     if (e.category === 'pickup') {
       if (dz < hitZ + 0.85 && dx < hitX + 0.55) {
         e.consumed = true;
         if (e.kind === 'crystal') {
           state.crystalsCollected += 1;
           p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_GAIN_CRYSTAL);
-          p.speed = Math.min(level.baseCruiseSpeed + NITRO_BONUS_SPEED + 6, p.speed + 4.5);
-          state.score += SCORE_CRYSTAL;
-          setCallout(state, '吸收液冷算力晶体！', 'cyan', `超频能量 +${NITRO_GAIN_CRYSTAL}% · +${SCORE_CRYSTAL} 分`);
+          p.speed = Math.min(scaledBaseCruise + NITRO_BONUS_SPEED + 6, p.speed + 4.5);
+          const pts = Math.round(SCORE_CRYSTAL * configScoreMult);
+          state.score += pts;
+          setCallout(state, 'KV Cache 缓存命中！', 'cyan', `免重复计算 · 超频 +${NITRO_GAIN_CRYSTAL}%`);
           events.push({
             type: 'pickup_crystal',
-            label: '液冷晶体',
-            points: SCORE_CRYSTAL,
+            label: 'KV Cache 命中',
+            points: pts,
             x: e.x,
             y: 0.9,
             z: e.z,
@@ -577,12 +603,13 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
         } else {
           state.rootKeysCollected += 1;
           p.shieldTimer = Math.max(p.shieldTimer, SHIELD_DURATION_SEC);
-          state.score += SCORE_ROOT_KEY;
-          setCallout(state, '获得 ROOT 超级权限盾！', 'emerald', `${SHIELD_DURATION_SEC.toFixed(0)} 秒无敌破墙 + 全绿波`);
+          const pts = Math.round(SCORE_ROOT_KEY * configScoreMult);
+          state.score += pts;
+          setCallout(state, 'PagedAttention 显存分页盾！', 'emerald', `${SHIELD_DURATION_SEC.toFixed(0)} 秒消除碎片 · 破墙 + 绿波`);
           events.push({
             type: 'pickup_root',
-            label: 'ROOT 权限盾',
-            points: SCORE_ROOT_KEY,
+            label: 'PagedAttention 护盾',
+            points: pts,
             x: e.x,
             y: 0.9,
             z: e.z,
@@ -602,13 +629,14 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
           if (e.kind === 'glitchcat') {
             state.glitchCatsVaulted += 1;
             p.nitro = Math.min(NITRO_MAX, p.nitro + NITRO_GAIN_GLITCH_VAULT);
-            state.score += SCORE_GLITCH_VAULT;
+            const pts = Math.round(SCORE_GLITCH_VAULT * configScoreMult);
+            state.score += pts;
             incrementCombo(state, events, e);
-            setCallout(state, '跃过 while(true) 全息电猫！', 'gold', `+${SCORE_GLITCH_VAULT} 分 · 超频 +${NITRO_GAIN_GLITCH_VAULT}%`);
+            setCallout(state, 'Top-p 跳出复读死循环！', 'gold', `跃过全息电猫 · +${pts} 分`);
             events.push({
               type: 'glitch_vault',
-              label: '跳过死循环！',
-              points: SCORE_GLITCH_VAULT,
+              label: '跳出复读循环！',
+              points: pts,
               x: e.x,
               y: p.y,
               z: e.z,
@@ -616,13 +644,18 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
             });
           } else {
             state.obstaclesVaulted += 1;
-            state.score += SCORE_OBSTACLE_VAULT;
+            const pts = Math.round(SCORE_OBSTACLE_VAULT * configScoreMult);
+            state.score += pts;
             p.nitro = Math.min(NITRO_MAX, p.nitro + 8);
-            setCallout(state, '脉冲腾空跃迁！', 'cyan', `+${SCORE_OBSTACLE_VAULT} 分`);
+            const vLabel =
+              e.kind === 'laserbar'
+                ? 'FlashAttention 跨过 O(n²) 栏！'
+                : '脉冲腾空跃迁！';
+            setCallout(state, vLabel, 'cyan', `+${pts} 分`);
             events.push({
               type: 'obstacle_vault',
-              label: '脉冲跃迁',
-              points: SCORE_OBSTACLE_VAULT,
+              label: vLabel,
+              points: pts,
               x: e.x,
               y: p.y,
               z: e.z,
@@ -781,6 +814,7 @@ export function step(prev: SimState, input: PlayerInput, dt: number = FIXED_DT):
     level,
     existingEntities: state.entities,
     gates: state.gates,
+    densityMultiplier: batchSpec.densityScale,
   });
   if (waveOut.spawned.length > 0) state.entities.push(...waveOut.spawned);
   state.nextWaveZ = waveOut.nextWaveZ;
