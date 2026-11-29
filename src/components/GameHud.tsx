@@ -34,9 +34,11 @@ interface GameHudProps {
   muted: boolean;
   pointerLocked: boolean;
   reduceMotion: boolean;
+  voiceRate: number;
   onTogglePause: () => void;
   onToggleMute: () => void;
   onToggleReduceMotion: () => void;
+  onToggleVoiceRate: () => void;
   onRestart: () => void;
   onBackHome: () => void;
   onActionCrouch: () => void;
@@ -170,9 +172,11 @@ export const GameHud: React.FC<GameHudProps> = ({
   muted,
   pointerLocked,
   reduceMotion,
+  voiceRate,
   onTogglePause,
   onToggleMute,
   onToggleReduceMotion,
+  onToggleVoiceRate,
   onRestart,
   onBackHome,
   onActionCrouch,
@@ -614,6 +618,17 @@ export const GameHud: React.FC<GameHudProps> = ({
               >
                 <RotateCcw className="w-4 h-4" />
                 重新开始本场景
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleVoiceRate}
+                className="btn-hardware w-full h-11 rounded-xl bg-white/5 border border-white/10 text-slate-200 text-sm font-semibold flex items-center justify-between px-4"
+              >
+                <span>角色语音语速</span>
+                <span className="text-sky-300 font-bold font-mono">
+                  {voiceRate > 1.05 ? `紧凑 ${voiceRate.toFixed(1)}×` : '正常 1.0×'}
+                </span>
               </button>
 
               <button

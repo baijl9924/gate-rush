@@ -335,4 +335,25 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s.player.health).toBe(100);
     expect(s.decisions.some((d) => d.id === 'dodged_ceiling_debris')).toBe(true);
   });
+
+  it('context-aware roommate dialogue adapts when towel is already wet and clears stale dorm lines once in corridor', () => {
+    // 1. 先浸湿毛巾再叫醒室友 -> 室友不会再傻喊“去拿毛巾”，而是触发 wake_roommate_ready 提示测门温
+    let s1 = createInitialState('corridor_escape');
+    s1.player = { ...s1.player, hasWetTowel: true, x: -1.0, z: 5.4, yaw: Math.PI / 2 };
+    s1 = step(s1, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(s1.events.some((e) => e.type === 'wake_roommate_ready')).toBe(true);
+    expect(s1.companion.callout).toContain('402 门温');
+    expect(s1.companion.callout).not.toContain('快去东墙洗手台');
+
+    // 2. 叫醒室友提示去湿毛巾后，玩家直接冲出 402 走廊 (z < 2.15) -> 旧“洗手台”台词立刻被清空并切为走廊台词
+    let s2 = createInitialState('corridor_escape');
+    s2.player = { ...s2.player, x: -1.0, z: 5.4, yaw: Math.PI / 2 };
+    s2 = step(s2, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(s2.companion.callout).toContain('洗手台');
+
+    s2.player = { ...s2.player, x: 0, z: 1.4, yaw: 0 };
+    s2 = step(s2, EMPTY_INPUT, FIXED_DT);
+    expect(s2.companion.callout).not.toContain('洗手台');
+    expect(s2.events.some((e) => e.type === 'roommate_corridor_notowel')).toBe(true);
+  });
 });

@@ -32,6 +32,8 @@ const ReportModal = React.lazy(() =>
 
 type ScreenMode = 'home' | 'intro' | 'playing' | 'outro' | 'report';
 
+const INTRO_SCIENCE_LOCK_SEC = 5.2;
+
 function generateMysterySeed(): number {
   return ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 }
@@ -44,6 +46,7 @@ export default function App() {
   const [selectedScenario, setSelectedScenario] = useState<ScenarioId>('corridor_escape');
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [voiceRate, setVoiceRate] = useState(1.0);
   const [pointerLocked, setPointerLocked] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() =>
     typeof window !== 'undefined' &&
@@ -60,6 +63,7 @@ export default function App() {
   const screenRef = useRef<ScreenMode>(screen);
   const pausedRef = useRef<boolean>(paused);
   const selectedRef = useRef<ScenarioId>(selectedScenario);
+  const seenIntrosRef = useRef<Set<ScenarioId>>(new Set());
   const cinematicSeqRef = useRef<CinematicSequence | null>(null);
   const cinematicElapsedRef = useRef(0);
   const cinematicLastBeatRef = useRef(-1);
@@ -257,7 +261,14 @@ export default function App() {
             setCinematicFrame(frame);
           }
 
+          if (curScreen === 'intro' && cinematicElapsedRef.current >= INTRO_SCIENCE_LOCK_SEC) {
+            seenIntrosRef.current.add(selectedRef.current);
+          }
+
           if (cinematicElapsedRef.current >= seq.durationSec) {
+            if (curScreen === 'intro') {
+              seenIntrosRef.current.add(selectedRef.current);
+            }
             cinematicSeqRef.current = null;
             setActiveCinematic(null);
             setCinematicFrame(null);
@@ -303,6 +314,11 @@ export default function App() {
 
           const next = step(simRef.current, input, FIXED_DT);
           simRef.current = next;
+
+          // 走出 402 寝室进入走廊时，若室内“去湿毛巾”语音仍在播则立刻截停，杜绝语音滞后出戏！
+          if (next.player.z < 2.15) {
+            soundEngine.stopVoiceIf(['roommate_wake', 'roommate_wake_ready', 'roommate_wake_hot']);
+          }
 
           if (next.events.length > 0) {
             r.triggerEvents(next);
@@ -525,6 +541,10 @@ export default function App() {
     setMuted(soundEngine.toggleMute());
   }, []);
 
+  const handleToggleVoiceRate = useCallback(() => {
+    setVoiceRate((cur) => soundEngine.setVoiceRate(cur > 1.05 ? 1.0 : 1.2));
+  }, []);
+
   const handleTogglePause = useCallback(() => {
     setPaused((p) => {
       if (!p) {
@@ -543,11 +563,23 @@ export default function App() {
       const code = e.code;
       const mode = screenRef.current;
 
-      // 开场导入或大结局动画中：按 Space / Enter / Escape 一键跳过！（大结局前 1.1s 锁死键盘防误触跳过）
-      if ((mode === 'intro' || mode === 'outro') && !e.repeat) {
+      // 前期科普导入首次观看前 5.2s 不可跳过；解锁后仅按 Space / Enter 主动跳过（杜绝鼠标误点跳过！）
+      if (mode === 'intro' && !e.repeat) {
+        if (code === 'Space' || code === 'Enter') {
+          e.preventDefault();
+          const locked =
+            !seenIntrosRef.current.has(selectedRef.current) &&
+            cinematicElapsedRef.current < INTRO_SCIENCE_LOCK_SEC;
+          if (locked) return;
+          seenIntrosRef.current.add(selectedRef.current);
+          skipCinematic();
+          return;
+        }
+      }
+      if (mode === 'outro' && !e.repeat) {
         if (code === 'Space' || code === 'Enter' || code === 'Escape') {
           e.preventDefault();
-          if (mode === 'outro' && cinematicElapsedRef.current < 1.1) return;
+          if (cinematicElapsedRef.current < 1.1) return;
           skipCinematic();
           return;
         }
@@ -707,6 +739,11 @@ export default function App() {
         <CinematicOverlay
           sequence={activeCinematic}
           frame={cinematicFrame}
+          skipLockedSec={
+            screen === 'intro' && !seenIntrosRef.current.has(selectedScenario)
+              ? Math.max(0, Math.ceil(INTRO_SCIENCE_LOCK_SEC - cinematicFrame.elapsedSec))
+              : 0
+          }
           onSkip={skipCinematic}
         />
       )}
@@ -718,9 +755,11 @@ export default function App() {
           muted={muted}
           pointerLocked={pointerLocked}
           reduceMotion={reduceMotion}
+          voiceRate={voiceRate}
           onTogglePause={handleTogglePause}
           onToggleMute={handleToggleMute}
           onToggleReduceMotion={() => setReduceMotion((v) => !v)}
+          onToggleVoiceRate={handleToggleVoiceRate}
           onRestart={() => startScenario(selectedScenario)}
           onBackHome={handleBackHome}
           onActionCrouch={() => {
@@ -813,7 +852,16 @@ function dispatchEscapeSounds(state: SimState): void {
         soundEngine.playWaterSplash();
         break;
       case 'wake_roommate':
-        soundEngine.playWakeRoommate();
+        soundEngine.playWakeRoommate('need_towel');
+        break;
+      case 'wake_roommate_ready':
+        soundEngine.playWakeRoommate('ready');
+        break;
+      case 'wake_roommate_hot':
+        soundEngine.playWakeRoommate('hot');
+        break;
+      case 'roommate_corridor_notowel':
+        soundEngine.playVoice('roommate_corridor_notowel', 'direct', 0.96, true);
         break;
       case 'neighbor_plea':
         soundEngine.playNeighborHelpPlea();
@@ -823,6 +871,9 @@ function dispatchEscapeSounds(state: SimState): void {
         break;
       case 'roommate_breaker_cue':
         soundEngine.playVoice('roommate_breaker', 'direct', 0.96, false);
+        break;
+      case 'roommate_stairwell_cue':
+        soundEngine.playVoice('roommate_stairwell', 'direct', 0.96, true);
         break;
       case 'stairwell_enter':
         soundEngine.playDoorOpen();

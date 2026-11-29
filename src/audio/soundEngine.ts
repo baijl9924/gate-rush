@@ -15,8 +15,12 @@ export type VoiceClipId =
   | 'pa_shelter'
   | 'pa_mystery'
   | 'roommate_wake'
+  | 'roommate_wake_ready'
+  | 'roommate_wake_hot'
+  | 'roommate_corridor_notowel'
   | 'roommate_crouch'
   | 'roommate_breaker'
+  | 'roommate_stairwell'
   | 'neighbor_403_help'
   | 'neighbor_403_saved'
   | 'firefighter_win'
@@ -36,6 +40,8 @@ export class SoundEngine {
   private readonly voiceCache = new Map<VoiceClipId, AudioBuffer>();
   private readonly voicePending = new Map<VoiceClipId, Promise<AudioBuffer | null>>();
   private activeVoiceSrc: AudioBufferSourceNode | null = null;
+  private activeVoiceId: VoiceClipId | null = null;
+  private voiceRate = 1.0;
   private preloaded = false;
 
   private alarmTimer = 0;
@@ -72,8 +78,12 @@ export class SoundEngine {
         'pa_shelter',
         'pa_mystery',
         'roommate_wake',
+        'roommate_wake_ready',
+        'roommate_wake_hot',
+        'roommate_corridor_notowel',
         'roommate_crouch',
         'roommate_breaker',
+        'roommate_stairwell',
         'neighbor_403_help',
         'neighbor_403_saved',
         'firefighter_win',
@@ -125,6 +135,22 @@ export class SoundEngine {
     return promise;
   }
 
+  public getVoiceRate(): number {
+    return this.voiceRate;
+  }
+
+  public setVoiceRate(rate: number): number {
+    this.voiceRate = Math.max(0.9, Math.min(1.35, Number(rate.toFixed(2))));
+    if (this.activeVoiceSrc) {
+      try {
+        this.activeVoiceSrc.playbackRate.value = this.voiceRate;
+      } catch {
+        // 忽略已结束音源
+      }
+    }
+    return this.voiceRate;
+  }
+
   public stopVoice(): void {
     if (this.activeVoiceSrc) {
       try {
@@ -134,6 +160,13 @@ export class SoundEngine {
         // 已自然播放结束
       }
       this.activeVoiceSrc = null;
+      this.activeVoiceId = null;
+    }
+  }
+
+  public stopVoiceIf(ids: VoiceClipId[]): void {
+    if (this.activeVoiceId && ids.includes(this.activeVoiceId)) {
+      this.stopVoice();
     }
   }
 
@@ -160,6 +193,7 @@ export class SoundEngine {
 
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
+      src.playbackRate.value = this.voiceRate;
 
       const outGain = this.ctx.createGain();
       outGain.gain.value = volume;
@@ -195,8 +229,12 @@ export class SoundEngine {
 
       outGain.connect(this.ctx.destination);
       this.activeVoiceSrc = src;
+      this.activeVoiceId = id;
       src.onended = () => {
-        if (this.activeVoiceSrc === src) this.activeVoiceSrc = null;
+        if (this.activeVoiceSrc === src) {
+          this.activeVoiceSrc = null;
+          this.activeVoiceId = null;
+        }
       };
       src.start(0);
     });
@@ -401,9 +439,15 @@ export class SoundEngine {
     this.playTone(980, 740, 0.25, 'sine', 0.08, 0.26);
   }
 
-  public playWakeRoommate(): void {
+  public playWakeRoommate(variant: 'need_towel' | 'ready' | 'hot' = 'need_towel'): void {
     this.playTone(440, 620, 0.1, 'triangle', 0.06, 0);
-    this.playVoice('roommate_wake', 'direct', 0.95, true);
+    const clip: VoiceClipId =
+      variant === 'hot'
+        ? 'roommate_wake_hot'
+        : variant === 'ready'
+          ? 'roommate_wake_ready'
+          : 'roommate_wake';
+    this.playVoice(clip, 'direct', 0.95, true);
   }
 
   public playDoorClose(): void {

@@ -155,8 +155,12 @@ export interface EscapeInput {
 export type SimEventType =
   | 'wet_towel'
   | 'wake_roommate'
+  | 'wake_roommate_ready'
+  | 'wake_roommate_hot'
+  | 'roommate_corridor_notowel'
   | 'roommate_crouch_cue'
   | 'roommate_breaker_cue'
+  | 'roommate_stairwell_cue'
   | 'neighbor_plea'
   | 'neighbor_warned'
   | 'stairwell_enter'
@@ -262,8 +266,10 @@ export interface SimState {
   roommateWoken: boolean;
   neighborWarned: boolean;
   neighborPleaPlayed: boolean;
+  roommateCorridorChecked: boolean;
   roommateCrouchVoiced: boolean;
   roommateBreakerVoiced: boolean;
+  roommateStairwellVoiced: boolean;
   enteredStairwell: boolean;
   waterShocked: number;
   closedDoorBehind: boolean;

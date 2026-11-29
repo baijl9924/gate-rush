@@ -584,7 +584,30 @@ export function buildDormArchitecture(): {
     outdoorGroup.add(ff);
   }
 
-  // 校园路灯暖光 + 广场高杆补光（让夜晚红砖 4 号楼与消防云梯车层次分明！）
+  // 校园路灯灯杆 + 暖色体积光晕锥 + 广场高杆补光（让夜晚红砖 4 号楼与消防云梯车层次分明！）
+  const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 6.4, 10), darkMetalMat);
+  lampPole.position.set(-6.5, 0.65, 18.5);
+  outdoorGroup.add(lampPole);
+  const lampHead = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 12, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
+  );
+  lampHead.position.set(-6.5, 3.85, 18.5);
+  outdoorGroup.add(lampHead);
+  const lampCone = new THREE.Mesh(
+    new THREE.ConeGeometry(3.4, 6.4, 20, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.065,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  lampCone.position.set(-6.5, 0.65, 18.5);
+  outdoorGroup.add(lampCone);
+
   const streetLamp = new THREE.PointLight(0xfde68a, 5.8, 30, 1.25);
   streetLamp.position.set(-6.5, 3.8, 18.5);
   outdoorGroup.add(streetLamp);

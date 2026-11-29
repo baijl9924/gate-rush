@@ -181,8 +181,10 @@ export function createInitialState(
     roommateWoken: false,
     neighborWarned: false,
     neighborPleaPlayed: false,
+    roommateCorridorChecked: false,
     roommateCrouchVoiced: false,
     roommateBreakerVoiced: false,
+    roommateStairwellVoiced: false,
     enteredStairwell: false,
     waterShocked: 0,
     closedDoorBehind: false,
@@ -610,7 +612,33 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
         p.z = pRes.z;
       }
     }
-    if (p.inSmoke && !p.crouching && !state.roommateCrouchVoiced) {
+
+    // 走出 402 寝室进入走廊（z < 2.15）后：立刻清掉过时的室内“去湿毛巾/测402门温”台词，杜绝剧情出戏！
+    if (p.z < 2.15) {
+      if (
+        c.callout &&
+        (c.callout.includes('洗手台') || c.callout.includes('402 门温') || c.callout.includes('快去湿毛巾'))
+      ) {
+        c.callout = null;
+        c.calloutTtl = 0;
+      }
+      if (state.toast && state.toast.subtext?.includes('洗手台')) {
+        state.toast = null;
+      }
+      if (!state.roommateCorridorChecked) {
+        state.roommateCorridorChecked = true;
+        if (!p.hasWetTowel && !p.crouching) {
+          pushCompanionCallout(state, '室友：“已经出走廊了，咱们没带湿毛巾，千万按 C 压低身子贴墙走！”', 3.6);
+          events.push({ type: 'roommate_corridor_notowel', x: c.x, y: 1.1, z: c.z, label: '室友提醒低姿避烟' });
+        }
+      }
+    }
+
+    if (state.enteredStairwell && !state.roommateStairwellVoiced) {
+      state.roommateStairwellVoiced = true;
+      pushCompanionCallout(state, '室友：“进防烟楼梯间了！拉紧扶手，一口气冲到 1F 安全门！”', 3.6);
+      events.push({ type: 'roommate_stairwell_cue', x: c.x, y: 1.1, z: c.z, label: '室友提醒冲下楼梯' });
+    } else if (p.inSmoke && !p.crouching && !state.roommateCrouchVoiced) {
       state.roommateCrouchVoiced = true;
       pushCompanionCallout(state, '室友：“咳咳！上面全是黑烟，快按 C 弯腰贴地走！”', 3.4);
       events.push({ type: 'roommate_crouch_cue', x: c.x, y: 1.1, z: c.z, label: '室友催促弯腰' });
@@ -1113,8 +1141,8 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
     state.companion.active = true;
     state.companion.x = -1.95;
     state.companion.z = 5.4;
-    state.companion.callout = '室友：“我起来了！快去湿毛巾，我紧跟着你！”';
-    state.companion.calloutTtl = 3.8;
+    const dormDoor = state.doors.find((d) => d.role === 'dorm');
+    const doorKnownHot = Boolean(dormDoor?.tested && dormDoor.isHot);
     p.handActionTimer = 0.7;
     p.handActionType = 'wave';
     recordDecision(state, {
@@ -1125,8 +1153,28 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
       x: it.x,
       z: it.z,
     });
-    pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '去东墙洗手台浸湿毛巾，再按 T 测 402 门温', 3.4);
-    events.push({ type: 'wake_roommate', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
+    if (doorKnownHot) {
+      state.companion.callout = '室友：“门外烧红了？！千万别开门硬冲，快湿布封门缝去阳台打 119！”';
+      state.companion.calloutTtl = 4.0;
+      pushToast(
+        state,
+        '下铺室友已起身！',
+        'emerald',
+        p.hasWetTowel ? '快用湿毛巾封堵 402 门缝并去南阳台呼救 119' : '先去东墙洗手台湿毛巾再封堵门缝',
+        3.4
+      );
+      events.push({ type: 'wake_roommate_hot', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
+    } else if (p.hasWetTowel) {
+      state.companion.callout = '室友：“你已经浸湿毛巾了！太稳了，快按 T 试 402 门温，咱们马上撤！”';
+      state.companion.calloutTtl = 3.6;
+      pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '去 402 门前按 T 试门温，安全后低姿出廊', 3.4);
+      events.push({ type: 'wake_roommate_ready', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
+    } else {
+      state.companion.callout = '室友：“我起来了！快去东墙洗手台浸湿毛巾，我紧跟着你！”';
+      state.companion.calloutTtl = 3.8;
+      pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '去东墙洗手台浸湿毛巾，再按 T 测 402 门温', 3.4);
+      events.push({ type: 'wake_roommate', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
+    }
     return;
   }
 
@@ -1224,7 +1272,21 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
       x: it.x,
       z: it.z,
     });
-    pushToast(state, '已装备湿毛巾', 'emerald', '靠近 402 房门先按 T 试门温', 3.0);
+    const dormDoor = state.doors.find((d) => d.role === 'dorm');
+    const doorKnownHot = Boolean(dormDoor?.tested && dormDoor.isHot);
+    if (state.companion.active && state.companion.callout && state.companion.callout.includes('毛巾')) {
+      state.companion.callout = doorKnownHot
+        ? '室友：“毛巾浸湿了！快去封堵 402 门缝退守阳台！”'
+        : '室友：“毛巾湿好了！去 402 门口先按 T 试门温！”';
+      state.companion.calloutTtl = 2.8;
+    }
+    pushToast(
+      state,
+      '已装备湿毛巾',
+      'emerald',
+      doorKnownHot ? '回 402 门前按 F 用湿毛巾封堵门缝' : '靠近 402 房门先按 T 试门温',
+      3.0
+    );
     events.push({ type: 'wet_towel', x: it.x, y: it.y, z: it.z, label: '装备湿毛巾' });
     return;
   }

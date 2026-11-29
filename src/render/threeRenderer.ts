@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CEILING_HEIGHT } from '../config/constants';
 import { CinematicSfxCue, SampledCinematicFrame, Vec3 } from '../config/cinematics';
 import { getFloorElevation } from '../sim/collision';
@@ -45,6 +46,8 @@ export class ThreeEscapeRenderer {
   private readonly dormLamp: THREE.PointLight;
   private readonly flashlight: THREE.SpotLight;
   private readonly flashlightTarget: THREE.Object3D;
+  private readonly flashlightCone: THREE.Mesh;
+  private readonly envRT: THREE.WebGLRenderTarget;
   private readonly strobeLights: THREE.PointLight[] = [];
   private readonly strobeBulbs: THREE.MeshStandardMaterial[];
   private readonly rescueLight: THREE.PointLight;
@@ -88,17 +91,29 @@ export class ThreeEscapeRenderer {
     this.renderer.setSize(width, height);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
+    // 开启真实 PCFSoftShadowMap 柔和动态阴影，让火光、402 暖灯、手机手电与室外月光投射真实立体光影！
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b1018);
     this.scene.fog = new THREE.FogExp2(0x161a20, 0.042);
 
+    // 基于 RoomEnvironment + PMREMGenerator 的物理环境光反射（IBL），断电时动态压暗保持暗场火光电影感！
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    pmrem.dispose();
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.22;
+
     this.camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 95);
     this.scene.add(this.camera);
 
     // AAA FPS 独立 Viewmodel 通道：专门渲染第一人称双手/湿巾/灭火器，清除深度后叠加渲染，100% 杜绝双手或灭火器穿墙/穿门！
     this.viewmodelScene = new THREE.Scene();
+    this.viewmodelScene.environment = this.envRT.texture;
+    this.viewmodelScene.environmentIntensity = 0.48;
     this.viewmodelCamera = new THREE.PerspectiveCamera(68, width / height, 0.05, 10);
     const vmHemi = new THREE.HemisphereLight(0xffe9d2, 0x334155, 1.35);
     const vmKey = new THREE.DirectionalLight(0xffddb0, 0.85);
@@ -106,22 +121,89 @@ export class ThreeEscapeRenderer {
     this.viewmodelScene.add(vmHemi, vmKey, this.viewmodelCamera);
 
     // 基础夜间室内补光（跳闸断电时会骤暗，突出安全出口绿光、火光与手机手电筒！）
-    this.hemiLight = new THREE.HemisphereLight(0x8ba3c4, 0x262c36, 0.82);
+    this.hemiLight = new THREE.HemisphereLight(0x8ba3c4, 0x262c36, 0.72);
     this.scene.add(this.hemiLight);
 
-    // 402 寝室内微弱应急暖灯
-    this.dormLamp = new THREE.PointLight(0xffeed6, 2.2, 12, 1.5);
+    // 402 寝室内应急暖灯（投射上下铺/书桌/洗手台真实软阴影！）
+    this.dormLamp = new THREE.PointLight(0xffeed6, 2.4, 13, 1.45);
     this.dormLamp.position.set(0, 2.8, 6.2);
+    this.dormLamp.castShadow = true;
+    this.dormLamp.shadow.mapSize.set(512, 512);
+    this.dormLamp.shadow.bias = -0.0015;
+    this.dormLamp.shadow.normalBias = 0.03;
     this.scene.add(this.dormLamp);
 
-    // 第一人称手机手电筒聚光灯（挂载在相机右下方，断电自动点亮，按 L 可自由开关）
-    this.flashlight = new THREE.SpotLight(0xf8fafc, 0, 20, Math.PI / 5.2, 0.52, 1.35);
+    // 室外夜空冷月平行光（专照红砖 4 号楼外立面与 3D 重型消防云梯车立体阴影！）
+    const moonLight = new THREE.DirectionalLight(0x93c5fd, 1.15);
+    moonLight.position.set(-14, 18, 28);
+    moonLight.target.position.set(0, -1, 14);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.set(1024, 1024);
+    moonLight.shadow.camera.left = -22;
+    moonLight.shadow.camera.right = 22;
+    moonLight.shadow.camera.top = 14;
+    moonLight.shadow.camera.bottom = -8;
+    moonLight.shadow.camera.near = 6;
+    moonLight.shadow.camera.far = 52;
+    moonLight.shadow.bias = -0.0008;
+    this.scene.add(moonLight, moonLight.target);
+
+    // 第一人称手机手电筒聚光灯（真实软阴影 + 烟雾丁达尔光束体积锥！）
+    this.flashlight = new THREE.SpotLight(0xf8fafc, 0, 22, Math.PI / 5.2, 0.52, 1.35);
     this.flashlight.position.set(0.18, -0.14, -0.12);
+    this.flashlight.castShadow = true;
+    this.flashlight.shadow.mapSize.set(512, 512);
+    this.flashlight.shadow.bias = -0.0008;
+    this.flashlight.shadow.normalBias = 0.02;
     this.flashlightTarget = new THREE.Object3D();
     this.flashlightTarget.position.set(0, -0.06, -8.0);
     this.camera.add(this.flashlight);
     this.camera.add(this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
+
+    const coneGeo = new THREE.ConeGeometry(1.15, 5.8, 24, 1, true);
+    coneGeo.translate(0, -2.9, 0);
+    coneGeo.rotateX(Math.PI / 2);
+    // 软边菲涅尔 + 轴向羽化 GLSL 体积光束（彻底消除硬边几何三角形，营造真实浓烟丁达尔光晕！）
+    const coneMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
+      uniforms: {
+        uColor: { value: new THREE.Color(0xe0f2fe) },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormalV = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
+        void main() {
+          float edgeSoft = pow(abs(dot(normalize(vNormalV), normalize(vViewDir))), 2.6);
+          float axial = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.22, vUv.y);
+          float alpha = edgeSoft * axial * 0.085;
+          gl_FragColor = vec4(uColor, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    this.flashlightCone = new THREE.Mesh(coneGeo, coneMat);
+    this.flashlightCone.position.set(0.18, -0.14, -0.28);
+    this.flashlightCone.visible = false;
+    this.camera.add(this.flashlightCone);
 
     // 东/西安全出口荧光绿地照光
     for (const ex of [-14.4, 14.4]) {
@@ -143,8 +225,9 @@ export class ThreeEscapeRenderer {
     this.rescueLight.position.set(0, 2.4, 11.4);
     this.scene.add(this.rescueLight);
 
-    // 构建 3D 宿舍楼层建筑 + 下行楼梯间 + 室外消防云梯车场景
+    // 构建 3D 宿舍楼层建筑 + 下行楼梯间 + 室外消防云梯车场景（开启全建筑真实阴影投射与接收！）
     const arch = buildDormArchitecture();
+    enableShadowsOnGroup(arch.group);
     this.scene.add(arch.group);
     this.strobeBulbs = arch.strobeBulbs;
     this.balconyGlassLeft = arch.balconyGlassLeft;
@@ -168,6 +251,7 @@ export class ThreeEscapeRenderer {
 
     // 叫醒后真正弯腰跟随撤离的 3D 室友 + 走廊受热坠落灯罩危险区
     this.companionRig = createCompanionMesh();
+    enableShadowsOnGroup(this.companionRig.group);
     this.scene.add(this.companionRig.group);
     this.hazardRig = createFallingHazardMesh();
     this.scene.add(this.hazardRig.group);
@@ -212,16 +296,25 @@ export class ThreeEscapeRenderer {
 
     for (const d of state.doors) {
       const rig = createDoorMesh(d);
+      enableShadowsOnGroup(rig.pivot);
       this.scene.add(rig.pivot);
       this.doorRigs.set(d.id, rig);
     }
-    for (const f of state.fires) {
+    state.fires.forEach((f, idx) => {
       const rig = createFireMesh(f);
+      // 主起火点开启真实动态火光阴影，让走廊电瓶车与门框投射跳动暖影！
+      if (idx === 0) {
+        rig.light.castShadow = true;
+        rig.light.shadow.mapSize.set(512, 512);
+        rig.light.shadow.bias = -0.002;
+        rig.light.shadow.normalBias = 0.03;
+      }
       this.scene.add(rig.group);
       this.fireRigs.set(f.id, rig);
-    }
+    });
     for (const it of state.interactables) {
       const rig = createInteractableMesh(it);
+      enableShadowsOnGroup(rig.group);
       this.scene.add(rig.group);
       this.interactableRigs.set(it.id, rig);
     }
@@ -331,14 +424,17 @@ export class ThreeEscapeRenderer {
       this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 6);
     }
 
-    // 1. 跳闸断电动态光影切换 + 手机手电光束 + 走廊应急红闪灯柔和交替脉动（< 1.4Hz）
-    const targetHemi = isOutdoorShot ? 1.15 : powerOutEff ? 0.24 : 0.82;
-    const targetDorm = powerOutEff ? 0.32 : 2.2;
+    // 1. 跳闸断电动态光影切换 + IBL 环境亮度自适应 + 手机手电光束 + 走廊应急红闪灯柔和交替脉动（< 1.4Hz）
+    const targetEnv = isOutdoorShot ? 0.32 : powerOutEff ? 0.06 : 0.2;
+    this.scene.environmentIntensity += (targetEnv - this.scene.environmentIntensity) * Math.min(1, dt * 6);
+    const targetHemi = isOutdoorShot ? 1.15 : powerOutEff ? 0.16 : 0.68;
+    const targetDorm = powerOutEff ? 0.26 : 2.35;
     this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 6);
     this.dormLamp.intensity += (targetDorm - this.dormLamp.intensity) * Math.min(1, dt * 6);
 
-    const targetFlash = flashlightEff ? (powerOutEff ? 7.2 : 4.2) : 0;
+    const targetFlash = flashlightEff ? (powerOutEff ? 7.6 : 4.4) : 0;
     this.flashlight.intensity += (targetFlash - this.flashlight.intensity) * Math.min(1, dt * 14);
+    this.flashlightCone.visible = flashlightEff && !cinematic && !previewMode;
 
     const strobeWave = this.reduceMotion
       ? 0.55
@@ -575,10 +671,28 @@ export class ThreeEscapeRenderer {
     this.disposed = true;
     this.resizeObserver.disconnect();
     this.particles.dispose();
+    this.envRT.dispose();
     this.composer.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }
   }
+}
+
+function enableShadowsOnGroup(root: THREE.Object3D): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mat = obj.material;
+    const isTransparent = Array.isArray(mat)
+      ? mat.some((m) => m.transparent)
+      : Boolean(mat && mat.transparent);
+    const isBasic = !Array.isArray(mat) && mat instanceof THREE.MeshBasicMaterial;
+    if (isTransparent || isBasic) return;
+    obj.receiveShadow = true;
+    // 大面积水平地板/天花板只接收阴影，其余立体墙体/家具/阶梯/消防车均真实投射软阴影
+    if (!(obj.geometry instanceof THREE.PlaneGeometry)) {
+      obj.castShadow = true;
+    }
+  });
 }
