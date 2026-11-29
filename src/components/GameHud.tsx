@@ -218,7 +218,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       <div className="flex items-start justify-between gap-3">
         {/* 左上：极简无赘框体征条 + 单行当前目标 */}
         <div className="flex flex-col gap-2 w-[224px] sm:w-[252px]">
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          <div data-hud-toolbar="true" className="pointer-events-auto flex items-center gap-1.5">
             <button
               type="button"
               onClick={onTogglePause}
@@ -316,7 +316,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
 
           {/* 单行当前目标胶囊（默认只显下一步，点一下或按 Tab 才展开完整清单！） */}
-          <div className="pointer-events-auto hidden sm:block">
+          <div data-hud-toolbar="true" className="pointer-events-auto hidden sm:block">
             <button
               type="button"
               onClick={() => setChecklistOpen((v) => !v)}

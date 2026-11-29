@@ -16,6 +16,14 @@ import { ScenarioId } from './config/scenarios';
 import { ThreeEscapeRenderer } from './render/threeRenderer';
 import { createInitialState, EMPTY_INPUT, step } from './sim/engine';
 import { buildFullReport } from './sim/metrics';
+import {
+  clampTurnRadians,
+  HOVER_LOOK_MAX_STEP_PX,
+  HOVER_LOOK_SPIKE_PX,
+  POINTER_LOCK_MAX_STEP_PX,
+  POINTER_LOCK_SPIKE_PX,
+  sanitizeMouseDelta,
+} from './sim/mouseLook';
 import { EscapeInput, FullEscapeReport, SimState } from './sim/types';
 
 const ReportModal = React.lazy(() =>
@@ -85,6 +93,8 @@ export default function App() {
   });
   const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
   const hoverLookRef = useRef({ hasLast: false, lastX: 0, lastY: 0, edgeTurn: 0 });
+  const lockGraceUntilRef = useRef(0);
+  const lastLockReqRef = useRef(0);
   const wasLockedRef = useRef(false);
   const intentionalUnlockRef = useRef(false);
 
@@ -92,13 +102,30 @@ export default function App() {
     const el = mountRef.current;
     if (!el || typeof document === 'undefined' || document.pointerLockElement === el) return;
     if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) return;
+    const now = performance.now();
+    if (now - lastLockReqRef.current < 400) return;
+    lastLockReqRef.current = now;
     try {
-      const res = el.requestPointerLock?.() as unknown as Promise<void> | undefined;
-      if (res && typeof res.catch === 'function') {
-        res.catch(() => {});
+      const req = el.requestPointerLock as unknown as (
+        opts?: { unadjustedMovement?: boolean }
+      ) => Promise<void> | void;
+      const res = req?.call(el, { unadjustedMovement: true });
+      if (res && typeof (res as Promise<void>).catch === 'function') {
+        (res as Promise<void>).catch(() => {
+          try {
+            const fallback = el.requestPointerLock?.() as unknown as Promise<void> | undefined;
+            fallback?.catch?.(() => {});
+          } catch {
+            // 降级为免点击直控视角
+          }
+        });
       }
     } catch {
-      // 受限环境自动由无点击悬停视角接管
+      try {
+        el.requestPointerLock?.();
+      } catch {
+        // 受限环境自动由无点击悬停视角接管
+      }
     }
   }, []);
 
@@ -257,8 +284,8 @@ export default function App() {
           const input: EscapeInput = {
             forward: tm.forward !== 0 ? tm.forward : (k.w ? 1 : 0) - (k.s ? 1 : 0),
             strafe: tm.strafe !== 0 ? tm.strafe : (k.d ? 1 : 0) - (k.a ? 1 : 0),
-            turnYaw: keyYaw + pulseRef.current.yawDelta,
-            turnPitch: pulseRef.current.pitchDelta,
+            turnYaw: clampTurnRadians(keyYaw + pulseRef.current.yawDelta),
+            turnPitch: clampTurnRadians(pulseRef.current.pitchDelta, 0.22),
             sprintHeld: k.shift,
             crouchTogglePressed: pulseRef.current.crouch,
             interactPressed: pulseRef.current.interact,
@@ -364,8 +391,12 @@ export default function App() {
       setPointerLocked(locked);
       hoverLookRef.current.hasLast = false;
       hoverLookRef.current.edgeTurn = 0;
+      pulseRef.current.yawDelta = 0;
+      pulseRef.current.pitchDelta = 0;
 
       if (locked) {
+        // 锁定成功后的前 100ms 屏蔽 OS 光标回中跳变，彻底杜绝猛甩视角！
+        lockGraceUntilRef.current = performance.now() + 100;
         intentionalUnlockRef.current = false;
         dragRef.current.active = false;
       } else if (
@@ -391,16 +422,24 @@ export default function App() {
         return;
       }
 
-      // 1. 已锁定原生 Pointer Lock：无限 360° 精准 FPS 视角锚点
+      // 1. 已锁定原生 Pointer Lock：过滤 Chromium 光标回中暴冲尖峰，保证 360° 丝滑精准转向！
       if (mountRef.current && document.pointerLockElement === mountRef.current) {
-        pulseRef.current.yawDelta -= e.movementX * 0.0024;
-        pulseRef.current.pitchDelta -= e.movementY * 0.0021;
         hoverLookRef.current.edgeTurn = 0;
+        if (performance.now() < lockGraceUntilRef.current) return;
+        const clean = sanitizeMouseDelta(
+          e.movementX,
+          e.movementY,
+          POINTER_LOCK_SPIKE_PX,
+          POINTER_LOCK_MAX_STEP_PX
+        );
+        if (clean.rejectedSpike) return;
+        pulseRef.current.yawDelta -= clean.dx * 0.0024;
+        pulseRef.current.pitchDelta -= clean.dy * 0.0021;
         return;
       }
 
-      // 2. 尚未锁定时（例如自动播完开场或浏览器暂未锁指针）：免点击直接跟随鼠标转视角，像正常游戏一样丝滑！
-      if (e.target instanceof HTMLElement && e.target.closest('button')) {
+      // 2. 尚未锁定时：仅在悬停顶部工具栏按钮（暂停/静音/清单）时暂停转视角，绝不被屏幕中央 F/T 提示打断！
+      if (e.target instanceof HTMLElement && e.target.closest('[data-hud-toolbar="true"]')) {
         hoverLookRef.current.hasLast = false;
         hoverLookRef.current.edgeTurn = 0;
         return;
@@ -408,10 +447,16 @@ export default function App() {
 
       const hl = hoverLookRef.current;
       if (hl.hasLast) {
-        const dx = Math.max(-72, Math.min(72, e.clientX - hl.lastX));
-        const dy = Math.max(-72, Math.min(72, e.clientY - hl.lastY));
-        pulseRef.current.yawDelta -= dx * 0.0038;
-        pulseRef.current.pitchDelta -= dy * 0.0028;
+        const clean = sanitizeMouseDelta(
+          e.clientX - hl.lastX,
+          e.clientY - hl.lastY,
+          HOVER_LOOK_SPIKE_PX,
+          HOVER_LOOK_MAX_STEP_PX
+        );
+        if (!clean.rejectedSpike) {
+          pulseRef.current.yawDelta -= clean.dx * 0.0032;
+          pulseRef.current.pitchDelta -= clean.dy * 0.0024;
+        }
       }
       hl.lastX = e.clientX;
       hl.lastY = e.clientY;
@@ -520,8 +565,10 @@ export default function App() {
         keysRef.current.spray = true;
       }
 
+      if (e.repeat) return;
+
       if (mode === 'playing' && !pausedRef.current && !document.pointerLockElement) {
-        // 自动播完开场进入游戏后，首次按任意移动/交互键即静默锁定原生 FPS 视野锚点！
+        // 自动播完开场进入游戏后，首次按任意移动/交互键即静默锁定原生 FPS 视野锚点（不响应长按重复键）
         if (
           code === 'KeyW' ||
           code === 'KeyA' ||
@@ -534,8 +581,6 @@ export default function App() {
           requestGamePointerLock();
         }
       }
-
-      if (e.repeat) return;
       if (mode === 'playing') {
         if (code === 'KeyC' || code === 'ControlLeft') {
           pulseRef.current.crouch = true;
