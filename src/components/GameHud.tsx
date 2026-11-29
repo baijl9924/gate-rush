@@ -26,7 +26,7 @@ import {
   ZapOff,
 } from 'lucide-react';
 import { getScenarioConfig } from '../config/scenarios';
-import { computeObjectives, formatEscapeClock } from '../sim/metrics';
+import { computeObjectives, formatEscapeClock, pickCurrentGuidance } from '../sim/metrics';
 import { SimState } from '../sim/types';
 
 interface GameHudProps {
@@ -236,9 +236,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTouchMove,
   onOpenPhone,
 }) => {
-  const [checklistOpen, setChecklistOpen] = useState(false);
+  // 默认展开完整清单（桌面端清晰可见每一步；随时可按 Tab 或点标题收起）
+  const [checklistOpen, setChecklistOpen] = useState(true);
 
-  // 按 Tab 随时展开/收起详细清单（默认收起保持画面极致清爽！）
+  // 按 Tab 随时展开/收起详细清单
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Tab') {
@@ -254,7 +255,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   const p = state.player;
   const lowO2 = p.oxygen < 45;
   const objectives = computeObjectives(state);
-  const nextObj = objectives.find((o) => !o.done) ?? objectives[objectives.length - 1];
+  const guidance = pickCurrentGuidance(state, objectives);
   const doneCount = objectives.filter((o) => o.done).length;
 
   const toastStyle =
@@ -270,8 +271,8 @@ export const GameHud: React.FC<GameHudProps> = ({
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
       {/* 顶部三锚点极简 HUD：左（体征+单行目标）· 中（轻浮提示）· 右（紧凑疏散图） */}
       <div className="flex items-start justify-between gap-3">
-        {/* 左上：极简无赘框体征条 + 单行当前目标 */}
-        <div className="flex flex-col gap-2 w-[256px] sm:w-[272px]">
+        {/* 左上：体征条 + 实时情景引导 + 可折叠清单 */}
+        <div className="flex flex-col gap-2 w-[264px] sm:w-[298px]">
           <div data-hud-toolbar="true" className="pointer-events-auto flex items-center gap-1.5">
             <button
               type="button"
@@ -391,37 +392,66 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* 单行当前目标胶囊（默认只显下一步，点一下或按 Tab 才展开完整清单！） */}
-          <div data-hud-toolbar="true" className="pointer-events-auto hidden sm:block">
+          {/* 实时情景引导 + 可折叠行动清单（桌面默认展开，Tab 收起；移动端显示单行当前指引） */}
+          <div data-hud-toolbar="true" className="pointer-events-auto">
             <button
               type="button"
               onClick={() => setChecklistOpen((v) => !v)}
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-white/10 backdrop-blur-md text-left hover:border-amber-400/40 transition-colors"
+              className={`w-full flex items-start justify-between gap-2 px-3 py-2 rounded-xl border backdrop-blur-md text-left transition-colors shadow-md ${
+                guidance.urgent
+                  ? 'bg-rose-950/85 border-rose-400/60 hover:border-rose-300'
+                  : 'bg-slate-950/80 border-amber-400/35 hover:border-amber-300/70'
+              }`}
             >
-              <span className="text-[11px] font-semibold text-amber-200 truncate">
-                ▸ {nextObj ? nextObj.label : '冲向绿色安全出口'}
-              </span>
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-mono text-slate-400 shrink-0">
-                {doneCount}/{objectives.length}
-                {checklistOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-wide text-slate-400">
+                  <span className={guidance.urgent ? 'text-rose-300' : 'text-amber-300'}>
+                    {guidance.urgent ? '⚠ 紧急指引' : '当前指引'}
+                  </span>
+                  <span className="font-mono">
+                    ({doneCount}/{objectives.length})
+                  </span>
+                </div>
+                <div
+                  className={`text-xs font-bold leading-snug mt-0.5 ${
+                    guidance.urgent ? 'text-rose-100' : 'text-amber-100'
+                  }`}
+                >
+                  {guidance.text}
+                </div>
+              </div>
+              <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-mono text-slate-400 shrink-0 mt-0.5">
+                Tab
+                {checklistOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </span>
             </button>
 
             {checklistOpen && (
-              <div className="mt-1.5 rounded-lg bg-slate-950/85 border border-white/15 backdrop-blur-md px-2.5 py-2 space-y-1">
+              <div className="hidden sm:block mt-1.5 rounded-xl bg-slate-950/80 border border-white/15 backdrop-blur-md px-3 py-2 space-y-1.5 shadow-lg">
                 {objectives.map((obj) => (
                   <div
                     key={obj.id}
-                    className={`flex items-center gap-1.5 text-[11px] ${
-                      obj.done ? 'text-emerald-400/75 line-through' : 'text-slate-200'
+                    className={`flex items-start gap-2 text-xs leading-snug ${
+                      obj.done
+                        ? 'text-emerald-400/75 line-through'
+                        : obj.skipped
+                          ? 'text-slate-500'
+                          : 'text-slate-100'
                     }`}
                   >
                     {obj.done ? (
-                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                     ) : (
-                      <Circle className="w-3 h-3 text-amber-400 shrink-0" />
+                      <Circle
+                        className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                          obj.skipped ? 'text-slate-600' : 'text-amber-400'
+                        }`}
+                      />
                     )}
-                    <span>{obj.label}</span>
+                    <span>
+                      {obj.label}
+                      {obj.skipped && <span className="text-[10px] text-slate-500 ml-1">(已过)</span>}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -429,8 +459,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* 顶部中央：轻量化单行应急提示 & 119 救援倒计时（移动端与窄屏同样可见，固定在体征条下方居中） */}
-        <div className="fixed top-[118px] left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-xs sm:static sm:translate-x-0 sm:w-auto sm:max-w-sm flex flex-col items-center gap-1.5">
+        {/* 顶部中央：轻量化单行应急提示 & 119 救援倒计时（移动端位于引导栏下方居中，避免重叠） */}
+        <div className="fixed top-[176px] left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-xs sm:static sm:translate-x-0 sm:w-auto sm:max-w-sm flex flex-col items-center gap-1.5">
           {state.called119 && state.activeWinGoal === 'shelter_rescue' && (
             <div className="px-3.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/75 text-emerald-200 font-bold text-xs shadow-lg">
               {state.balconyWindowOpen

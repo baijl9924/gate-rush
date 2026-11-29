@@ -62,22 +62,106 @@ export function computeObjectives(state: SimState): ObjectiveStep[] {
     ];
   }
 
+  const inCorridor = state.player.z < 2.15;
   return [
-    { id: 'obj_roommate', label: '叫醒 402 下铺熟睡室友', done: state.roommateWoken },
+    {
+      id: 'obj_roommate',
+      label: '叫醒 402 下铺熟睡室友',
+      done: state.roommateWoken,
+      skipped: inCorridor && !state.roommateWoken,
+    },
     callStep,
-    { id: 'obj_towel', label: '洗手台浸湿毛巾防烟', done: state.player.hasWetTowel },
+    {
+      id: 'obj_towel',
+      label: '洗手台浸湿毛巾防烟',
+      done: state.player.hasWetTowel,
+      skipped: inCorridor && !state.player.hasWetTowel,
+    },
     {
       id: 'obj_test402',
-      label: '手背试 402 门把手，弯腰低姿出门并随手关门',
-      done: dormTested && Boolean(dormDoor?.isOpen || state.closedDoorBehind),
+      label: '试 402 门把手，低姿出门并随手关门',
+      done: Boolean(dormTested && (dormDoor?.isOpen || state.closedDoorBehind || state.leftDormRoom)),
+      skipped: inCorridor && !dormTested,
     },
     {
       id: 'obj_judge',
-      label: '判断火势：小火断电后扑灭；火大改道或退回封门',
+      label: '判断火势：小火断电扑灭；火大改道或封门',
       done: state.firesExtinguished > 0 || state.enteredStairwell,
     },
     { id: 'obj_exit', label: '不坐电梯，走防烟楼梯撤到 1F', done: state.survived, critical: true },
   ];
+}
+
+/**
+ * 结合玩家当前位置、血氧与火势，动态给出「此刻最该做的一件事」（绝不卡在已错过的室内步骤上）。
+ */
+export function pickCurrentGuidance(
+  state: SimState,
+  objectives: readonly ObjectiveStep[]
+): { text: string; urgent: boolean } {
+  const p = state.player;
+  if (p.inSmoke && !p.crouching) {
+    return { text: '浓烟压顶：立刻按 C 弯腰低姿！', urgent: true };
+  }
+  if (p.oxygen < 30 && !(state.balconyWindowOpen && p.z > 7.4)) {
+    return {
+      text: p.z < 2.15 ? '血氧告急：保持低姿快撤，或退回 402 阳台！' : '血氧告急：立刻推开南阳台窗换气！',
+      urgent: true,
+    };
+  }
+
+  const dormDoor = state.doors.find((d) => d.role === 'dorm');
+  const shelterMode =
+    state.scenarioId === 'shelter_in_place' ||
+    state.activeWinGoal === 'shelter_rescue' ||
+    Boolean(dormDoor?.tested && dormDoor.isHot) ||
+    state.retreatedInside;
+
+  if (shelterMode) {
+    if (!dormDoor?.sealedWithWetTowel) {
+      return {
+        text: p.hasWetTowel ? '回 402 门前按 F 用湿毛巾封堵门缝' : '先去东墙洗手台按 F 浸湿毛巾，再封门缝',
+        urgent: false,
+      };
+    }
+    if (!state.called119) {
+      return { text: '按 G 拨打 119，报清 4 号楼 4 层 402', urgent: true };
+    }
+    if (!state.balconyWindowOpen) {
+      return { text: '去南阳台按 F 推开玻璃窗呼救', urgent: false };
+    }
+    return { text: '在阳台按 F 挥手电示意位置，等待消防云梯', urgent: false };
+  }
+
+  if (state.enteredStairwell) {
+    return { text: '沿防烟楼梯下楼，冲破 1F 绿色推杆安全门', urgent: false };
+  }
+
+  // 已经在走廊里：给出走廊当前最紧迫动作，不再回头提示「叫醒 402 室友」
+  if (p.z < 2.15) {
+    if (!state.called119) {
+      return { text: '先按 G 拨打 119 报清位置（可随时拨打）', urgent: true };
+    }
+    const outOfControl = state.fires.some((f) => f.outOfControl && f.intensity > 0.12);
+    if (outOfControl) {
+      return { text: '火势已失控：别恋战，走畅通楼梯或退回 402 封门待援', urgent: true };
+    }
+    const activeFire = state.fires.find((f) => f.intensity > 0.12 && f.extinguishable);
+    if (activeFire) {
+      if (activeFire.electrical && !state.breakerCut) {
+        return { text: '带电初火：先拉北墙配电总闸断电（严禁泼水）', urgent: false };
+      }
+      if (!p.hasExtinguisher) {
+        return { text: '打开北墙红箱取干粉灭火器（或走畅通楼梯）', urgent: false };
+      }
+      return { text: '对准火根按住 Space 扑灭，或改走畅通楼梯', urgent: false };
+    }
+    return { text: '通道已通：不坐电梯，沿贴地绿灯下防烟楼梯到 1F', urgent: false };
+  }
+
+  // 仍在 402 室内：按清单顺序引导，跳过已标记 skipped 的项
+  const next = objectives.find((o) => !o.done && !o.skipped) ?? objectives[objectives.length - 1];
+  return { text: next ? next.label : '冲向安全出口', urgent: Boolean(next?.critical) };
 }
 
 export function computeMetrics(state: SimState): EscapeMetrics {

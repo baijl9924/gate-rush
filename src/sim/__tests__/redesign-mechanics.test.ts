@@ -10,7 +10,7 @@ import {
 import { buildQuizTsvRow, POST_QUIZ, PRE_QUIZ, QUIZ_TSV_HEADER } from '../../config/quiz';
 import { evaluateSurvivalTitle } from '../../config/titles';
 import { createInitialState, EMPTY_INPUT, step } from '../engine';
-import { buildMissedPoints, computeMetrics } from '../metrics';
+import { buildMissedPoints, computeMetrics, computeObjectives, pickCurrentGuidance } from '../metrics';
 
 describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-Seal, 4-Variant Mystery & Quiz', () => {
   it('allows calling 119 at any moment inside Dorm 402; precise location yields faster rescue and higher score than vague call', () => {
@@ -173,5 +173,23 @@ describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-
     );
     expect(row.split('\t')).toHaveLength(QUIZ_TSV_HEADER.split('\t').length);
     expect(row).toContain('3/5\t5/5');
+  });
+
+  it('live guidance adapts to corridor position and low O2 instead of getting stuck on skipped indoor roommate step', () => {
+    const s = createInitialState('corridor_escape');
+    // 玩家未叫室友就已走到走廊、低姿且未拨打 119
+    s.leftDormRoom = true;
+    s.player = { ...s.player, x: 4.0, z: 0.2, crouching: true, hasWetTowel: true, oxygen: 75 };
+    const objs = computeObjectives(s);
+    expect(objs.find((o) => o.id === 'obj_roommate')?.skipped).toBe(true);
+    const g1 = pickCurrentGuidance(s, objs);
+    expect(g1.text).toContain('119');
+    expect(g1.text).not.toContain('室友');
+
+    // 血氧跌至 9% 时优先给出紧急撤离提示
+    s.player.oxygen = 9;
+    const g2 = pickCurrentGuidance(s, objs);
+    expect(g2.urgent).toBe(true);
+    expect(g2.text).toContain('血氧告急');
   });
 });

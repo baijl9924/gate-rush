@@ -144,6 +144,8 @@ export interface ObjectiveStep {
   label: string;
   done: boolean;
   critical?: boolean;
+  /** 已离开对应区域（如已走出 402 走廊但未叫室友），仅作弱化提示不再卡住当前引导 */
+  skipped?: boolean;
 }
 
 export interface DecisionRecord {
