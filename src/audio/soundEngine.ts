@@ -245,6 +245,36 @@ export class SoundEngine {
     this.playTone(980, 740, 0.25, 'sine', 0.08, 0.26);
   }
 
+  public playWakeRoommate(): void {
+    this.playTone(440, 620, 0.12, 'triangle', 0.08, 0);
+    this.playTone(620, 880, 0.16, 'triangle', 0.08, 0.1);
+  }
+
+  public playDoorClose(): void {
+    this.playTone(150, 65, 0.14, 'triangle', 0.09, 0);
+  }
+
+  public playBlockedDoor(): void {
+    this.playTone(120, 72, 0.09, 'sawtooth', 0.08, 0);
+    this.playTone(110, 64, 0.11, 'sawtooth', 0.08, 0.11);
+  }
+
+  public playPowerOutage(): void {
+    // 空气开关跳闸巨响 + 电流骤降嗡鸣
+    this.playTone(190, 42, 0.38, 'sawtooth', 0.14, 0);
+    this.playTone(60, 26, 0.55, 'sine', 0.11, 0.04);
+  }
+
+  public playFlashlightClick(): void {
+    this.playTone(1200, 680, 0.04, 'square', 0.045, 0);
+  }
+
+  public playWaveHorn(): void {
+    // 远处消防车鸣笛回响！
+    this.playTone(620, 860, 0.22, 'sawtooth', 0.055, 0);
+    this.playTone(860, 620, 0.24, 'sawtooth', 0.055, 0.23);
+  }
+
   public playWin(): void {
     [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
       this.playTone(f, f, 0.24, 'triangle', 0.095, idx * 0.085);

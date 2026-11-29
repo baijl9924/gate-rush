@@ -15,6 +15,10 @@ const ReportModal = React.lazy(() =>
 
 type ScreenMode = 'home' | 'playing' | 'report';
 
+function generateMysterySeed(): number {
+  return ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
+}
+
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ThreeEscapeRenderer | null>(null);
@@ -23,6 +27,7 @@ export default function App() {
   const [selectedScenario, setSelectedScenario] = useState<ScenarioId>('corridor_escape');
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [pointerLocked, setPointerLocked] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() =>
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -39,7 +44,7 @@ export default function App() {
   pausedRef.current = paused;
   selectedRef.current = selectedScenario;
 
-  // 持续按键 + 边沿脉冲动作 + 鼠标拖拽视角缓冲
+  // 持续按键 + 边沿脉冲动作 + 鼠标锁/拖拽视角缓冲
   const keysRef = useRef({
     w: false,
     s: false,
@@ -47,6 +52,7 @@ export default function App() {
     d: false,
     q: false,
     e: false,
+    shift: false,
     spray: false,
   });
   const touchMoveRef = useRef({ forward: 0, strafe: 0 });
@@ -55,10 +61,21 @@ export default function App() {
     crouch: false,
     interact: false,
     testDoor: false,
+    flashlight: false,
     yawDelta: 0,
     pitchDelta: 0,
   });
   const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
+
+  const releasePointerLock = useCallback(() => {
+    if (typeof document !== 'undefined' && document.pointerLockElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // 忽略受限环境退出锁失败
+      }
+    }
+  }, []);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -96,16 +113,19 @@ export default function App() {
             strafe: tm.strafe !== 0 ? tm.strafe : (k.d ? 1 : 0) - (k.a ? 1 : 0),
             turnYaw: keyYaw + pulseRef.current.yawDelta,
             turnPitch: pulseRef.current.pitchDelta,
+            sprintHeld: k.shift,
             crouchTogglePressed: pulseRef.current.crouch,
             interactPressed: pulseRef.current.interact,
             testDoorPressed: pulseRef.current.testDoor,
+            flashlightTogglePressed: pulseRef.current.flashlight,
             sprayHeld: k.spray || touchSprayRef.current,
           };
 
-          // 消费本步边沿动作与拖拽增量
+          // 消费本步边沿动作与视角增量
           pulseRef.current.crouch = false;
           pulseRef.current.interact = false;
           pulseRef.current.testDoor = false;
+          pulseRef.current.flashlight = false;
           pulseRef.current.yawDelta = 0;
           pulseRef.current.pitchDelta = 0;
 
@@ -118,6 +138,7 @@ export default function App() {
           }
 
           if (next.finished) {
+            releasePointerLock();
             const finalReport = buildFullReport(next);
             setReport(finalReport);
             setHudState(next);
@@ -182,24 +203,53 @@ export default function App() {
       r.dispose();
       rendererRef.current = null;
     };
-  }, []);
+  }, [releasePointerLock]);
 
   useEffect(() => {
     rendererRef.current?.setReduceMotion(reduceMotion);
   }, [reduceMotion]);
 
-  const startScenario = useCallback((id: ScenarioId) => {
-    soundEngine.unlock();
-    const fresh = createInitialState(id);
-    simRef.current = fresh;
-    rendererRef.current?.feel.reset();
-    setSelectedScenario(id);
-    setHudState(fresh);
-    setReport(null);
-    setPaused(false);
-    setScreen('playing');
-    void EMPTY_INPUT;
+  // FPS Pointer Lock 状态监听与自由鼠标视角输入
+  useEffect(() => {
+    const onPointerLockChange = () => {
+      const locked = Boolean(mountRef.current && document.pointerLockElement === mountRef.current);
+      setPointerLocked(locked);
+      if (locked) dragRef.current.active = false;
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (screenRef.current !== 'playing' || pausedRef.current) return;
+      if (mountRef.current && document.pointerLockElement === mountRef.current) {
+        pulseRef.current.yawDelta -= e.movementX * 0.0024;
+        pulseRef.current.pitchDelta -= e.movementY * 0.0021;
+      }
+    };
+
+    document.addEventListener('pointerlockchange', onPointerLockChange);
+    window.addEventListener('mousemove', onMouseMove);
+    return () => {
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      window.removeEventListener('mousemove', onMouseMove);
+    };
   }, []);
+
+  const startScenario = useCallback(
+    (id: ScenarioId) => {
+      soundEngine.unlock();
+      releasePointerLock();
+      const seed = id === 'mystery_drill' ? generateMysterySeed() : undefined;
+      const fresh = createInitialState(id, seed);
+      simRef.current = fresh;
+      rendererRef.current?.feel.reset();
+      setSelectedScenario(id);
+      setHudState(fresh);
+      setReport(null);
+      setPaused(false);
+      setScreen('playing');
+      void EMPTY_INPUT;
+    },
+    [releasePointerLock]
+  );
 
   const handleSelectScenario = useCallback((id: ScenarioId) => {
     setSelectedScenario(id);
@@ -210,6 +260,13 @@ export default function App() {
     setMuted(soundEngine.toggleMute());
   }, []);
 
+  const handleTogglePause = useCallback(() => {
+    setPaused((p) => {
+      if (!p) releasePointerLock();
+      return !p;
+    });
+  }, [releasePointerLock]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
@@ -219,6 +276,7 @@ export default function App() {
       if (code === 'KeyD' || code === 'ArrowRight') keysRef.current.d = true;
       if (code === 'KeyQ') keysRef.current.q = true;
       if (code === 'KeyE') keysRef.current.e = true;
+      if (code === 'ShiftLeft' || code === 'ShiftRight') keysRef.current.shift = true;
       if (code === 'Space') {
         if (screenRef.current === 'playing') e.preventDefault();
         keysRef.current.spray = true;
@@ -226,14 +284,21 @@ export default function App() {
 
       if (e.repeat) return;
       if (screenRef.current === 'playing') {
-        if (code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight') {
+        if (code === 'KeyC' || code === 'ControlLeft') {
           pulseRef.current.crouch = true;
         } else if (code === 'KeyF') {
           pulseRef.current.interact = true;
         } else if (code === 'KeyT') {
           pulseRef.current.testDoor = true;
-        } else if (code === 'KeyP' || code === 'Escape') {
-          setPaused((p) => !p);
+        } else if (code === 'KeyL') {
+          pulseRef.current.flashlight = true;
+        } else if (code === 'KeyP') {
+          handleTogglePause();
+        } else if (code === 'Escape') {
+          // 鼠标锁定时 Esc 只负责释放光标，不强弹暂停框；非锁定时切换暂停
+          if (!document.pointerLockElement) {
+            handleTogglePause();
+          }
         }
       } else if (screenRef.current === 'home' && code === 'Enter') {
         startScenario(selectedRef.current);
@@ -249,11 +314,21 @@ export default function App() {
       if (code === 'KeyD' || code === 'ArrowRight') keysRef.current.d = false;
       if (code === 'KeyQ') keysRef.current.q = false;
       if (code === 'KeyE') keysRef.current.e = false;
+      if (code === 'ShiftLeft' || code === 'ShiftRight') keysRef.current.shift = false;
       if (code === 'Space') keysRef.current.spray = false;
     };
 
     const onBlur = () => {
-      keysRef.current = { w: false, s: false, a: false, d: false, q: false, e: false, spray: false };
+      keysRef.current = {
+        w: false,
+        s: false,
+        a: false,
+        d: false,
+        q: false,
+        e: false,
+        shift: false,
+        spray: false,
+      };
       touchMoveRef.current = { forward: 0, strafe: 0 };
       touchSprayRef.current = false;
     };
@@ -266,14 +341,26 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleToggleMute, startScenario]);
+  }, [handleToggleMute, handleTogglePause, startScenario]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (screen !== 'playing' || paused) return;
+    // 桌面鼠标单击画布时自动尝试开启真 FPS 自由鼠标视角（失败或触屏则自动降级拖拽！）
+    if (e.pointerType === 'mouse' && e.button === 0 && mountRef.current && !document.pointerLockElement) {
+      try {
+        const res = mountRef.current.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } catch {
+        // 降级为拖拽视角
+      }
+    }
     dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (document.pointerLockElement === mountRef.current) return;
     if (!dragRef.current.active || screen !== 'playing' || paused) return;
     const dx = e.clientX - dragRef.current.lastX;
     const dy = e.clientY - dragRef.current.lastY;
@@ -288,6 +375,7 @@ export default function App() {
   };
 
   const handleBackHome = () => {
+    releasePointerLock();
     simRef.current = createInitialState(selectedScenario);
     setPaused(false);
     setReport(null);
@@ -302,7 +390,9 @@ export default function App() {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="absolute inset-0 w-full h-full touch-none cursor-grab active:cursor-grabbing"
+        className={`absolute inset-0 w-full h-full touch-none ${
+          pointerLocked ? 'cursor-none' : 'cursor-crosshair'
+        }`}
       />
 
       {screen === 'home' && (
@@ -318,14 +408,18 @@ export default function App() {
           state={hudState}
           paused={paused}
           muted={muted}
+          pointerLocked={pointerLocked}
           reduceMotion={reduceMotion}
-          onTogglePause={() => setPaused((p) => !p)}
+          onTogglePause={handleTogglePause}
           onToggleMute={handleToggleMute}
           onToggleReduceMotion={() => setReduceMotion((v) => !v)}
           onRestart={() => startScenario(selectedScenario)}
           onBackHome={handleBackHome}
           onActionCrouch={() => {
             pulseRef.current.crouch = true;
+          }}
+          onActionFlashlight={() => {
+            pulseRef.current.flashlight = true;
           }}
           onActionInteract={() => {
             pulseRef.current.interact = true;
@@ -368,6 +462,9 @@ function dispatchEscapeSounds(state: SimState): void {
       case 'wet_towel':
         soundEngine.playWaterSplash();
         break;
+      case 'wake_roommate':
+        soundEngine.playWakeRoommate();
+        break;
       case 'door_test_cool':
         soundEngine.playDoorTestCool();
         break;
@@ -376,6 +473,12 @@ function dispatchEscapeSounds(state: SimState): void {
         break;
       case 'door_open':
         soundEngine.playDoorOpen();
+        break;
+      case 'door_close':
+        soundEngine.playDoorClose();
+        break;
+      case 'door_blocked':
+        soundEngine.playBlockedDoor();
         break;
       case 'door_seal':
         soundEngine.playDoorSeal();
@@ -395,8 +498,17 @@ function dispatchEscapeSounds(state: SimState): void {
       case 'fire_extinguished':
         soundEngine.playFireExtinguished();
         break;
+      case 'power_outage':
+        soundEngine.playPowerOutage();
+        break;
+      case 'flashlight_toggle':
+        soundEngine.playFlashlightClick();
+        break;
       case 'window_call_119':
         soundEngine.playCall119();
+        break;
+      case 'wave_rescue':
+        soundEngine.playWaveHorn();
         break;
       case 'cough':
         soundEngine.playCough();

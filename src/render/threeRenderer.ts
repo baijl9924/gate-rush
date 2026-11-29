@@ -33,6 +33,10 @@ export class ThreeEscapeRenderer {
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
 
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly dormLamp: THREE.PointLight;
+  private readonly flashlight: THREE.SpotLight;
+  private readonly flashlightTarget: THREE.Object3D;
   private readonly strobeLights: THREE.PointLight[] = [];
   private readonly strobeBulbs: THREE.MeshStandardMaterial[];
   private readonly rescueLight: THREE.PointLight;
@@ -81,14 +85,23 @@ export class ThreeEscapeRenderer {
     this.camera = new THREE.PerspectiveCamera(72, width / height, 0.1, 80);
     this.scene.add(this.camera);
 
-    // 基础夜间室内补光（暗而有层次，确保建筑轮廓与家具始终清晰可读）
-    const hemi = new THREE.HemisphereLight(0x8ba3c4, 0x262c36, 0.82);
-    this.scene.add(hemi);
+    // 基础夜间室内补光（跳闸断电时会骤暗，突出安全出口绿光、火光与手机手电筒！）
+    this.hemiLight = new THREE.HemisphereLight(0x8ba3c4, 0x262c36, 0.82);
+    this.scene.add(this.hemiLight);
 
     // 402 寝室内微弱应急暖灯
-    const dormLamp = new THREE.PointLight(0xffeed6, 2.2, 12, 1.5);
-    dormLamp.position.set(0, 2.8, 6.2);
-    this.scene.add(dormLamp);
+    this.dormLamp = new THREE.PointLight(0xffeed6, 2.2, 12, 1.5);
+    this.dormLamp.position.set(0, 2.8, 6.2);
+    this.scene.add(this.dormLamp);
+
+    // 第一人称手机手电筒聚光灯（挂载在相机右下方，断电自动点亮，按 L 可自由开关）
+    this.flashlight = new THREE.SpotLight(0xf8fafc, 0, 20, Math.PI / 5.2, 0.52, 1.35);
+    this.flashlight.position.set(0.18, -0.14, -0.12);
+    this.flashlightTarget = new THREE.Object3D();
+    this.flashlightTarget.position.set(0, -0.06, -8.0);
+    this.camera.add(this.flashlight);
+    this.camera.add(this.flashlightTarget);
+    this.flashlight.target = this.flashlightTarget;
 
     // 东/西安全出口荧光绿地照光
     for (const ex of [-14.4, 14.4]) {
@@ -206,6 +219,15 @@ export class ThreeEscapeRenderer {
         this.particles.emit(ev.x, 0.6, ev.z, [0xf8fafc, 0xcbd5e1, 0x38bdf8], 32, 7);
       } else if (ev.type === 'wet_towel' || ev.type === 'door_seal') {
         this.particles.emit(ev.x, 0.9, ev.z, [0x38bdf8, 0xe0f2fe], 14, 5);
+      } else if (ev.type === 'wake_roommate') {
+        this.particles.emit(ev.x, 1.1, ev.z, [0xa855f7, 0xfde047, 0x38bdf8], 20, 5.5);
+      } else if (ev.type === 'power_outage') {
+        this.feel.triggerTier('small');
+        this.particles.emit(ev.x, 2.4, ev.z, [0xfacc15, 0x38bdf8], 16, 6);
+      } else if (ev.type === 'door_blocked') {
+        this.feel.triggerTier('small');
+      } else if (ev.type === 'wave_rescue') {
+        this.particles.emit(ev.x, 1.5, ev.z, [0x22c55e, 0x38bdf8, 0xfef08a], 18, 6);
       } else if (ev.type === 'cough') {
         this.feel.addTrauma(0.16);
       }
@@ -227,12 +249,20 @@ export class ThreeEscapeRenderer {
     const p = state.player;
     const shake = this.feel.update(dt);
 
-    // 1. 走廊红色消防应急灯柔和交替脉动（< 1.4Hz，符合 WCAG 防光敏）
+    // 1. 跳闸断电动态光影切换 + 手机手电光束 + 走廊应急红闪灯柔和交替脉动（< 1.4Hz）
+    const targetHemi = !previewMode && state.powerOut ? 0.24 : 0.82;
+    const targetDorm = !previewMode && state.powerOut ? 0.32 : 2.2;
+    this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 6);
+    this.dormLamp.intensity += (targetDorm - this.dormLamp.intensity) * Math.min(1, dt * 6);
+
+    const targetFlash = !previewMode && p.flashlightOn ? (state.powerOut ? 7.2 : 4.2) : 0;
+    this.flashlight.intensity += (targetFlash - this.flashlight.intensity) * Math.min(1, dt * 14);
+
     const strobeWave = this.reduceMotion
       ? 0.55
       : 0.35 + 0.65 * Math.pow(Math.sin(this.elapsedVisual * 4.2) * 0.5 + 0.5, 2);
     for (const l of this.strobeLights) {
-      l.intensity = state.alarmActive ? 0.8 + strobeWave * 2.4 : 0.4;
+      l.intensity = state.alarmActive ? (state.powerOut ? 1.4 + strobeWave * 3.4 : 0.8 + strobeWave * 2.4) : 0.4;
     }
     for (const m of this.strobeBulbs) {
       m.emissiveIntensity = state.alarmActive ? 0.8 + strobeWave * 2.6 : 0.5;
@@ -303,13 +333,21 @@ export class ThreeEscapeRenderer {
     this.smokeCeilingMat.uniforms.uTime.value = this.elapsedVisual;
     this.smokeCeilingMat.uniforms.uGlowPos.value.copy(mainFirePos);
 
-    // 6. 干粉灭火器喷射白色浓密干粉粒子束
+    // 6. 干粉灭火器喷射清晰干粉束（从右下喷嘴向前喷射至火源，绝不挡住第一人称准星视野！）
     if (p.spraying && !previewMode) {
       const fwdX = -Math.sin(p.yaw);
       const fwdZ = -Math.cos(p.yaw);
-      const sx = p.x + fwdX * 1.1;
-      const sz = p.z + fwdZ * 1.1;
-      this.particles.emit(sx, p.eyeY - 0.22, sz, [0xf8fafc, 0xe2e8f0, 0xcbd5e1], 4, 8.5);
+      const rightX = Math.cos(p.yaw);
+      const rightZ = -Math.sin(p.yaw);
+      const sx = p.x + fwdX * 1.9 + rightX * 0.24;
+      const sz = p.z + fwdZ * 1.9 + rightZ * 0.24;
+      this.particles.emit(sx, Math.max(0.25, p.eyeY - 0.36), sz, [0x94a3b8, 0xcbd5e1, 0xe2e8f0], 2, 6.2);
+      if (state.aimedFire?.sprayingHit) {
+        const hitFire = state.fires.find((f) => f.id === state.aimedFire!.id);
+        if (hitFire) {
+          this.particles.emit(hitFire.x, 0.45, hitFire.z, [0xcbd5e1, 0xbae6fd], 2, 4.4);
+        }
+      }
     }
 
     // 7. 摄像机位置与第一人称视角（首页预览走巡航电影镜头，实战走真第一人称！）
@@ -353,11 +391,12 @@ export class ThreeEscapeRenderer {
         this.hands.actionHandMat.emissiveIntensity = p.handActionType === 'test_hot' ? 2.2 : 0.7;
       }
 
-      // 第一视角烟雾窒息雾霾 + 低氧心跳红边
+      // 第一视角烟雾窒息雾霾 + 明火热辐射红边 + 低氧心跳红边
       const lowO2Danger = p.oxygen < 42 ? ((42 - p.oxygen) / 42) * (0.45 + 0.45 * Math.sin(this.elapsedVisual * 7)) : 0;
+      const heatGlow = p.heatExposure * 0.44;
       this.chokeMat.uniforms.uTime.value = this.elapsedVisual;
       this.chokeMat.uniforms.uSmokeExposure.value = p.smokeExposure;
-      this.chokeMat.uniforms.uDangerPulse.value = Math.max(this.dangerPulse, lowO2Danger);
+      this.chokeMat.uniforms.uDangerPulse.value = Math.max(this.dangerPulse, lowO2Danger, heatGlow);
     }
 
     this.particles.update(dt);

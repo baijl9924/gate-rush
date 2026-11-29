@@ -290,6 +290,37 @@ export function createDoorMesh(door: DoorState): DoorRig {
   sealTowelMesh.visible = false;
   pivot.add(sealTowelMesh);
 
+  // 违规杂物锁堵门路障（纸箱堆 + 警示牌，直观警示“严禁堵塞安全出口”！）
+  if (door.blockedByClutter) {
+    const clutterGroup = new THREE.Group();
+    const inwardX = door.role === 'west_exit' ? 0.62 : -0.62;
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0xb48454, roughness: 0.85 });
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xb45309, emissiveIntensity: 0.35 });
+    const box1 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.62, 0.78), boxMat);
+    box1.position.set(inwardX, 0.31, panel.position.z - 0.36);
+    box1.rotation.y = 0.14;
+    clutterGroup.add(box1);
+
+    const box2 = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.56, 0.68), boxMat);
+    box2.position.set(inwardX + (door.role === 'west_exit' ? 0.06 : -0.06), 0.28, panel.position.z + 0.34);
+    box2.rotation.y = -0.22;
+    clutterGroup.add(box2);
+
+    const box3 = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.48, 0.62), tapeMat);
+    box3.position.set(inwardX, 0.84, panel.position.z - 0.1);
+    box3.rotation.y = 0.28;
+    clutterGroup.add(box3);
+
+    const warnSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 0.42),
+      new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('杂物锁堵 · 禁堵出口', '#991b1b', '#fef08a') })
+    );
+    warnSign.position.set(inwardX + (door.role === 'west_exit' ? 0.36 : -0.36), 1.48, panel.position.z);
+    warnSign.rotation.y = door.role === 'west_exit' ? Math.PI / 2 : -Math.PI / 2;
+    clutterGroup.add(warnSign);
+    pivot.add(clutterGroup);
+  }
+
   return { pivot, hotGlowRim, sealTowelMesh };
 }
 
@@ -346,11 +377,13 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
   const ringColor =
     it.kind === 'sink_towel'
       ? 0x38bdf8
-      : it.kind === 'extinguisher'
-        ? 0xf59e0b
-        : it.kind === 'alarm_box'
-          ? 0xef4444
-          : 0x22c55e;
+      : it.kind === 'roommate'
+        ? 0xa855f7
+        : it.kind === 'extinguisher'
+          ? 0xf59e0b
+          : it.kind === 'alarm_box'
+            ? 0xef4444
+            : 0x22c55e;
 
   // 地面柔和引导脉冲环（方便玩家在浓烟中第一时间辨识消防设施位置！）
   const beaconRing = new THREE.Mesh(
@@ -368,7 +401,50 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
 
   let removableMesh: THREE.Object3D | undefined;
 
-  if (it.kind === 'sink_towel') {
+  if (it.kind === 'roommate') {
+    // 402 下铺熟睡室友（被褥隆起 + 头部轮廓 + 浮空警示牌，按 F 叫醒后起身撤离消失）
+    const mateGroup = new THREE.Group();
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.7 })
+    );
+    head.position.set(-0.85, 0.88, -0.78);
+    mateGroup.add(head);
+
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.165, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.9 })
+    );
+    hair.position.set(-0.85, 0.91, -0.82);
+    mateGroup.add(hair);
+
+    const torso = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.24, 1.15, 10),
+      new THREE.MeshStandardMaterial({
+        color: 0x6366f1,
+        emissive: 0x312e81,
+        emissiveIntensity: 0.4,
+        roughness: 0.85,
+      })
+    );
+    torso.rotation.x = Math.PI / 2;
+    torso.position.set(-0.85, 0.84, 0.05);
+    mateGroup.add(torso);
+
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.84, 0.34),
+      new THREE.MeshBasicMaterial({
+        map: createSignPlaqueTexture('熟睡室友', '#4c1d95', '#fde047'),
+        side: THREE.DoubleSide,
+      })
+    );
+    sign.position.set(-0.22, 1.24, 0);
+    sign.rotation.y = Math.PI / 2;
+    mateGroup.add(sign);
+
+    group.add(mateGroup);
+    removableMesh = mateGroup;
+  } else if (it.kind === 'sink_towel') {
     const towel = new THREE.Mesh(
       new THREE.BoxGeometry(0.36, 0.08, 0.48),
       new THREE.MeshStandardMaterial({

@@ -174,10 +174,11 @@ export function createSignPlaqueTexture(title: string, bgHex: string, fgHex: str
   ctx.lineWidth = 6;
   ctx.strokeRect(6, 6, 244, 116);
   ctx.fillStyle = fgHex;
-  ctx.font = '900 38px "PingFang SC", "Microsoft YaHei", sans-serif';
+  const fontSize = title.length > 6 ? 28 : 38;
+  ctx.font = `900 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, 128, 66);
+  ctx.fillText(title, 128, 66, 224);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;

@@ -15,11 +15,14 @@ export const SURVIVAL_TITLES: readonly SurvivalTitle[] = [
   {
     id: 'shelter_strategist',
     title: '固守待援智多星',
-    tagline: '面对 96°C 高温门没有盲目硬冲，用湿布封门缝并精准报警获救！',
+    tagline: '面对滚烫高温门没有盲目硬冲，用湿布封门缝并在阳台上风口精准呼救获救！',
     badgeColor: '#38BDF8',
     accentBg: '#0A2233',
     match: (m: EscapeMetrics) =>
-      m.survived && m.scenarioId === 'shelter_in_place' && m.doorSealed && m.called119,
+      m.survived &&
+      (m.scenarioId === 'shelter_in_place' || m.activeWinGoal === 'shelter_rescue') &&
+      m.doorSealed &&
+      m.called119,
   },
   {
     id: 'extinguisher_hero',

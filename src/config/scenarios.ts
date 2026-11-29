@@ -1,4 +1,4 @@
-export type ScenarioId = 'corridor_escape' | 'hot_door_detour' | 'shelter_in_place';
+export type ScenarioId = 'corridor_escape' | 'hot_door_detour' | 'shelter_in_place' | 'mystery_drill';
 
 export interface WallRect {
   id: string;
@@ -20,7 +20,7 @@ export interface DoorSpec {
   isHot: boolean; // 门后是否有明火/高温（未测门温直接拉门将触发轰燃爆燃！）
   hotTempC: number;
   role: 'dorm' | 'east_exit' | 'west_exit' | 'elevator';
-  initiallyLocked?: boolean;
+  blockedByClutter?: boolean; // 违规堆放杂物锁闭，推不开（真实校园安全隐患！）
 }
 
 export interface FireSpec {
@@ -35,7 +35,7 @@ export interface FireSpec {
 
 export interface InteractableSpec {
   id: string;
-  kind: 'sink_towel' | 'alarm_box' | 'extinguisher' | 'balcony_window';
+  kind: 'sink_towel' | 'alarm_box' | 'extinguisher' | 'balcony_window' | 'roommate';
   label: string;
   x: number;
   z: number;
@@ -63,6 +63,7 @@ export interface ScenarioConfig {
   defaultSeed: number;
   smokeDescentRate: number; // 每秒烟雾下沉米数
   initialSmokeY: number;
+  powerOutageAtSec: number; // 线路跳闸断电秒数（<=0 表示不跳闸）
   spawn: { x: number; z: number; yaw: number };
   winGoal: 'reach_exit' | 'shelter_rescue';
   doors: DoorSpec[];
@@ -71,12 +72,12 @@ export interface ScenarioConfig {
 }
 
 /**
- * 大学 4 层宿舍楼真实建筑平面布局（所有 3 个场景共用高精度 3D 校园楼层）：
- * - 宿舍 402 房间：X ∈ [-4.5, 4.5], Z ∈ [2.2, 9.8]（含阳台南窗 Z=9.8、洗手台在东墙 X=4.0、房门在北墙 X=0, Z=2.2）
+ * 大学 4 层宿舍楼真实建筑平面布局（所有 4 个场景共用高精度 3D 校园楼层）：
+ * - 宿舍 402 房间：X ∈ [-4.5, 4.5], Z ∈ [2.2, 9.8]（含阳台南窗 Z=9.8、洗手台在东墙 X=4.0、下铺室友在西墙、房门在北墙 X=0, Z=2.2）
  * - 主疏散走廊：X ∈ [-15.2, 15.2], Z ∈ [-2.4, 2.2]（宽 4.6m，视野与走位宽敞不卡墙！）
  * - 电梯厅陷阱：北墙正中 X ∈ [-2.4, 2.4], Z = -2.4（极具诱惑力但火场绝对禁用！）
- * - 东侧安全疏散楼梯门：X = 15.0, Z = -0.1
- * - 西侧防烟疏散楼梯门：X = -15.0, Z = -0.1
+ * - 东侧安全疏散楼梯门：X = 15.2, Z = -0.1
+ * - 西侧防烟疏散楼梯门：X = -15.2, Z = -0.1
  */
 export const DORM_FLOOR_WALLS: readonly WallRect[] = [
   // 外围北墙（留出电梯厅门框 X ∈ [-1.2, 1.2]）
@@ -118,12 +119,21 @@ export const CORRIDOR_EXIT_SIGNS: readonly ExitSignSpec[] = [
   // 高位安全出口灯箱
   { x: 14.9, z: -0.1, y: 2.55, rotY: -Math.PI / 2, text: '安全出口 EXIT ➔' },
   { x: -14.9, z: -0.1, y: 2.55, rotY: Math.PI / 2, text: '⬅ EXIT 安全出口' },
-  // 贴地 0.45m 荧光疏散指示牌（弯腰低姿时清晰指引方向！）
+  // 贴地 0.45m 荧光疏散指示牌（弯腰低姿与断电时清晰指引方向！）
   { x: 5.5, z: -2.35, y: 0.45, rotY: 0, text: '安全出口 ➔', lowLevel: true },
   { x: 11.2, z: -2.35, y: 0.45, rotY: 0, text: '安全出口 ➔', lowLevel: true },
   { x: -5.5, z: -2.35, y: 0.45, rotY: 0, text: '⬅ 安全出口', lowLevel: true },
   { x: -11.2, z: -2.35, y: 0.45, rotY: 0, text: '⬅ 安全出口', lowLevel: true },
 ];
+
+const ROOMMATE_402: InteractableSpec = {
+  id: 'roommate_402',
+  kind: 'roommate',
+  label: '下铺熟睡室友（快叫醒！）',
+  x: -2.4,
+  z: 5.4,
+  y: 0.72,
+};
 
 export const SCENARIOS: readonly ScenarioConfig[] = [
   {
@@ -132,24 +142,37 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
     name: '场景 1 · 凌晨走廊初起火',
     clockText: '02:15',
     difficulty: '标准实战',
-    summary: '402 室外的走廊电瓶冒烟起火！先浸湿毛巾、测门温确认安全后低姿穿烟，拉响火警并扑灭阻路初火，从东侧安全楼梯逃生。',
-    realLesson: '核心要点：浸湿毛巾 → 先试门温 → 低姿弯腰贴地走 → 干粉灭火器「提拔握压」 → 严禁乘电梯',
-    objectiveBrief: '浸湿毛巾 → 测 402 门温 → 低姿出廊 → 灭初火 → 冲向东/西安全楼梯',
+    summary: '402 室外违规充电电瓶起火，西侧安全门被杂物违规锁堵！叫醒室友、浸湿毛巾、测门温后低姿出廊，用干粉灭火器扑灭东走廊初火逃生！',
+    realLesson: '核心要点：叫醒室友 → 浸湿毛巾 → 试门温 → 随手关门阻烟 → 干粉灭火 → 绝不堵安全出口与乘电梯',
+    objectiveBrief: '叫醒室友 → 浸湿毛巾 → 测 402 门温 → 随手关门低姿出廊 → 干粉灭东走廊初火突围',
     defaultSeed: 20261191,
-    smokeDescentRate: 0.024,
+    smokeDescentRate: 0.025,
     initialSmokeY: 2.45,
-    spawn: { x: 0, z: 7.2, yaw: 0 }, // 面向北（朝 402 房门与走廊）
+    powerOutageAtSec: 18,
+    spawn: { x: 0, z: 7.2, yaw: 0 },
     winGoal: 'reach_exit',
     doors: [
       { id: 'door_402', label: '402 宿舍门', x: 0, z: 2.2, width: 1.7, axis: 'x', isHot: false, hotTempC: 27, role: 'dorm' },
       { id: 'door_elevator', label: '宿舍楼电梯', x: 0, z: -2.4, width: 2.2, axis: 'x', isHot: false, hotTempC: 32, role: 'elevator' },
       { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 24, role: 'east_exit' },
-      { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 25, role: 'west_exit' },
+      {
+        id: 'door_west_exit',
+        label: '西侧楼梯门（杂物锁堵！）',
+        x: -15.2,
+        z: -0.1,
+        width: 1.8,
+        axis: 'z',
+        isHot: false,
+        hotTempC: 26,
+        role: 'west_exit',
+        blockedByClutter: true,
+      },
     ],
     fires: [
-      { id: 'fire_east_hall', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 1.9, intensity: 1.0, extinguishable: true },
+      { id: 'fire_east_hall', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 1.95, intensity: 1.0, extinguishable: true },
     ],
     interactables: [
+      ROOMMATE_402,
       { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
       { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
       { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
@@ -159,15 +182,16 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
   {
     id: 'hot_door_detour',
     index: 2,
-    name: '场景 2 · 高温火门生死抉择',
+    name: '场景 2 · 断电高温火门抉择',
     clockText: '03:40',
     difficulty: '进阶浓烟',
-    summary: '浓烟急剧下压！东侧楼梯间已被大火引燃，防火门滚烫达 92°C！千万先试门温防轰燃，迅速改道扑灭西侧初火突围！',
-    realLesson: '核心要点：推门前必用手背测温！遇高温门绝不盲目推开（否则触发轰燃爆燃），果断转备用疏散通道',
-    objectiveBrief: '浸湿毛巾 → 测门温避开 92°C 东侧高温火门 → 灭火突围西侧防烟楼梯',
+    summary: '走廊突发跳闸断电且浓烟急剧下压！东侧楼梯门高达 92°C 已被大火引燃，借手机手电光束测温避险，果断灭火突围西侧防烟楼梯！',
+    realLesson: '核心要点：断电黑暗中借手电与贴地绿灯辨向；推门前必手背测温防轰燃，遇高温门立即改道！',
+    objectiveBrief: '叫醒室友 + 湿巾 → 避开 92°C 东侧火门 → 干粉灭西走廊明火冲向西安全楼梯',
     defaultSeed: 20261192,
-    smokeDescentRate: 0.042,
-    initialSmokeY: 2.1,
+    smokeDescentRate: 0.04,
+    initialSmokeY: 2.12,
+    powerOutageAtSec: 10,
     spawn: { x: 0, z: 7.2, yaw: 0 },
     winGoal: 'reach_exit',
     doors: [
@@ -177,10 +201,11 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
       { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit' },
     ],
     fires: [
-      { id: 'fire_west_hall', label: '走廊杂物起火点', x: -9.0, z: -0.2, radius: 1.85, intensity: 1.0, extinguishable: true },
+      { id: 'fire_west_hall', label: '走廊杂物猛烈初火', x: -9.0, z: -0.2, radius: 1.9, intensity: 1.0, extinguishable: true },
       { id: 'fire_east_near', label: '东侧漫延火舌', x: 12.6, z: 0.9, radius: 1.4, intensity: 0.85, extinguishable: true },
     ],
     interactables: [
+      ROOMMATE_402,
       { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
       { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
       { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
@@ -193,12 +218,13 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
     name: '场景 3 · 烈火封门·固守待援',
     clockText: '04:10',
     difficulty: '生死决策',
-    summary: '90% 的人会做错的火场铁律！走廊已全面轰燃，402 房门滚烫达 96°C！绝不可冲出门外——浸湿毛巾封堵门缝，退守阳台拨打 119 呼救！',
-    realLesson: '核心要点：当门体发烫/门外浓烟滚滚时，盲目硬冲生还率极低！正确做法：退回室内→湿毛巾封门缝→阳台上风口挥手呼救待援',
-    objectiveBrief: '试 402 门温(96°C!) → 洗手台浸湿毛巾 → 封堵 402 门缝 → 阳台开窗呼救 119 坚持待援',
+    summary: '90% 的人会做错的火场铁律！402 房门滚烫达 96°C 门外全面轰燃！绝不可硬冲——叫醒室友、湿布封门缝，在阳台呼救 119 并挥手引导云梯！',
+    realLesson: '核心要点：门体发烫时盲目硬冲生还率极低！必须退回室内封门缝、阳台上风口呼救并挥动鲜艳衣物/灯光定位',
+    objectiveBrief: '试 402 门温(96°C!) → 叫醒室友 + 浸湿毛巾 → 封 402 门缝 → 阳台呼救 119 并挥手引梯',
     defaultSeed: 20261193,
     smokeDescentRate: 0.036,
     initialSmokeY: 2.3,
+    powerOutageAtSec: 14,
     spawn: { x: 0, z: 7.2, yaw: 0 },
     winGoal: 'shelter_rescue',
     doors: [
@@ -211,8 +237,41 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
       { id: 'fire_outside_door', label: '门外走廊全面猛烈燃烧', x: 0, z: -0.2, radius: 2.6, intensity: 1.0, extinguishable: false },
     ],
     interactables: [
+      ROOMMATE_402,
       { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾与床单', x: 3.1, z: 4.0, y: 0.95 },
       { id: 'window_402', kind: 'balcony_window', label: '402 阳台上风口 · 开窗呼救 119', x: 0, z: 9.5, y: 1.3 },
+    ],
+  },
+  {
+    id: 'mystery_drill',
+    index: 4,
+    name: '场景 4 · 盲盒突发火情考场',
+    clockText: '??:??',
+    difficulty: '随机盲演',
+    summary: '零剧透真实盲考！每次进入都会随机生成未知火情（可能是东火西堵、东门轰燃或 402 烈火封门）——只有亲手按 T 试门温，才能在 3 分钟内判断逃生还是固守！',
+    realLesson: '核心要点：背不出标准答案的真实考场！靠肌肉记忆逐门测温、观察烟火、临场做出零失误生死抉择',
+    objectiveBrief: '火情未知！先叫醒室友与浸湿毛巾，再按 T 亲手测 402 门温判断突围还是固守待援！',
+    defaultSeed: 20261199,
+    smokeDescentRate: 0.034,
+    initialSmokeY: 2.25,
+    powerOutageAtSec: 11,
+    spawn: { x: 0, z: 7.2, yaw: 0 },
+    winGoal: 'reach_exit', // 实际开局由随机种子决定 reach_exit 或 shelter_rescue！
+    doors: [
+      { id: 'door_402', label: '402 宿舍门', x: 0, z: 2.2, width: 1.7, axis: 'x', isHot: false, hotTempC: 28, role: 'dorm' },
+      { id: 'door_elevator', label: '宿舍楼电梯', x: 0, z: -2.4, width: 2.2, axis: 'x', isHot: false, hotTempC: 34, role: 'elevator' },
+      { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 25, role: 'east_exit' },
+      { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit' },
+    ],
+    fires: [
+      { id: 'fire_mystery_1', label: '走廊突发起火点', x: 9.0, z: -0.1, radius: 1.9, intensity: 1.0, extinguishable: true },
+    ],
+    interactables: [
+      ROOMMATE_402,
+      { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
+      { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
+      { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
+      { id: 'window_402', kind: 'balcony_window', label: '402 阳台透气窗', x: 0, z: 9.5, y: 1.3 },
     ],
   },
 ];

@@ -155,8 +155,8 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   const cards = [
     { label: '烟雾低姿占比', value: `${metrics.crouchRatioPct}%`, color: metrics.crouchRatioPct >= 50 ? '#22c55e' : '#f59e0b' },
     { label: '手背试门温', value: `${metrics.doorsTestedCount} 次`, color: metrics.doorsTestedCount > 0 ? '#38bdf8' : '#f87171' },
-    { label: '浸湿毛巾防护', value: metrics.usedWetTowel ? '已装备' : '未装备', color: metrics.usedWetTowel ? '#22c55e' : '#f59e0b' },
-    { label: '避开高温火门', value: `${metrics.hotDoorsAvoided} 扇`, color: '#38bdf8' },
+    { label: '叫醒熟睡室友', value: metrics.roommateWoken ? '已叫醒' : '未叫醒', color: metrics.roommateWoken ? '#a855f7' : '#f59e0b' },
+    { label: '湿毛巾 / 关门阻烟', value: metrics.usedWetTowel ? (metrics.closedDoorBehind ? '双达标' : '已湿巾') : '未防护', color: metrics.usedWetTowel ? '#22c55e' : '#f59e0b' },
     { label: '扑灭初期火源', value: `${metrics.firesExtinguished} 处`, color: '#f59e0b' },
     {
       label: '致命高危失误',
