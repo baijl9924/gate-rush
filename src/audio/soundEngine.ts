@@ -275,6 +275,26 @@ export class SoundEngine {
     this.playTone(860, 620, 0.24, 'sawtooth', 0.055, 0.23);
   }
 
+  public playSparkZap(): void {
+    // 锂电池短路高压电火花爆裂噼啪声！
+    this.playTone(1850, 420, 0.07, 'sawtooth', 0.09, 0);
+    this.playTone(2200, 650, 0.06, 'square', 0.075, 0.14);
+    this.playTone(1650, 320, 0.09, 'sawtooth', 0.095, 0.26);
+  }
+
+  public playIgnitionWhoosh(): void {
+    // 明火瞬间爆燃蔓延的低频烈焰冲击声！
+    this.playTone(190, 52, 0.42, 'sawtooth', 0.14, 0);
+    this.playTone(340, 110, 0.35, 'triangle', 0.09, 0.04);
+  }
+
+  public playRescueSiren(): void {
+    // 消防云梯车抵达警笛双鸣
+    this.playTone(660, 940, 0.34, 'sine', 0.07, 0);
+    this.playTone(940, 660, 0.36, 'sine', 0.07, 0.34);
+    this.playTone(660, 940, 0.34, 'sine', 0.06, 0.72);
+  }
+
   public playWin(): void {
     [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
       this.playTone(f, f, 0.24, 'triangle', 0.095, idx * 0.085);

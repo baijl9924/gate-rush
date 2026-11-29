@@ -169,7 +169,7 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
       },
     ],
     fires: [
-      { id: 'fire_east_hall', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 1.95, intensity: 1.0, extinguishable: true },
+      { id: 'fire_east_hall', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 2.35, intensity: 1.0, extinguishable: true },
     ],
     interactables: [
       ROOMMATE_402,

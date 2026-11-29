@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CEILING_HEIGHT } from '../config/constants';
+import { CinematicSfxCue, SampledCinematicFrame, Vec3 } from '../config/cinematics';
 import { SimState } from '../sim/types';
 import { GameFeelController, ParticleBurstSystem } from './gameFeel';
 import {
@@ -234,7 +235,36 @@ export class ThreeEscapeRenderer {
     }
   }
 
-  public render(state: SimState, realDt: number, previewMode = false): void {
+  public triggerCinematicCue(sfx?: CinematicSfxCue, sparkPos?: Vec3): void {
+    if (!sfx) return;
+    const px = sparkPos?.x ?? 0;
+    const py = sparkPos?.y ?? 1.0;
+    const pz = sparkPos?.z ?? 0;
+
+    if (sfx === 'spark') {
+      this.particles.emit(px, py, pz, [0x38bdf8, 0xfef08a, 0xffffff], 28, 7.5);
+    } else if (sfx === 'ignition') {
+      this.feel.triggerTier('medium');
+      this.dangerPulse = Math.max(this.dangerPulse, 0.5);
+      this.particles.emit(px, py, pz, [0xff4500, 0xfacc15, 0xff6b00], 36, 9.5);
+    } else if (sfx === 'backdraft') {
+      this.feel.triggerTier('large');
+      this.dangerPulse = 1.0;
+      this.particles.emit(px, py, pz, [0xff3b00, 0xfacc15, 0xff0000], 48, 12);
+    } else if (sfx === 'outage') {
+      this.feel.triggerTier('small');
+      this.particles.emit(px, py, pz, [0xfacc15, 0x38bdf8], 20, 6.5);
+    } else if (sfx === 'cough') {
+      this.feel.addTrauma(0.2);
+    }
+  }
+
+  public render(
+    state: SimState,
+    realDt: number,
+    previewMode = false,
+    cinematic?: SampledCinematicFrame
+  ): void {
     if (this.disposed) return;
 
     const key = `${state.scenarioId}-${state.seed}`;
@@ -249,36 +279,40 @@ export class ThreeEscapeRenderer {
     const p = state.player;
     const shake = this.feel.update(dt);
 
+    const powerOutEff = !previewMode && (cinematic ? cinematic.forcePowerOut : state.powerOut);
+    const flashlightEff = !previewMode && (cinematic ? cinematic.forceFlashlight : p.flashlightOn);
+    const rescueEff = !previewMode && (cinematic ? cinematic.forceRescueLights : state.called119);
+
     // 1. 跳闸断电动态光影切换 + 手机手电光束 + 走廊应急红闪灯柔和交替脉动（< 1.4Hz）
-    const targetHemi = !previewMode && state.powerOut ? 0.24 : 0.82;
-    const targetDorm = !previewMode && state.powerOut ? 0.32 : 2.2;
+    const targetHemi = powerOutEff ? 0.24 : 0.82;
+    const targetDorm = powerOutEff ? 0.32 : 2.2;
     this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 6);
     this.dormLamp.intensity += (targetDorm - this.dormLamp.intensity) * Math.min(1, dt * 6);
 
-    const targetFlash = !previewMode && p.flashlightOn ? (state.powerOut ? 7.2 : 4.2) : 0;
+    const targetFlash = flashlightEff ? (powerOutEff ? 7.2 : 4.2) : 0;
     this.flashlight.intensity += (targetFlash - this.flashlight.intensity) * Math.min(1, dt * 14);
 
     const strobeWave = this.reduceMotion
       ? 0.55
       : 0.35 + 0.65 * Math.pow(Math.sin(this.elapsedVisual * 4.2) * 0.5 + 0.5, 2);
     for (const l of this.strobeLights) {
-      l.intensity = state.alarmActive ? (state.powerOut ? 1.4 + strobeWave * 3.4 : 0.8 + strobeWave * 2.4) : 0.4;
+      l.intensity = state.alarmActive ? (powerOutEff ? 1.4 + strobeWave * 3.4 : 0.8 + strobeWave * 2.4) : 0.4;
     }
     for (const m of this.strobeBulbs) {
       m.emissiveIntensity = state.alarmActive ? 0.8 + strobeWave * 2.6 : 0.5;
     }
 
-    // 场景 3 呼叫 119 后阳台窗外红蓝消防车警灯映照室内！
-    if (state.called119) {
+    // 阳台窗外红蓝消防车警灯映照室内（119 救援或成功案例动画！）
+    if (rescueEff) {
       const alt = Math.sin(this.elapsedVisual * 8) > 0;
       this.rescueLight.color.setHex(alt ? 0xef4444 : 0x38bdf8);
-      this.rescueLight.intensity = 4.2;
+      this.rescueLight.intensity = 4.6;
     } else {
       this.rescueLight.intensity = 0;
     }
 
     // 阳台推拉窗动画
-    const winTargetX = state.balconyWindowOpen ? -1.45 : -0.69;
+    const winTargetX = state.balconyWindowOpen || rescueEff ? -1.45 : -0.69;
     this.balconyGlassLeft.position.x += (winTargetX - this.balconyGlassLeft.position.x) * Math.min(1, dt * 6);
     this.balconyGlassRight.position.x = 0.69;
 
@@ -287,25 +321,26 @@ export class ThreeEscapeRenderer {
       const rig = this.doorRigs.get(d.id);
       if (!rig) continue;
       rig.pivot.rotation.y = d.openProgress * 1.48;
-      rig.hotGlowRim.visible = d.tested && d.isHot && !d.isOpen;
+      rig.hotGlowRim.visible = (d.tested || Boolean(cinematic?.forceHotDoorGlow)) && d.isHot && !d.isOpen;
       rig.sealTowelMesh.visible = d.sealedWithWetTowel;
     }
 
-    // 3. 更新 3D 体积火焰与火光位置
+    // 3. 更新 3D 体积火焰与火光位置（过场动画支持火势从 0 爆发蔓延！）
+    const fireScaleMult = cinematic ? cinematic.fireScale : 1.0;
     let mainFirePos = new THREE.Vector3(9, 0.5, 0);
     for (const f of state.fires) {
       const rig = this.fireRigs.get(f.id);
       if (!rig) continue;
-      rig.group.visible = f.intensity > 0.01;
-      if (f.intensity > 0.01) {
+      const effIntensity = f.intensity * fireScaleMult;
+      rig.group.visible = effIntensity > 0.01;
+      if (effIntensity > 0.01) {
         mainFirePos.set(f.x, 0.5, f.z);
         rig.shaderMat.uniforms.uTime.value = this.elapsedVisual;
-        rig.shaderMat.uniforms.uIntensity.value = f.intensity;
+        rig.shaderMat.uniforms.uIntensity.value = effIntensity;
         const flicker =
           0.85 + 0.15 * Math.sin(this.elapsedVisual * 17 + f.x) + 0.1 * Math.sin(this.elapsedVisual * 29);
-        rig.light.intensity = 5.5 * f.intensity * flicker;
-        // 火源上升火星微粒
-        if (Math.random() < 0.25 * f.intensity) {
+        rig.light.intensity = 5.5 * effIntensity * flicker;
+        if (Math.random() < 0.28 * effIntensity) {
           this.particles.emit(f.x, 0.7, f.z, [0xff6b00, 0xfacc15], 1, 3.6);
         }
       } else {
@@ -318,8 +353,8 @@ export class ThreeEscapeRenderer {
       const rig = this.interactableRigs.get(it.id);
       if (!rig) continue;
       const done = it.used && it.kind !== 'balcony_window';
-      rig.beaconRing.visible = !done;
-      if (!done) {
+      rig.beaconRing.visible = !done && !cinematic;
+      if (!done && !cinematic) {
         const s = 0.92 + 0.14 * Math.sin(this.elapsedVisual * 4.5);
         rig.beaconRing.scale.set(s, s, 1);
       }
@@ -329,7 +364,7 @@ export class ThreeEscapeRenderer {
     }
 
     // 5. 更新分层浓烟天花板高度与翻滚 Shader
-    this.smokeCeilingMesh.position.y = state.smokeCeilingY;
+    this.smokeCeilingMesh.position.y = cinematic ? cinematic.smokeY : state.smokeCeilingY;
     this.smokeCeilingMat.uniforms.uTime.value = this.elapsedVisual;
     this.smokeCeilingMat.uniforms.uGlowPos.value.copy(mainFirePos);
 
@@ -350,8 +385,18 @@ export class ThreeEscapeRenderer {
       }
     }
 
-    // 7. 摄像机位置与第一人称视角（首页预览走巡航电影镜头，实战走真第一人称！）
-    if (previewMode) {
+    // 7. 摄像机位置与第一人称视角（支持电影过场运镜 / 首页巡航 / 实战真第一人称）
+    if (cinematic) {
+      this.hands.root.visible = false;
+      const tr = this.reduceMotion ? 0 : cinematic.tremble * 0.055;
+      const jx = Math.sin(this.elapsedVisual * 13.7) * tr + shake.offsetX;
+      const jy = Math.cos(this.elapsedVisual * 17.3) * tr * 0.8 + shake.offsetY;
+      this.camera.position.set(cinematic.camPos.x + jx, cinematic.camPos.y + jy, cinematic.camPos.z + shake.offsetZ);
+      this.camera.lookAt(cinematic.lookAt.x, cinematic.lookAt.y, cinematic.lookAt.z);
+      this.chokeMat.uniforms.uTime.value = this.elapsedVisual;
+      this.chokeMat.uniforms.uSmokeExposure.value = cinematic.chokeExposure;
+      this.chokeMat.uniforms.uDangerPulse.value = Math.max(this.dangerPulse, cinematic.dangerPulse);
+    } else if (previewMode) {
       this.hands.root.visible = false;
       const t = this.elapsedVisual * 0.28;
       // 在昏暗应急灯走廊里缓慢低姿滑行，远景可见熊熊火苗与荧光绿安全出口！

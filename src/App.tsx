@@ -1,7 +1,16 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
+import { CinematicOverlay } from './components/CinematicOverlay';
 import { GameHud } from './components/GameHud';
 import { StartScreen } from './components/StartScreen';
+import {
+  CinematicSequence,
+  CinematicSfxCue,
+  getIntroCinematic,
+  getOutroCaseCinematic,
+  SampledCinematicFrame,
+  sampleCinematicFrame,
+} from './config/cinematics';
 import { FIXED_DT, KEY_TURN_SPEED } from './config/constants';
 import { ScenarioId } from './config/scenarios';
 import { ThreeEscapeRenderer } from './render/threeRenderer';
@@ -13,7 +22,7 @@ const ReportModal = React.lazy(() =>
   import('./components/ReportModal').then((m) => ({ default: m.ReportModal }))
 );
 
-type ScreenMode = 'home' | 'playing' | 'report';
+type ScreenMode = 'home' | 'intro' | 'playing' | 'outro' | 'report';
 
 function generateMysterySeed(): number {
   return ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
@@ -35,16 +44,23 @@ export default function App() {
   const [hudState, setHudState] = useState<SimState>(() => createInitialState('corridor_escape'));
   const [report, setReport] = useState<FullEscapeReport | null>(null);
 
+  // 当前播放中的 3D 电影开场/案例复盘序列与实时采样帧
+  const [activeCinematic, setActiveCinematic] = useState<CinematicSequence | null>(null);
+  const [cinematicFrame, setCinematicFrame] = useState<SampledCinematicFrame | null>(null);
+
   const simRef = useRef<SimState>(hudState);
   const screenRef = useRef<ScreenMode>(screen);
   const pausedRef = useRef<boolean>(paused);
   const selectedRef = useRef<ScenarioId>(selectedScenario);
+  const cinematicSeqRef = useRef<CinematicSequence | null>(null);
+  const cinematicElapsedRef = useRef(0);
+  const cinematicLastBeatRef = useRef(-1);
+  const outroSeqRef = useRef<CinematicSequence | null>(null);
 
   screenRef.current = screen;
   pausedRef.current = paused;
   selectedRef.current = selectedScenario;
 
-  // 持续按键 + 边沿脉冲动作 + 鼠标锁/拖拽视角缓冲
   const keysRef = useRef({
     w: false,
     s: false,
@@ -77,6 +93,41 @@ export default function App() {
     }
   }, []);
 
+  const beginCinematic = useCallback(
+    (seq: CinematicSequence, targetMode: 'intro' | 'outro') => {
+      cinematicSeqRef.current = seq;
+      cinematicElapsedRef.current = 0;
+      cinematicLastBeatRef.current = -1;
+      const firstFrame = sampleCinematicFrame(seq, 0);
+      setActiveCinematic(seq);
+      setCinematicFrame(firstFrame);
+      setScreen(targetMode);
+      // 立即触发开场第 0 段音效与火花
+      const b0 = seq.beats[0];
+      if (b0) {
+        cinematicLastBeatRef.current = 0;
+        rendererRef.current?.triggerCinematicCue(b0.sfx, b0.sparkPos);
+        dispatchCinematicSound(b0.sfx);
+      }
+    },
+    []
+  );
+
+  const skipCinematic = useCallback(() => {
+    const mode = screenRef.current;
+    if (mode === 'intro') {
+      cinematicSeqRef.current = null;
+      setActiveCinematic(null);
+      setCinematicFrame(null);
+      setScreen('playing');
+    } else if (mode === 'outro') {
+      cinematicSeqRef.current = null;
+      setActiveCinematic(null);
+      setCinematicFrame(null);
+      setScreen('report');
+    }
+  }, []);
+
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
@@ -97,6 +148,47 @@ export default function App() {
 
       const curScreen = screenRef.current;
       const isPaused = pausedRef.current;
+
+      if (curScreen === 'intro' || curScreen === 'outro') {
+        const seq = cinematicSeqRef.current;
+        if (seq) {
+          cinematicElapsedRef.current += rawDt;
+          const frame = sampleCinematicFrame(seq, cinematicElapsedRef.current);
+
+          if (frame.beatIndex !== cinematicLastBeatRef.current) {
+            cinematicLastBeatRef.current = frame.beatIndex;
+            r.triggerCinematicCue(frame.beat.sfx, frame.beat.sparkPos);
+            dispatchCinematicSound(frame.beat.sfx);
+          }
+
+          soundEngine.syncAmbience({
+            active: true,
+            alarmActive: curScreen === 'intro' && frame.elapsedSec > 5.0,
+            nearestFireDist: frame.fireScale > 0.2 ? 4.5 : 14,
+            oxygen: curScreen === 'intro' && frame.eyelid > 0.15 ? 48 : 85,
+            movingSpeed: 0,
+            crouching: false,
+            spraying: false,
+            dt: rawDt,
+          });
+
+          r.render(simRef.current, rawDt, false, frame);
+
+          hudSyncAccum += rawDt;
+          if (hudSyncAccum >= 0.033) {
+            hudSyncAccum = 0;
+            setCinematicFrame(frame);
+          }
+
+          if (cinematicElapsedRef.current >= seq.durationSec) {
+            cinematicSeqRef.current = null;
+            setActiveCinematic(null);
+            setCinematicFrame(null);
+            setScreen(curScreen === 'intro' ? 'playing' : 'report');
+          }
+          return;
+        }
+      }
 
       if (curScreen === 'playing' && !isPaused) {
         const timeScale = r.feel.getTimeScale();
@@ -121,7 +213,6 @@ export default function App() {
             sprayHeld: k.spray || touchSprayRef.current,
           };
 
-          // 消费本步边沿动作与视角增量
           pulseRef.current.crouch = false;
           pulseRef.current.interact = false;
           pulseRef.current.testDoor = false;
@@ -140,9 +231,11 @@ export default function App() {
           if (next.finished) {
             releasePointerLock();
             const finalReport = buildFullReport(next);
+            const outroSeq = getOutroCaseCinematic(next, finalReport.metrics);
+            outroSeqRef.current = outroSeq;
             setReport(finalReport);
             setHudState(next);
-            setScreen('report');
+            beginCinematic(outroSeq, 'outro');
             break;
           }
         }
@@ -203,13 +296,12 @@ export default function App() {
       r.dispose();
       rendererRef.current = null;
     };
-  }, [releasePointerLock]);
+  }, [beginCinematic, releasePointerLock]);
 
   useEffect(() => {
     rendererRef.current?.setReduceMotion(reduceMotion);
   }, [reduceMotion]);
 
-  // FPS Pointer Lock 状态监听与自由鼠标视角输入
   useEffect(() => {
     const onPointerLockChange = () => {
       const locked = Boolean(mountRef.current && document.pointerLockElement === mountRef.current);
@@ -245,11 +337,20 @@ export default function App() {
       setHudState(fresh);
       setReport(null);
       setPaused(false);
-      setScreen('playing');
+      // 每次进入演练都播放 12 秒一镜到底 3D 火灾蔓延 + 惊醒开场导入（随时可按 Space 跳过！）
+      const introSeq = getIntroCinematic(id);
+      beginCinematic(introSeq, 'intro');
       void EMPTY_INPUT;
     },
-    [releasePointerLock]
+    [beginCinematic, releasePointerLock]
   );
+
+  const handleReplayCaseAnimation = useCallback(() => {
+    if (outroSeqRef.current) {
+      soundEngine.unlock();
+      beginCinematic(outroSeqRef.current, 'outro');
+    }
+  }, [beginCinematic]);
 
   const handleSelectScenario = useCallback((id: ScenarioId) => {
     setSelectedScenario(id);
@@ -270,6 +371,17 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
+      const mode = screenRef.current;
+
+      // 开场导入或案例复盘动画中：按 Space / Enter / Escape 一键跳过！
+      if ((mode === 'intro' || mode === 'outro') && !e.repeat) {
+        if (code === 'Space' || code === 'Enter' || code === 'Escape') {
+          e.preventDefault();
+          skipCinematic();
+          return;
+        }
+      }
+
       if (code === 'KeyW' || code === 'ArrowUp') keysRef.current.w = true;
       if (code === 'KeyS' || code === 'ArrowDown') keysRef.current.s = true;
       if (code === 'KeyA' || code === 'ArrowLeft') keysRef.current.a = true;
@@ -278,12 +390,12 @@ export default function App() {
       if (code === 'KeyE') keysRef.current.e = true;
       if (code === 'ShiftLeft' || code === 'ShiftRight') keysRef.current.shift = true;
       if (code === 'Space') {
-        if (screenRef.current === 'playing') e.preventDefault();
+        if (mode === 'playing') e.preventDefault();
         keysRef.current.spray = true;
       }
 
       if (e.repeat) return;
-      if (screenRef.current === 'playing') {
+      if (mode === 'playing') {
         if (code === 'KeyC' || code === 'ControlLeft') {
           pulseRef.current.crouch = true;
         } else if (code === 'KeyF') {
@@ -295,12 +407,11 @@ export default function App() {
         } else if (code === 'KeyP') {
           handleTogglePause();
         } else if (code === 'Escape') {
-          // 鼠标锁定时 Esc 只负责释放光标，不强弹暂停框；非锁定时切换暂停
           if (!document.pointerLockElement) {
             handleTogglePause();
           }
         }
-      } else if (screenRef.current === 'home' && code === 'Enter') {
+      } else if (mode === 'home' && code === 'Enter') {
         startScenario(selectedRef.current);
       }
       if (code === 'KeyM') handleToggleMute();
@@ -341,11 +452,10 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleToggleMute, handleTogglePause, startScenario]);
+  }, [handleToggleMute, handleTogglePause, skipCinematic, startScenario]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (screen !== 'playing' || paused) return;
-    // 桌面鼠标单击画布时自动尝试开启真 FPS 自由鼠标视角（失败或触屏则自动降级拖拽！）
     if (e.pointerType === 'mouse' && e.button === 0 && mountRef.current && !document.pointerLockElement) {
       try {
         const res = mountRef.current.requestPointerLock?.() as unknown as Promise<void> | undefined;
@@ -376,6 +486,9 @@ export default function App() {
 
   const handleBackHome = () => {
     releasePointerLock();
+    cinematicSeqRef.current = null;
+    setActiveCinematic(null);
+    setCinematicFrame(null);
     simRef.current = createInitialState(selectedScenario);
     setPaused(false);
     setReport(null);
@@ -391,7 +504,11 @@ export default function App() {
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         className={`absolute inset-0 w-full h-full touch-none ${
-          pointerLocked ? 'cursor-none' : 'cursor-crosshair'
+          screen === 'playing'
+            ? pointerLocked
+              ? 'cursor-none'
+              : 'cursor-crosshair'
+            : 'cursor-default'
         }`}
       />
 
@@ -400,6 +517,14 @@ export default function App() {
           selectedScenario={selectedScenario}
           onSelectScenario={handleSelectScenario}
           onStart={() => startScenario(selectedScenario)}
+        />
+      )}
+
+      {(screen === 'intro' || screen === 'outro') && activeCinematic && cinematicFrame && (
+        <CinematicOverlay
+          sequence={activeCinematic}
+          frame={cinematicFrame}
+          onSkip={skipCinematic}
         />
       )}
 
@@ -447,6 +572,7 @@ export default function App() {
           <ReportModal
             report={report}
             onReplay={() => startScenario(selectedScenario)}
+            onReplayCase={handleReplayCaseAnimation}
             onNextScenario={(nextId) => startScenario(nextId)}
             onBackHome={handleBackHome}
           />
@@ -454,6 +580,41 @@ export default function App() {
       )}
     </div>
   );
+}
+
+function dispatchCinematicSound(sfx?: CinematicSfxCue): void {
+  if (!sfx) return;
+  switch (sfx) {
+    case 'spark':
+      soundEngine.playSparkZap();
+      break;
+    case 'ignition':
+      soundEngine.playIgnitionWhoosh();
+      break;
+    case 'alarm':
+      soundEngine.playAlarmPull();
+      break;
+    case 'outage':
+      soundEngine.playPowerOutage();
+      break;
+    case 'cough':
+      soundEngine.playCough();
+      break;
+    case 'backdraft':
+      soundEngine.playBackdraft();
+      break;
+    case 'elevator':
+      soundEngine.playElevatorTrap();
+      break;
+    case 'siren':
+      soundEngine.playRescueSiren();
+      break;
+    case 'win_chime':
+      soundEngine.playWin();
+      break;
+    default:
+      break;
+  }
 }
 
 function dispatchEscapeSounds(state: SimState): void {

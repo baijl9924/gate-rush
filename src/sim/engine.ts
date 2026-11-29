@@ -88,7 +88,7 @@ function buildMysteryLayout(seed: number): {
         { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit', blockedByClutter: true },
       ],
       fires: [
-        { id: 'fire_mystery_east', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 1.95, intensity: 1.0, extinguishable: true },
+        { id: 'fire_mystery_east', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 2.35, intensity: 1.0, extinguishable: true },
       ],
       interactables: baseInteractables,
     };
@@ -587,13 +587,17 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       }
     }
 
-    // 贴近活跃明火造成热灼伤（必须灭火或绕行！）
+    // 贴近活跃明火造成剧烈热灼伤 + 全宽封路热浪阻挡（未用灭火器压制至 30% 以下前无法直接硬穿火海！）
     if (fire.intensity > 0.12) {
-      if (dist < Math.min(FIRE_PROXIMITY_RADIUS, fire.radius + 0.35)) {
+      if (fire.radius >= 2.2 && fire.intensity > 0.3 && Math.abs(p.z - fire.z) < 2.4 && Math.abs(p.x - fire.x) < 1.45) {
+        const pushDir = p.x >= fire.x ? 1 : -1;
+        p.x = fire.x + pushDir * 1.48;
+      }
+      if (dist < Math.min(FIRE_PROXIMITY_RADIUS, fire.radius + 0.45)) {
         p.health = Math.max(0, p.health - FIRE_HEAT_DPS * fire.intensity * dt);
-        if (state.tick % 24 === 0) {
+        if (state.tick % 20 === 0) {
           events.push({ type: 'burn', x: p.x, y: p.eyeY, z: p.z, label: '烈火灼伤！' });
-          pushToast(state, '前方烈火灼伤！不可硬闯！', 'rose', '使用走廊消防箱干粉灭火器(Space喷射)或绕行备用出口！', 2.4);
+          pushToast(state, '前方烈火封路剧烈灼伤！不可硬闯！', 'rose', '先取走廊消防箱干粉灭火器(F)，对准火焰根部按住 Space 扑灭！', 2.4);
         }
       }
     }

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Film,
   Home,
   RotateCcw,
   ShieldCheck,
@@ -18,6 +19,7 @@ import { FullEscapeReport } from '../sim/types';
 interface ReportModalProps {
   report: FullEscapeReport;
   onReplay: () => void;
+  onReplayCase?: () => void;
   onNextScenario: (nextId: ScenarioId) => void;
   onBackHome: () => void;
 }
@@ -25,6 +27,7 @@ interface ReportModalProps {
 export const ReportModal: React.FC<ReportModalProps> = ({
   report,
   onReplay,
+  onReplayCase,
   onNextScenario,
   onBackHome,
 }) => {
@@ -96,7 +99,19 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                     ? `成功脱险 · 规范分 ${metrics.survivalScore}/100`
                     : `演练遇险 · ${metrics.failReason}`}
                 </span>
-                <span className="text-xs font-mono text-slate-400">用时 {metrics.elapsedSec}s</span>
+                <div className="flex items-center gap-2">
+                  {onReplayCase && (
+                    <button
+                      type="button"
+                      onClick={onReplayCase}
+                      className="btn-hardware px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold text-[11px] inline-flex items-center gap-1"
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      重看案例动画
+                    </button>
+                  )}
+                  <span className="text-xs font-mono text-slate-400">用时 {metrics.elapsedSec}s</span>
+                </div>
               </div>
 
               <div>
