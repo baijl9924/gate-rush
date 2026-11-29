@@ -608,7 +608,12 @@ export class ThreeEscapeRenderer {
         p.z + shake.offsetZ
       );
       this.camera.rotation.order = 'YXZ';
-      this.camera.rotation.set(p.pitch, p.yaw, 0);
+      // 血氧低于 46% 时真实模拟缺氧眩晕头部微晃感（尊重减弱动效设置）
+      const dizzyRoll =
+        !this.reduceMotion && p.oxygen < 46
+          ? Math.sin(this.elapsedVisual * 2.3) * ((46 - p.oxygen) / 46) * 0.095
+          : 0;
+      this.camera.rotation.set(p.pitch, p.yaw, dizzyRoll);
 
       // 更新第一人称双手模型
       this.hands.wetTowelGroup.visible = p.hasWetTowel;

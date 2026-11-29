@@ -532,11 +532,6 @@ export default function App() {
     }
   }, [beginCinematic]);
 
-  const handleSelectScenario = useCallback((id: ScenarioId) => {
-    setSelectedScenario(id);
-    simRef.current = createInitialState(id);
-  }, []);
-
   const handleToggleMute = useCallback(() => {
     setMuted(soundEngine.toggleMute());
   }, []);
@@ -727,13 +722,7 @@ export default function App() {
         }`}
       />
 
-      {screen === 'home' && (
-        <StartScreen
-          selectedScenario={selectedScenario}
-          onSelectScenario={handleSelectScenario}
-          onStart={() => startScenario(selectedScenario)}
-        />
-      )}
+      {screen === 'home' && <StartScreen onStart={() => startScenario('corridor_escape')} />}
 
       {(screen === 'intro' || screen === 'outro') && activeCinematic && cinematicFrame && (
         <CinematicOverlay
@@ -793,9 +782,8 @@ export default function App() {
         >
           <ReportModal
             report={report}
-            onReplay={() => startScenario(selectedScenario)}
+            onReplay={() => startScenario('corridor_escape')}
             onReplayCase={handleReplayCaseAnimation}
-            onNextScenario={(nextId) => startScenario(nextId)}
             onBackHome={handleBackHome}
           />
         </Suspense>
@@ -833,6 +821,12 @@ function dispatchCinematicSound(sfx?: CinematicSfxCue): void {
       break;
     case 'elevator':
       soundEngine.playElevatorTrap();
+      break;
+    case 'faint_collapse':
+      soundEngine.playFaintCollapse();
+      break;
+    case 'faint_blackout':
+      soundEngine.playFaintBlackout();
       break;
     case 'siren':
       soundEngine.playRescueSiren();
@@ -874,6 +868,12 @@ function dispatchEscapeSounds(state: SimState): void {
         break;
       case 'roommate_stairwell_cue':
         soundEngine.playVoice('roommate_stairwell', 'direct', 0.96, true);
+        break;
+      case 'roommate_low_o2_warn':
+        soundEngine.playVoice('roommate_low_o2_warn', 'direct', 0.98, true);
+        break;
+      case 'roommate_low_o2_critical':
+        soundEngine.playVoice('roommate_low_o2_critical', 'direct', 1.0, true);
         break;
       case 'stairwell_enter':
         soundEngine.playDoorOpen();

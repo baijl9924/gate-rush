@@ -293,7 +293,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                         : 'text-slate-300'
                 }
               >
-                {p.crouching ? '● 低姿' : p.inSmoke ? '⚠ 站立吸烟·按C' : p.sprinting ? '⚡ 疾跑' : '○ 直立'}
+                {p.crouching ? '● 低姿' : p.inSmoke ? '⚠ 站立吸烟·速蹲低' : p.sprinting ? '⚡ 疾跑' : '○ 直立'}
               </span>
 
               {state.roommateWoken && (
@@ -411,16 +411,16 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
             <span className="text-[11px] font-bold text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
               {state.aimedFire.sprayingHit
-                ? '✓ 压制根部中… 按住 Space 别松手'
+                ? '✓ 压制火源根部中… 持续喷射别中断'
                 : p.hasExtinguisher
                   ? state.aimedFire.inRange
                     ? state.aimedFire.electricalLive
-                      ? '⚡ 带电火源！先拉总闸或持续按住 Space 压制'
-                      : '按住 Space 喷射灭火'
-                    : '靠近至 5m 内按住 Space 灭火'
+                      ? '⚡ 带电火源！先拉总闸断电再持续干粉压制'
+                      : '已进入射程 · 对准火焰根部持续喷射灭火'
+                    : '靠近至 5m 内对准火焰根部灭火'
                   : state.aimedFire.electricalLive
-                    ? '⚡ 带电电瓶起火！先拉北墙总闸+拿干粉灭火器（严禁泼水）'
-                    : '先取走廊干粉灭火器 (F)'}
+                    ? '⚡ 带电电瓶起火！先拉北墙总闸 + 取干粉灭火器（严禁泼水）'
+                    : '先取用走廊干粉灭火器'}
             </span>
           </div>
         )}
@@ -648,7 +648,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 className="btn-hardware w-full h-11 rounded-xl text-slate-400 hover:text-white text-sm font-semibold flex items-center justify-center gap-2"
               >
                 <Home className="w-4 h-4" />
-                返回场景选择
+                返回首页
               </button>
             </div>
           </div>

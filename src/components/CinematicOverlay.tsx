@@ -296,9 +296,11 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   }
 
   // =========================================================================
-  // 模式 3：演练结束后的真实校园火灾成功/失败案例 3D 复盘（case_replay）
+  // 模式 3：演练结束后的真实昏迷倒地警示 CG / 室外消防云梯获救大结局（case_replay）
   // =========================================================================
   const isWin = sequence.kind === 'outro_win';
+  const lidPct = Math.max(0, Math.min(52, eyelid * 52));
+  const tunnelAlpha = !isWin && frame.chokeExposure > 0.35 ? Math.min(0.92, (frame.chokeExposure - 0.3) * 1.35) : 0;
   const badgeTone = isWin
     ? 'border-emerald-400/60 bg-emerald-950/85 text-emerald-300'
     : 'border-rose-500/70 bg-rose-950/85 text-rose-300';
@@ -309,6 +311,38 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between overflow-hidden">
+      {/* 真实缺氧昏迷前光学失焦模糊 */}
+      {blurPx > 0.3 && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{ backdropFilter: `blur(${blurPx.toFixed(1)}px)` }}
+        />
+      )}
+
+      {/* 真实缺氧管状视野发黑（四周向瞳孔中心压暗收窄！） */}
+      {tunnelAlpha > 0.02 && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle at center, rgba(0,0,0,0) ${Math.max(8, 42 - tunnelAlpha * 34)}%, rgba(4,4,8,${tunnelAlpha.toFixed(2)}) 78%, rgba(0,0,0,0.98) 100%)`,
+          }}
+        />
+      )}
+
+      {/* 真实昏迷倒地沉重上下眼睑缓缓闭合至全黑 */}
+      {lidPct > 0.5 && (
+        <>
+          <div
+            className="fixed top-0 left-0 right-0 bg-black pointer-events-none"
+            style={{ height: `${lidPct}%`, boxShadow: '0 28px 56px rgba(0,0,0,0.98)' }}
+          />
+          <div
+            className="fixed bottom-0 left-0 right-0 bg-black pointer-events-none"
+            style={{ height: `${lidPct}%`, boxShadow: '0 -28px 56px rgba(0,0,0,0.98)' }}
+          />
+        </>
+      )}
+
       <div className="relative z-10 bg-gradient-to-b from-black/90 via-black/55 to-transparent px-4 sm:px-7 pt-4 pb-8 flex items-start justify-between gap-3">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">

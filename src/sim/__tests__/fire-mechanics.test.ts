@@ -356,4 +356,20 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s2.companion.callout).not.toContain('洗手台');
     expect(s2.events.some((e) => e.type === 'roommate_corridor_notowel')).toBe(true);
   });
+
+  it('roommate alerts player urgently at low O2 (<=62%) and critical hypoxia (<=34%) without raw key prompts', () => {
+    let s = createInitialState('corridor_escape');
+    s.companion.active = true;
+    s.player = { ...s.player, x: 2.0, z: 0.0, oxygen: 60 };
+    s = step(s, EMPTY_INPUT, FIXED_DT);
+    expect(s.roommateLowO2Warned).toBe(true);
+    expect(s.events.some((e) => e.type === 'roommate_low_o2_warn')).toBe(true);
+    expect(s.companion.callout).not.toMatch(/按\s*[CFTSL]/);
+
+    s.player = { ...s.player, oxygen: 30 };
+    s = step(s, EMPTY_INPUT, FIXED_DT);
+    expect(s.roommateCriticalO2Warned).toBe(true);
+    expect(s.events.some((e) => e.type === 'roommate_low_o2_critical')).toBe(true);
+    expect(s.companion.callout).toContain('缺氧');
+  });
 });

@@ -76,11 +76,25 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     sElev.elevatorTrapped = 1;
     expect(getOutroCaseCinematic(sElev, computeMetrics(sElev)).id).toBe('outro_fail_elevator');
 
-    // 3. Smoke asphyxia failure
-    const sSmoke = createInitialState('hot_door_detour');
+    // 3. Smoke asphyxia failure -> realistic first-person fainting collapse CG (blur, floor fall, sideways roll, full blackout eyelid)
+    const sSmoke = createInitialState('corridor_escape');
     sSmoke.finished = true;
     sSmoke.survived = false;
-    expect(getOutroCaseCinematic(sSmoke, computeMetrics(sSmoke)).id).toBe('outro_fail_smoke');
+    sSmoke.player = { ...sSmoke.player, x: 4.5, z: -0.1, eyeY: 1.62 };
+    const smokeOutro = getOutroCaseCinematic(sSmoke, computeMetrics(sSmoke));
+    expect(smokeOutro.id).toBe('outro_fail_smoke');
+    const collapseFrame = sampleCinematicFrame(smokeOutro, 4.35);
+    expect(collapseFrame.blurPx).toBeGreaterThanOrEqual(12);
+    expect(Math.abs(collapseFrame.camRoll)).toBeGreaterThan(0.8);
+    expect(collapseFrame.camPos.y).toBeLessThan(0.35);
+    expect(collapseFrame.eyelid).toBeGreaterThanOrEqual(0.95);
+
+    // 3.5 Electric water-shock failure -> dedicated electric shock collapse CG
+    const sElec = createInitialState('corridor_escape');
+    sElec.finished = true;
+    sElec.survived = false;
+    sElec.waterShocked = 1;
+    expect(getOutroCaseCinematic(sElec, computeMetrics(sElec)).id).toBe('outro_fail_electric');
 
     // 4. Shelter-in-place success (outdoor aerial ladder rescue finale + firefighter megaphone voice)
     const sShelterWin = createInitialState('shelter_in_place');

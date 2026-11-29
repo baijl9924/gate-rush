@@ -166,12 +166,11 @@ export function buildDormArchitecture(): {
   balconyGlassRight.position.set(0.69, 2.0, 9.82);
   group.add(balconyGlassRight);
 
-  // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 404 / 405）+ 真实中国高校宿舍楼生活道具（宿管公告栏、走廊饮水机、消火栓柜、踢脚线）
+  // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 404；405 已升级为真实可试温/轰燃高温起火门！）
   const fakeDormDoors = [
     { x: -7.5, z: 2.02, num: '401' },
     { x: 7.5, z: 2.02, num: '403' },
     { x: -9.5, z: -2.38, num: '404' },
-    { x: 9.5, z: -2.38, num: '405' },
   ];
   for (const fd of fakeDormDoors) {
     const tex = createDoorSurfaceTexture(fd.num, 'wood');
@@ -629,8 +628,13 @@ export interface DoorRig {
 export function createDoorMesh(door: DoorState): DoorRig {
   const pivot = new THREE.Group();
   const variant =
-    door.role === 'elevator' ? 'elevator' : door.role === 'dorm' ? 'wood' : 'fire_exit';
-  const tex = createDoorSurfaceTexture(door.role === 'dorm' ? '402' : door.label, variant);
+    door.role === 'elevator'
+      ? 'elevator'
+      : door.role === 'dorm' || door.role === 'hot_room'
+        ? 'wood'
+        : 'fire_exit';
+  const doorCode = door.role === 'dorm' ? '402' : door.role === 'hot_room' ? '405' : door.label;
+  const tex = createDoorSurfaceTexture(doorCode, variant);
 
   const panelW = door.width;
   const panelH = 2.24;

@@ -23,26 +23,26 @@ export function computeObjectives(state: SimState): ObjectiveStep[] {
 
   if (state.scenarioId === 'mystery_drill' && !dormTested) {
     return [
-      { id: 'obj_roommate', label: '叫醒 402 下铺熟睡室友 (F)', done: state.roommateWoken },
-      { id: 'obj_towel', label: '洗手台浸湿毛巾捂口鼻 (F)', done: state.player.hasWetTowel },
-      { id: 'obj_test402', label: '按 T 手背测 402 门温判断火情', done: false, critical: true },
+      { id: 'obj_roommate', label: '叫醒 402 下铺熟睡室友', done: state.roommateWoken },
+      { id: 'obj_towel', label: '洗手台浸湿毛巾捂口鼻', done: state.player.hasWetTowel },
+      { id: 'obj_test402', label: '手背试温 402 房门判断火情', done: false, critical: true },
     ];
   }
 
   if (showShelterSteps) {
     return [
-      { id: 'obj_test402', label: '按 T 测出 402 门体滚烫', done: dormTested, critical: !dormTested },
-      { id: 'obj_roommate', label: '叫醒下铺室友共同待援 (F)', done: state.roommateWoken },
-      { id: 'obj_towel', label: '东墙洗手台浸湿毛巾 (F)', done: state.player.hasWetTowel },
+      { id: 'obj_test402', label: '手背测出 402 门体滚烫', done: dormTested, critical: !dormTested },
+      { id: 'obj_roommate', label: '叫醒下铺室友共同待援', done: state.roommateWoken },
+      { id: 'obj_towel', label: '东墙洗手台浸湿毛巾', done: state.player.hasWetTowel },
       {
         id: 'obj_seal',
-        label: '湿毛巾严密封堵 402 门缝 (F)',
+        label: '湿毛巾严密封堵 402 门缝',
         done: Boolean(dormDoor?.sealedWithWetTowel),
         critical: state.player.hasWetTowel && !dormDoor?.sealedWithWetTowel,
       },
       {
         id: 'obj_119',
-        label: state.called119 ? '阳台挥手/晃手电引导云梯 (F)' : '南阳台开窗呼吸并呼救 119 (F)',
+        label: state.called119 ? '阳台挥手晃手电引导云梯' : '南阳台开窗呼吸并呼救 119',
         done: state.called119 && state.rescueTimerSec <= 0,
         critical: Boolean(dormDoor?.sealedWithWetTowel),
       },
@@ -51,13 +51,13 @@ export function computeObjectives(state: SimState): ObjectiveStep[] {
 
   const hasBreaker = state.interactables.some((it) => it.kind === 'breaker_box');
   return [
-    { id: 'obj_roommate', label: '叫醒 402 熟睡室友一起走 (F)', done: state.roommateWoken },
-    { id: 'obj_towel', label: '洗手台浸湿毛巾防毒烟 (F)', done: state.player.hasWetTowel },
-    { id: 'obj_test402', label: '按 T 测 402 门温并低姿(C)出廊', done: dormTested && Boolean(dormDoor?.isOpen || state.closedDoorBehind) },
+    { id: 'obj_roommate', label: '叫醒 402 下铺熟睡室友', done: state.roommateWoken },
+    { id: 'obj_towel', label: '洗手台浸湿毛巾防毒烟', done: state.player.hasWetTowel },
+    { id: 'obj_test402', label: '手背试温 402 房门并弯腰低姿出廊', done: dormTested && Boolean(dormDoor?.isOpen || state.closedDoorBehind) },
     ...(hasBreaker
-      ? [{ id: 'obj_breaker', label: '拉总闸断电 / 持干粉扑灭初火 (Space)', done: state.firesExtinguished > 0 }]
-      : [{ id: 'obj_ext', label: '拉火警 / 持干粉扑灭阻路初火 (Space)', done: state.firesExtinguished > 0 }]),
-    { id: 'obj_exit', label: '驰援 403 或避开陷阱冲入安全楼梯', done: state.survived, critical: true },
+      ? [{ id: 'obj_breaker', label: '拉断配电总闸并用干粉扑灭初火', done: state.firesExtinguished > 0 }]
+      : [{ id: 'obj_ext', label: '拉火警并用干粉扑灭阻路初火', done: state.firesExtinguished > 0 }]),
+    { id: 'obj_exit', label: '避开电梯与高温门，冲下防烟楼梯至 1F', done: state.survived, critical: true },
   ];
 }
 

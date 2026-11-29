@@ -23,22 +23,22 @@ export const INITIAL_SMOKE_Y = 2.65; // 初始烟雾天花板下沿
 export const MIN_SMOKE_Y = 1.08; // 烟雾最深下沉至 1.08m（弯腰 0.78m 始终位于相对清净空气层！）
 export const CLOSED_DOOR_SMOKE_FACTOR = 0.62; // 出廊后随手关门使浓烟下沉速率显著放缓
 
-// 生理血氧 / 体力与热伤害参数
+// 生理血氧 / 体力与热伤害参数（高临场致死压力：站立吸毒烟数秒即缺氧昏迷，违规操作立刻触发警示 CG！）
 export const MAX_OXYGEN = 100;
 export const MAX_HEALTH = 100;
-export const SMOKE_O2_DRAIN_STANDING = 9.2; // 站立直吸浓烟每秒掉氧（极快窒息！）
-export const SMOKE_O2_DRAIN_CROUCHING = 1.05; // 弯腰低姿极慢掉氧
-export const SPRINT_SMOKE_O2_MULTIPLIER = 1.4; // 浓烟中剧烈喘息疾跑加速吸入有毒 CO
-export const WET_TOWEL_SMOKE_REDUCTION = 0.45; // 湿毛巾捂口鼻使有毒烟气伤害降为 45%
+export const SMOKE_O2_DRAIN_STANDING = 16.5; // 站立直吸浓烟每秒剧烈掉氧（数秒即昏迷倒地！）
+export const SMOKE_O2_DRAIN_CROUCHING = 1.25; // 弯腰低姿慢速掉氧（配合湿毛巾安全撤离）
+export const SPRINT_SMOKE_O2_MULTIPLIER = 1.45; // 浓烟中剧烈喘息疾跑加速吸入有毒 CO
+export const WET_TOWEL_SMOKE_REDUCTION = 0.42; // 湿毛巾捂口鼻使有毒烟气伤害降为 42%
 export const CLEAN_AIR_O2_REGEN = 5.0; // 在阳台上风口/门缝封堵净气区缓慢回氧
 export const FIRE_PROXIMITY_RADIUS = 2.75; // 贴近明火灼伤半径（走廊全宽封路，不可贴墙硬冲！）
-export const FIRE_HEAT_DPS = 42.0; // 硬闯明火每秒剧烈热灼伤
-export const BACKDRAFT_HEALTH_DAMAGE = 36; // 未测门温强推高温门触发轰燃伤害
-export const BACKDRAFT_O2_DAMAGE = 20;
-export const ELEVATOR_TRAP_O2_PENALTY = 22; // 误乘火场电梯断电受困扣氧
+export const FIRE_HEAT_DPS = 68.0; // 硬闯明火每秒剧烈热灼伤（约 1.5s 致命）
+export const BACKDRAFT_HEALTH_DAMAGE = 100; // 未测门温强推滚烫高温门触发 600°C 轰燃瞬间致命 → 立即触发轰燃警示 CG！
+export const BACKDRAFT_O2_DAMAGE = 40;
+export const ELEVATOR_TRAP_O2_PENALTY = 100; // 误乘火场电梯断电困梯与烟囱毒烟倒灌致命 → 立即触发电梯陷阱 CG！
 export const ELEVATOR_TRAP_TIME_PENALTY = 15;
-export const WATER_ELECTRICAL_SHOCK_DAMAGE = 28; // 未断电直接泼水灭电器/电瓶火触发触电与爆闪灼伤！
-export const CEILING_DEBRIS_DAMAGE = 16; // 未躲开走廊受热坠落灯罩/火星砸伤
+export const WATER_ELECTRICAL_SHOCK_DAMAGE = 100; // 未断电直接泼水灭带电电瓶火触发强电弧触电致命 → 立即触发触电警示 CG！
+export const CEILING_DEBRIS_DAMAGE = 48; // 未躲开走廊受热坠落灯罩/火星重伤砸击
 
 // 干粉灭火器（PASS 提拔握压）与火势复燃
 export const EXTINGUISHER_MAX_AMMO = 100;

@@ -21,6 +21,8 @@ export type VoiceClipId =
   | 'roommate_crouch'
   | 'roommate_breaker'
   | 'roommate_stairwell'
+  | 'roommate_low_o2_warn'
+  | 'roommate_low_o2_critical'
   | 'neighbor_403_help'
   | 'neighbor_403_saved'
   | 'firefighter_win'
@@ -36,6 +38,7 @@ export class SoundEngine {
   private continuousInit = false;
   private fireGain: GainNode | null = null;
   private sprayGain: GainNode | null = null;
+  private tinnitusGain: GainNode | null = null;
 
   private readonly voiceCache = new Map<VoiceClipId, AudioBuffer>();
   private readonly voicePending = new Map<VoiceClipId, Promise<AudioBuffer | null>>();
@@ -84,6 +87,8 @@ export class SoundEngine {
         'roommate_crouch',
         'roommate_breaker',
         'roommate_stairwell',
+        'roommate_low_o2_warn',
+        'roommate_low_o2_critical',
         'neighbor_403_help',
         'neighbor_403_saved',
         'firefighter_win',
@@ -282,6 +287,16 @@ export class SoundEngine {
     spraySrc.connect(sFilter).connect(sGain).connect(ctx.destination);
     spraySrc.start();
     this.sprayGain = sGain;
+
+    // 真实缺氧耳鸣高频正弦波（血氧低于 42% 时悄然浮现，模拟真实昏迷前耳鸣眩晕感！）
+    const tinOsc = ctx.createOscillator();
+    tinOsc.type = 'sine';
+    tinOsc.frequency.value = 2680;
+    const tinGain = ctx.createGain();
+    tinGain.gain.value = 0.0001;
+    tinOsc.connect(tinGain).connect(ctx.destination);
+    tinOsc.start();
+    this.tinnitusGain = tinGain;
   }
 
   private silenceAll(): void {
@@ -289,6 +304,7 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     this.fireGain?.gain.setTargetAtTime(0.0001, now, 0.06);
     this.sprayGain?.gain.setTargetAtTime(0.0001, now, 0.05);
+    this.tinnitusGain?.gain.setTargetAtTime(0.0001, now, 0.08);
   }
 
   public syncAmbience(params: {
@@ -336,16 +352,19 @@ export class SoundEngine {
       }
     }
 
-    // 4. 紧张心跳声（血氧低于 68% 时自动加速！）
+    // 4. 紧张心跳声 + 真实缺氧高频耳鸣（血氧低于 68% 心跳加速，低于 42% 伴随渐强高频耳鸣！）
     if (params.oxygen < 68) {
       const rate = 0.42 + (params.oxygen / 68) * 0.5;
       this.heartTimer -= dt;
       if (this.heartTimer <= 0) {
         this.heartTimer = rate;
-        this.playTone(72, 42, 0.09, 'sine', 0.085, 0);
-        this.playTone(62, 38, 0.11, 'sine', 0.065, 0.14);
+        const lowBoost = params.oxygen < 36 ? 1.45 : 1.0;
+        this.playTone(72, 42, 0.09, 'sine', 0.085 * lowBoost, 0);
+        this.playTone(62, 38, 0.11, 'sine', 0.065 * lowBoost, 0.14);
       }
     }
+    const tinVol = params.oxygen < 42 ? Math.pow((42 - params.oxygen) / 42, 1.4) * 0.024 : 0.0001;
+    this.tinnitusGain?.gain.setTargetAtTime(tinVol, now, 0.12);
 
     // 5. 脚步声
     if (params.movingSpeed > 0.5) {
@@ -538,6 +557,23 @@ export class SoundEngine {
   public playWechatPing(): void {
     this.playTone(1046, 1396, 0.07, 'sine', 0.055, 0);
     this.playTone(138, 126, 0.1, 'triangle', 0.055, 0.03);
+  }
+
+  public playFaintCollapse(): void {
+    // 真实昏迷前高频耳鸣 + 重沉加速心跳 + 双腿失力闷响！
+    this.playTone(2720, 2450, 2.2, 'sine', 0.028, 0);
+    this.playTone(74, 38, 0.16, 'sine', 0.13, 0.05);
+    this.playTone(62, 34, 0.18, 'sine', 0.11, 0.24);
+    this.playTone(68, 36, 0.2, 'sine', 0.12, 0.78);
+    this.playTone(56, 30, 0.22, 'sine', 0.095, 1.02);
+  }
+
+  public playFaintBlackout(): void {
+    // 身体重重砸在瓷砖地板的闷响 + 逐渐远去的微弱心跳与静默！
+    this.playTone(115, 34, 0.28, 'triangle', 0.15, 0);
+    this.playTone(2480, 1800, 1.5, 'sine', 0.02, 0.05);
+    this.playTone(54, 28, 0.26, 'sine', 0.075, 0.45);
+    this.playTone(46, 24, 0.32, 'sine', 0.045, 1.25);
   }
 
   public playWin(): void {

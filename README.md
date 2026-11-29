@@ -47,17 +47,17 @@
 
 ## 实机演练画面
 
-| 实拍 PBR 材质首页 · 4 大火情剧本 | 走廊实景 · 真实地砖法线、403 求救与电器火博弈 |
+| 精简单一旗舰场景首页 · PBR 实景走廊 | 走廊暗场光影 · 实时软阴影与菲涅尔手电光柱 |
 |---|---|
-| ![首页 PBR 实景](./docs/screenshots/01-home-pbr.png) | ![走廊 PBR 与防穿模实景](./docs/screenshots/02-corridor-pbr.png) |
+| ![首页 PBR 实景](./docs/screenshots/01-home-pbr.png) | ![走廊 PBR 与暗场光影](./docs/screenshots/02-corridor-pbr.png) |
 
-| 4F → 1F 3D 混凝土下行防烟楼梯间与推杆逃生门 | 室外夜空校园广场 · 3D 消防云梯车获救大结局动画 |
+| 4F → 1F 3D 混凝土下行防烟楼梯间与推杆逃生门 | 室外夜空校园广场 · 3D 消防云梯车获救大结局 |
 |---|---|
 | ![3D 下行防烟楼梯间](./docs/screenshots/03-stairwell-3d.png) | ![室外 3D 消防车大结局](./docs/screenshots/04-outro-firetruck.png) |
 
-| 纸质《4F 火场勘验档案》含 4F→1F 轨迹蓝图与实拍消防横幅 | 凌晨 02:14 歪躺床头 + 宿舍微信群炸屏惊醒导入 |
+| 纸质《4F→1F 火场勘验档案》与实景消防横幅 | 第一视角真实昏迷倒地 CG（模糊·管状黑视·侧倾闭眼） |
 |---|---|
-| ![勘验档案与实景照片](./docs/screenshots/05-report-dossier.png) | ![02:14 枕边手机惊醒](./docs/screenshots/09-intro-wakeup-eyelids.png) |
+| ![勘验档案与实景照片](./docs/screenshots/05-report-dossier.png) | ![第一视角昏迷倒地 CG](./docs/screenshots/06-faint-collapse-cg.png) |
 
 ---
 

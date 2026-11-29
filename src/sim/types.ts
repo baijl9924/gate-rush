@@ -63,7 +63,7 @@ export interface DoorState {
   axis: 'x' | 'z';
   isHot: boolean;
   hotTempC: number;
-  role: 'dorm' | 'east_exit' | 'west_exit' | 'elevator';
+  role: 'dorm' | 'east_exit' | 'west_exit' | 'elevator' | 'hot_room';
   blockedByClutter?: boolean;
   tested: boolean;
   openProgress: number; // 0=闭合, 1=敞开
@@ -161,6 +161,8 @@ export type SimEventType =
   | 'roommate_crouch_cue'
   | 'roommate_breaker_cue'
   | 'roommate_stairwell_cue'
+  | 'roommate_low_o2_warn'
+  | 'roommate_low_o2_critical'
   | 'neighbor_plea'
   | 'neighbor_warned'
   | 'stairwell_enter'
@@ -270,6 +272,8 @@ export interface SimState {
   roommateCrouchVoiced: boolean;
   roommateBreakerVoiced: boolean;
   roommateStairwellVoiced: boolean;
+  roommateLowO2Warned: boolean;
+  roommateCriticalO2Warned: boolean;
   enteredStairwell: boolean;
   waterShocked: number;
   closedDoorBehind: boolean;

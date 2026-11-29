@@ -3,14 +3,13 @@ import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
   Check,
-  ChevronRight,
   Copy,
   Download,
   Film,
   Home,
   RotateCcw,
 } from 'lucide-react';
-import { getScenarioConfig, SCENARIOS, ScenarioId } from '../config/scenarios';
+import { getScenarioConfig } from '../config/scenarios';
 import { renderEscapeReportDataUrl } from '../render/reportCardCanvas';
 import { FullEscapeReport } from '../sim/types';
 
@@ -18,7 +17,6 @@ interface ReportModalProps {
   report: FullEscapeReport;
   onReplay: () => void;
   onReplayCase?: () => void;
-  onNextScenario: (nextId: ScenarioId) => void;
   onBackHome: () => void;
 }
 
@@ -26,7 +24,6 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   report,
   onReplay,
   onReplayCase,
-  onNextScenario,
   onBackHome,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -34,9 +31,6 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const posterDataUrl = useMemo(() => renderEscapeReportDataUrl(report), [report]);
   const { metrics, decisions, missedPoints, coachingSummary } = report;
   const cfg = getScenarioConfig(metrics.scenarioId);
-
-  const currentIdx = SCENARIOS.findIndex((s) => s.id === metrics.scenarioId);
-  const nextScenario = SCENARIOS[(currentIdx + 1) % SCENARIOS.length];
 
   useEffect(() => {
     if (metrics.survived) {
@@ -218,30 +212,22 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={onReplay}
-                  className="btn-hardware h-10 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-900 font-bold text-xs flex items-center justify-center gap-1"
+                  className="btn-hardware h-10 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs flex items-center justify-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  再练一次
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNextScenario(nextScenario.id)}
-                  className="btn-hardware h-10 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs flex items-center justify-center gap-1"
-                >
-                  <span>下一场景</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  {metrics.survived ? '再练一次（冲击满分）' : '立即重练（规避致命失误）'}
                 </button>
                 <button
                   type="button"
                   onClick={onBackHome}
-                  className="btn-hardware h-10 rounded-xl bg-stone-200/70 hover:bg-stone-300 text-stone-700 font-bold text-xs flex items-center justify-center gap-1"
+                  className="btn-hardware h-10 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold text-xs flex items-center justify-center gap-1.5"
                 >
                   <Home className="w-3.5 h-3.5" />
-                  换场景
+                  返回首页
                 </button>
               </div>
             </div>

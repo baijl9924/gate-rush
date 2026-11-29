@@ -185,6 +185,8 @@ export function createInitialState(
     roommateCrouchVoiced: false,
     roommateBreakerVoiced: false,
     roommateStairwellVoiced: false,
+    roommateLowO2Warned: false,
+    roommateCriticalO2Warned: false,
     enteredStairwell: false,
     waterShocked: 0,
     closedDoorBehind: false,
@@ -301,8 +303,8 @@ function recordDecision(state: SimState, rec: Omit<DecisionRecord, 'timeSec'>): 
   });
 }
 
-function pushCompanionCallout(state: SimState, text: string, ttl = 3.4): void {
-  if (!state.companion.active || state.companion.calloutTtl > 0.2) return;
+function pushCompanionCallout(state: SimState, text: string, ttl = 3.4, urgent = false): void {
+  if (!state.companion.active || (!urgent && state.companion.calloutTtl > 0.2)) return;
   state.companion.callout = text;
   state.companion.calloutTtl = ttl;
 }
@@ -489,7 +491,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       state,
       '⚡ 线路过载跳闸断电！手机手电已自动点亮',
       'amber',
-      '按 L 可开关手电 · 紧跟贴地荧光绿安全出口撤离',
+      '借手电光束紧跟贴地荧光绿安全出口撤离',
       4.2
     );
     events.push({ type: 'power_outage', x: p.x, y: p.eyeY, z: p.z, label: '走廊跳闸断电' });
@@ -628,7 +630,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       if (!state.roommateCorridorChecked) {
         state.roommateCorridorChecked = true;
         if (!p.hasWetTowel && !p.crouching) {
-          pushCompanionCallout(state, '室友：“已经出走廊了，咱们没带湿毛巾，千万按 C 压低身子贴墙走！”', 3.6);
+          pushCompanionCallout(state, '室友：“已经出走廊了，咱们没带湿毛巾，千万弯腰压低身子贴墙走！”', 3.6);
           events.push({ type: 'roommate_corridor_notowel', x: c.x, y: 1.1, z: c.z, label: '室友提醒低姿避烟' });
         }
       }
@@ -636,11 +638,26 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
 
     if (state.enteredStairwell && !state.roommateStairwellVoiced) {
       state.roommateStairwellVoiced = true;
-      pushCompanionCallout(state, '室友：“进防烟楼梯间了！拉紧扶手，一口气冲到 1F 安全门！”', 3.6);
+      pushCompanionCallout(state, '室友：“进防烟楼梯间了！拉紧扶手，一口气冲到 1F 安全门！”', 3.6, true);
       events.push({ type: 'roommate_stairwell_cue', x: c.x, y: 1.1, z: c.z, label: '室友提醒冲下楼梯' });
+    } else if (!state.roommateCriticalO2Warned && p.oxygen <= 34) {
+      state.roommateCriticalO2Warned = true;
+      pushCompanionCallout(state, '室友：“坚持住！！快缺氧昏迷了！顺着贴地绿色安全出口灯冲出去！”', 4.2, true);
+      events.push({ type: 'roommate_low_o2_critical', x: c.x, y: 1.1, z: c.z, label: '室友重度缺氧急呼' });
+    } else if (!state.roommateLowO2Warned && p.oxygen <= 62) {
+      state.roommateLowO2Warned = true;
+      pushCompanionCallout(
+        state,
+        p.crouching
+          ? '室友：“咳咳！浓烟太呛血氧掉得好快！别猛跑喘气，稳住低姿快撤！”'
+          : '室友：“咳咳！烟太毒血氧掉得好快！赶紧弯腰贴地走！”',
+        3.8,
+        true
+      );
+      events.push({ type: 'roommate_low_o2_warn', x: c.x, y: 1.1, z: c.z, label: '室友提醒浓烟缺氧' });
     } else if (p.inSmoke && !p.crouching && !state.roommateCrouchVoiced) {
       state.roommateCrouchVoiced = true;
-      pushCompanionCallout(state, '室友：“咳咳！上面全是黑烟，快按 C 弯腰贴地走！”', 3.4);
+      pushCompanionCallout(state, '室友：“咳咳！上面全是黑烟，快弯腰压低身子贴地走！”', 3.4, true);
       events.push({ type: 'roommate_crouch_cue', x: c.x, y: 1.1, z: c.z, label: '室友催促弯腰' });
     } else if (
       !state.breakerCut &&
@@ -759,13 +776,13 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     p.oxygen = Math.max(0, p.oxygen - baseDrain * sprintMult * towelFactor * dt);
     if (!p.crouching && state.coughCooldown <= 0) {
       state.coughCooldown = 2.6;
-      events.push({ type: 'cough', x: p.x, y: p.eyeY, z: p.z, label: '浓烟呛咳！快按 C 弯腰低姿！' });
+      events.push({ type: 'cough', x: p.x, y: p.eyeY, z: p.z, label: '浓烟呛咳！快弯腰低姿贴地！' });
       if (!state.toast) {
         pushToast(
           state,
           p.sprinting ? '浓烟中疾跑喘息！血氧狂掉' : '浓烟呛咳！血氧骤降',
           'rose',
-          '立刻按 C 弯腰低姿贴地',
+          '立刻弯腰低姿贴地，避开上方剧毒浓烟',
           2.6
         );
       }
@@ -845,7 +862,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
         p.health = Math.max(0, p.health - FIRE_HEAT_DPS * fire.intensity * dt);
         if (state.tick % 20 === 0) {
           events.push({ type: 'burn', x: p.x, y: p.eyeY, z: p.z, label: '烈火灼伤！' });
-          pushToast(state, '烈火封路不可硬闯！', 'rose', '用走廊干粉灭火器(Space)扑灭后再通过', 2.4);
+          pushToast(state, '烈火封路不可硬闯！', 'rose', '用走廊干粉灭火器扑灭明火后再通过', 2.4);
         }
       }
     }
@@ -992,8 +1009,8 @@ function handleTestDoor(state: SimState, door: DoorState, events: SimEvent[]): v
       z: door.z,
     });
     const sub = door.blockedByClutter
-      ? '门体未过热，但通道堆满杂物，按 F 确认是否推得开'
-      : '门温正常，按 F 打开后切记弯腰低姿(C)';
+      ? '门体未过热，但门后似乎堆满杂物'
+      : '门温正常，开门后切记弯腰低姿前行';
     pushToast(state, `门温 ${door.hotTempC}°C · 未过热`, 'emerald', sub, 3.0);
     events.push({ type: 'door_test_cool', x: door.x, y: 1.2, z: door.z, label: '门温正常安全' });
   }
@@ -1026,7 +1043,7 @@ function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]
 
   if (door.role === 'elevator') {
     state.elevatorTrapped += 1;
-    p.oxygen = Math.max(5, p.oxygen - ELEVATOR_TRAP_O2_PENALTY);
+    p.oxygen = Math.max(0, p.oxygen - ELEVATOR_TRAP_O2_PENALTY);
     state.remainingSec = Math.max(5, state.remainingSec - ELEVATOR_TRAP_TIME_PENALTY);
     recordDecision(state, {
       id: 'fatal_elevator',
@@ -1124,7 +1141,7 @@ function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]
     state,
     `已推开 ${door.label}`,
     'cyan',
-    door.role === 'dorm' ? '按 C 弯腰低姿前进（出廊后回身按 F 可关门阻烟）' : '跨入安全疏散楼梯',
+    door.role === 'dorm' ? '保持弯腰低姿前进，出廊后记得回身随手关门阻烟' : '跨入安全疏散楼梯',
     2.8
   );
   events.push({ type: 'door_open', x: door.x, y: 1.2, z: door.z, label: `打开 ${door.label}` });
@@ -1165,14 +1182,14 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
       );
       events.push({ type: 'wake_roommate_hot', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
     } else if (p.hasWetTowel) {
-      state.companion.callout = '室友：“你已经浸湿毛巾了！太稳了，快按 T 试 402 门温，咱们马上撤！”';
+      state.companion.callout = '室友：“你已经浸湿毛巾了！太稳了，快用手背试一下 402 门温，咱们马上撤！”';
       state.companion.calloutTtl = 3.6;
-      pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '去 402 门前按 T 试门温，安全后低姿出廊', 3.4);
+      pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '去 402 门前手背试温，确认安全后弯腰低姿出廊', 3.4);
       events.push({ type: 'wake_roommate_ready', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
     } else {
       state.companion.callout = '室友：“我起来了！快去东墙洗手台浸湿毛巾，我紧跟着你！”';
       state.companion.calloutTtl = 3.8;
-      pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '去东墙洗手台浸湿毛巾，再按 T 测 402 门温', 3.4);
+      pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '先去东墙洗手台浸湿毛巾，再用手背试 402 门温', 3.4);
       events.push({ type: 'wake_roommate', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
     }
     return;
@@ -1277,14 +1294,14 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
     if (state.companion.active && state.companion.callout && state.companion.callout.includes('毛巾')) {
       state.companion.callout = doorKnownHot
         ? '室友：“毛巾浸湿了！快去封堵 402 门缝退守阳台！”'
-        : '室友：“毛巾湿好了！去 402 门口先按 T 试门温！”';
+        : '室友：“毛巾湿好了！去 402 门口先用手背试门温！”';
       state.companion.calloutTtl = 2.8;
     }
     pushToast(
       state,
       '已装备湿毛巾',
       'emerald',
-      doorKnownHot ? '回 402 门前按 F 用湿毛巾封堵门缝' : '靠近 402 房门先按 T 试门温',
+      doorKnownHot ? '回 402 门前用湿毛巾封堵门缝' : '靠近 402 房门先用手背试门温',
       3.0
     );
     events.push({ type: 'wet_towel', x: it.x, y: it.y, z: it.z, label: '装备湿毛巾' });
@@ -1319,7 +1336,13 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
       x: it.x,
       z: it.z,
     });
-    pushToast(state, '已提起干粉灭火器', 'cyan', '先拉总闸断电再按住 Space 压制电瓶火根部', 3.4);
+    pushToast(
+      state,
+      '已提起干粉灭火器',
+      'cyan',
+      state.breakerCut ? '对准明火根部持续喷射压制，避免余火复燃' : '先拉北墙总闸断电，再对准电瓶火根部持续扫射',
+      3.4
+    );
     events.push({ type: 'pickup_extinguisher', x: it.x, y: it.y, z: it.z, label: '装备干粉灭火器' });
     return;
   }
