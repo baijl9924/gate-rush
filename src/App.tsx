@@ -55,6 +55,8 @@ export default function App() {
   const cinematicSeqRef = useRef<CinematicSequence | null>(null);
   const cinematicElapsedRef = useRef(0);
   const cinematicLastBeatRef = useRef(-1);
+  const cinematicLastMsgCountRef = useRef(0);
+  const cinematicPaSpokenRef = useRef(false);
   const outroSeqRef = useRef<CinematicSequence | null>(null);
 
   screenRef.current = screen;
@@ -95,14 +97,16 @@ export default function App() {
 
   const beginCinematic = useCallback(
     (seq: CinematicSequence, targetMode: 'intro' | 'outro') => {
+      soundEngine.cancelPA();
       cinematicSeqRef.current = seq;
       cinematicElapsedRef.current = 0;
       cinematicLastBeatRef.current = -1;
+      cinematicLastMsgCountRef.current = 0;
+      cinematicPaSpokenRef.current = false;
       const firstFrame = sampleCinematicFrame(seq, 0);
       setActiveCinematic(seq);
       setCinematicFrame(firstFrame);
       setScreen(targetMode);
-      // 立即触发开场第 0 段音效与火花
       const b0 = seq.beats[0];
       if (b0) {
         cinematicLastBeatRef.current = 0;
@@ -114,6 +118,7 @@ export default function App() {
   );
 
   const skipCinematic = useCallback(() => {
+    soundEngine.cancelPA();
     const mode = screenRef.current;
     if (mode === 'intro') {
       cinematicSeqRef.current = null;
@@ -159,6 +164,27 @@ export default function App() {
             cinematicLastBeatRef.current = frame.beatIndex;
             r.triggerCinematicCue(frame.beat.sfx, frame.beat.sparkPos);
             dispatchCinematicSound(frame.beat.sfx);
+          }
+
+          // 凌晨枕边手机微信群消息逐条弹出时，同步触发贴床震动与微信提示音！
+          if (seq.phoneMessages && seq.phoneMessages.length > 0) {
+            const visibleCount = seq.phoneMessages.filter((m) => frame.elapsedSec >= m.atSec).length;
+            if (visibleCount > cinematicLastMsgCountRef.current) {
+              cinematicLastMsgCountRef.current = visibleCount;
+              if (visibleCount === 1) soundEngine.playPhoneVibrate();
+              else soundEngine.playWechatPing();
+            }
+          }
+
+          // 触发楼道应急中文广播语音（每场播一次，静音/跳过自动中止）
+          if (
+            seq.paVoiceText &&
+            seq.paVoiceAtSec !== undefined &&
+            !cinematicPaSpokenRef.current &&
+            frame.elapsedSec >= seq.paVoiceAtSec
+          ) {
+            cinematicPaSpokenRef.current = true;
+            soundEngine.speakEmergencyPA(seq.paVoiceText);
           }
 
           soundEngine.syncAmbience({
@@ -590,6 +616,12 @@ function dispatchCinematicSound(sfx?: CinematicSfxCue): void {
       break;
     case 'ignition':
       soundEngine.playIgnitionWhoosh();
+      break;
+    case 'cctv_static':
+      soundEngine.playCctvStatic();
+      break;
+    case 'phone_vibrate':
+      soundEngine.playPhoneVibrate();
       break;
     case 'alarm':
       soundEngine.playAlarmPull();

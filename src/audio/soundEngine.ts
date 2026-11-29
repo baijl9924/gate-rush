@@ -47,7 +47,10 @@ export class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
-    if (this.muted) this.silenceAll();
+    if (this.muted) {
+      this.silenceAll();
+      this.cancelPA();
+    }
     return this.muted;
   }
 
@@ -321,6 +324,48 @@ export class SoundEngine {
   public playCeilingCrash(): void {
     this.playTone(180, 40, 0.32, 'sawtooth', 0.14, 0);
     this.playTone(620, 180, 0.22, 'square', 0.08, 0.03);
+  }
+
+  public playCctvStatic(): void {
+    // 监控信号受热中断瞬间的刺耳短促电流雪花噪点
+    this.playTone(2400, 140, 0.14, 'sawtooth', 0.085, 0);
+    this.playTone(880, 60, 0.2, 'square', 0.06, 0.06);
+  }
+
+  public playPhoneVibrate(): void {
+    // 凌晨手机贴在木床板上的逼真双连震动（嗡—嗡—）+ 微信清脆提示音！
+    this.playTone(138, 128, 0.14, 'sawtooth', 0.07, 0);
+    this.playTone(138, 128, 0.14, 'sawtooth', 0.07, 0.19);
+    this.playTone(1175, 1568, 0.085, 'sine', 0.065, 0.02);
+  }
+
+  public playWechatPing(): void {
+    this.playTone(1046, 1396, 0.07, 'sine', 0.055, 0);
+    this.playTone(138, 126, 0.1, 'triangle', 0.055, 0.03);
+  }
+
+  public speakEmergencyPA(text: string): void {
+    if (this.muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'zh-CN';
+      utter.rate = 1.15;
+      utter.pitch = 1.02;
+      utter.volume = 0.72;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // 浏览器禁用语音合成时静默降级，纯靠 WebAudio 与视觉呈现
+    }
+  }
+
+  public cancelPA(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
   }
 
   public playWin(): void {

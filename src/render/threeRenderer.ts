@@ -442,7 +442,7 @@ export class ThreeEscapeRenderer {
       }
     }
 
-    // 7. 摄像机位置与第一人称视角（支持电影过场运镜 / 首页巡航 / 实战真第一人称）
+    // 7. 摄像机位置与第一人称视角（支持电影过场运镜与歪头翻身滚转 / 首页巡航 / 实战真第一人称）
     if (cinematic) {
       this.hands.root.visible = false;
       const tr = this.reduceMotion ? 0 : cinematic.tremble * 0.055;
@@ -450,6 +450,9 @@ export class ThreeEscapeRenderer {
       const jy = Math.cos(this.elapsedVisual * 17.3) * tr * 0.8 + shake.offsetY;
       this.camera.position.set(cinematic.camPos.x + jx, cinematic.camPos.y + jy, cinematic.camPos.z + shake.offsetZ);
       this.camera.lookAt(cinematic.lookAt.x, cinematic.lookAt.y, cinematic.lookAt.z);
+      if (cinematic.camRoll !== 0 && !this.reduceMotion) {
+        this.camera.rotateZ(cinematic.camRoll);
+      }
       this.chokeMat.uniforms.uTime.value = this.elapsedVisual;
       this.chokeMat.uniforms.uSmokeExposure.value = cinematic.chokeExposure;
       this.chokeMat.uniforms.uDangerPulse.value = Math.max(this.dangerPulse, cinematic.dangerPulse);

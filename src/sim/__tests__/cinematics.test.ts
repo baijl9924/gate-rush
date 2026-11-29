@@ -27,17 +27,29 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     }
   });
 
-  it('Scenario 1 intro animates fire ignition from spark to blazing flame and includes wake-up blink', () => {
+  it('Scenario 1 intro transitions from CCTV ignition into sideways blurred 02:14 WeChat lock-screen wake-up', () => {
     const seq = getIntroCinematic('corridor_escape');
     const t0 = sampleCinematicFrame(seq, 0);
-    const tMid = sampleCinematicFrame(seq, 5.8);
-    const tWake = sampleCinematicFrame(seq, 6.4);
+    const tCctvEnd = sampleCinematicFrame(seq, 3.8);
+    const tWake = sampleCinematicFrame(seq, 4.15);
+    const tPhone = sampleCinematicFrame(seq, 7.5);
     const tEnd = sampleCinematicFrame(seq, seq.durationSec);
 
+    expect(t0.visualMode).toBe('cctv');
     expect(t0.fireScale).toBeLessThan(0.15);
-    expect(tMid.fireScale).toBeGreaterThan(0.9);
-    expect(tWake.eyelid).toBeGreaterThan(0.8);
-    expect(tEnd.eyelid).toBe(0);
+    expect(tCctvEnd.fireScale).toBeGreaterThan(0.9);
+    expect(tCctvEnd.staticNoise).toBeGreaterThan(0.5);
+
+    expect(tWake.visualMode).toBe('wakeup_phone');
+    expect(tWake.eyelid).toBeGreaterThan(0.7);
+    expect(tWake.camRoll).toBeGreaterThan(0.2);
+    expect(tWake.blurPx).toBeGreaterThan(5);
+
+    expect(tPhone.visualMode).toBe('wakeup_phone');
+    expect(tPhone.eyelid).toBe(0);
+    expect(seq.phoneMessages?.length).toBeGreaterThanOrEqual(3);
+    expect(tEnd.camRoll).toBe(0);
+    expect(tEnd.blurPx).toBe(0);
   });
 
   it('Scenario 4 (mystery_drill) intro stays strictly inside Dorm 402 (z > 2.2) to guarantee zero corridor spoilers', () => {

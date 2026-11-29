@@ -1,5 +1,14 @@
 import React from 'react';
-import { AlertTriangle, FastForward, Film, ShieldCheck } from 'lucide-react';
+import {
+  AlertTriangle,
+  BatteryMedium,
+  FastForward,
+  Film,
+  Flashlight,
+  MessageSquareWarning,
+  ShieldCheck,
+  Wifi,
+} from 'lucide-react';
 import { CinematicSequence, SampledCinematicFrame } from '../config/cinematics';
 
 interface CinematicOverlayProps {
@@ -9,81 +18,285 @@ interface CinematicOverlayProps {
 }
 
 /**
- * 实时 3D 电影一镜到底过场遮罩：
- * - 上下电影黑边 + 第一人称睡梦惊醒“真实眨眼眼睑”遮罩
- * - 左上角凌晨监控/案例复盘 REC 时间戳
- * - 底部纪实字幕 + 真实高校消防数据卡片 + 随时可按 Space 跳过
+ * 全沉浸三态电影过场遮罩：
+ * 1. `cctv`：4F 楼道闭路监控实拍（CRT 扫描线 + 取景十字 + 受热断讯 `SIGNAL LOST` 噪点，绝无说教弹窗！）
+ * 2. `wakeup_phone`：凌晨枕边手机亮屏 + 宿舍微信群实时炸屏 + 模糊睁眼 + 交互式「抓起手机翻身下床」
+ * 3. `case_replay`：演练结束后的真实高校火灾成功/失败案例 3D 复盘
  */
 export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   sequence,
   frame,
   onSkip,
 }) => {
-  const { beat, eyelid, progress } = frame;
-  const isWin = sequence.kind === 'outro_win';
-  const isFail = sequence.kind === 'outro_fail';
+  const { beat, visualMode, eyelid, blurPx, staticNoise, progress, elapsedSec } = frame;
 
+  // =========================================================================
+  // 模式 1：真实 4F 宿舍楼道闭路监控视角（CCTV）
+  // =========================================================================
+  if (visualMode === 'cctv') {
+    const signalLost = staticNoise > 0.65;
+    return (
+      <div className="fixed inset-0 z-30 pointer-events-none select-none overflow-hidden">
+        {/* CRT 细扫描线 + 微绿暗角监控滤镜 */}
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(0,0,0,0.22) 0px, rgba(0,0,0,0.22) 1px, transparent 1px, transparent 3px)',
+            boxShadow: 'inset 0 0 120px rgba(0,0,0,0.82)',
+          }}
+        />
+
+        {/* 受热过载信号干扰闪雪花 */}
+        {staticNoise > 0.1 && (
+          <div
+            className="fixed inset-0 pointer-events-none flex items-center justify-center"
+            style={{
+              backgroundColor: `rgba(12, 16, 22, ${staticNoise * 0.58})`,
+              backgroundImage:
+                'repeating-linear-gradient(90deg, rgba(255,255,255,0.08) 0px, rgba(0,0,0,0.18) 2px, transparent 4px)',
+            }}
+          >
+            {signalLost && (
+              <div className="px-5 py-2.5 border-2 border-red-500/90 bg-black/85 font-mono text-center animate-pulse">
+                <div className="text-red-400 font-black text-lg tracking-[0.25em]">
+                  NO SIGNAL // 信号中断
+                </div>
+                <div className="text-[11px] text-slate-300 mt-0.5">
+                  {beat.cameraLabel ?? 'CAM-04F'} · 高温浓烟致线路离线
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 监控取景框四角括号 */}
+        <div className="fixed inset-6 sm:inset-10 pointer-events-none">
+          <div className="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-white/60" />
+          <div className="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-white/60" />
+          <div className="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-white/60" />
+          <div className="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-white/60" />
+        </div>
+
+        {/* 左上监控通道与红点 REC + 右上跳过键 */}
+        <div className="relative z-10 p-8 sm:p-12 flex items-start justify-between">
+          <div className="font-mono text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)] space-y-1">
+            <div className="flex items-center gap-2 text-sm sm:text-base font-black tracking-wider">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
+              <span className="text-red-400">REC</span>
+              <span>{beat.cameraLabel ?? sequence.badge}</span>
+            </div>
+            <div className="text-xs sm:text-sm text-emerald-300/95 font-bold tracking-widest tabular-nums">
+              {beat.clockLabel}  ·  24FPS  HD
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSkip}
+            className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-black/75 hover:bg-black/90 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 backdrop-blur-md"
+          >
+            <span>跳过导入</span>
+            <span className="font-mono text-[10px] text-amber-300">(Space)</span>
+            <FastForward className="w-3.5 h-3.5 text-amber-300" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 模式 2：凌晨枕边手机亮屏 + 宿舍微信群炸屏惊醒 + 交互式「翻身下床」
+  // =========================================================================
+  if (visualMode === 'wakeup_phone') {
+    const lidPct = Math.max(0, Math.min(50, eyelid * 50));
+    const visibleMsgs = (sequence.phoneMessages ?? []).filter((m) => elapsedSec >= m.atSec);
+    const newestMsg = visibleMsgs[visibleMsgs.length - 1];
+    const justBuzzed = Boolean(newestMsg && elapsedSec - newestMsg.atSec < 0.28);
+    const readyToStand = elapsedSec >= sequence.durationSec - 3.6;
+
+    return (
+      <div
+        onClick={onSkip}
+        className="fixed inset-0 z-30 pointer-events-auto cursor-pointer flex flex-col justify-between overflow-hidden select-none"
+      >
+        {/* 刚从睡梦中睁眼时的光学微虚焦（1 秒内迅速对焦清晰！） */}
+        {blurPx > 0.3 && (
+          <div
+            className="fixed inset-0 pointer-events-none"
+            style={{ backdropFilter: `blur(${blurPx.toFixed(1)}px)` }}
+          />
+        )}
+
+        {/* 短暂自然眨眼（迅速睁开，绝不长期遮挡画面！） */}
+        {lidPct > 0.5 && (
+          <>
+            <div
+              className="fixed top-0 left-0 right-0 bg-black pointer-events-none"
+              style={{ height: `${lidPct}%`, boxShadow: '0 24px 48px rgba(0,0,0,0.98)' }}
+            />
+            <div
+              className="fixed bottom-0 left-0 right-0 bg-black pointer-events-none"
+              style={{ height: `${lidPct}%`, boxShadow: '0 -24px 48px rgba(0,0,0,0.98)' }}
+            />
+          </>
+        )}
+
+        {/* 顶部轻提示条（极简，右上跳过） */}
+        <div className="relative z-10 px-4 sm:px-7 pt-4 flex items-center justify-between">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-xs font-mono text-slate-200">
+            <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+            <span>402 寝室 · 凌晨 {sequence.phoneClock ?? beat.clockLabel}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSkip();
+            }}
+            className="btn-hardware px-3.5 py-1.5 rounded-full bg-black/70 hover:bg-black/90 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 backdrop-blur-md"
+          >
+            <span>立即下床</span>
+            <span className="font-mono text-[10px] text-amber-300">(Space)</span>
+            <FastForward className="w-3.5 h-3.5 text-amber-300" />
+          </button>
+        </div>
+
+        {/* 右侧前景：高拟真凌晨枕边亮屏智能手机 + 宿舍微信群实时炸屏！ */}
+        <div className="relative z-10 flex-1 flex items-center justify-center sm:justify-end px-4 sm:px-12 lg:px-16">
+          <div
+            className="w-full max-w-[330px] rounded-[34px] border-[3px] border-slate-600/80 bg-[#0b1220]/90 backdrop-blur-xl shadow-[0_28px_80px_rgba(0,0,0,0.92),0_0_45px_rgba(56,189,248,0.16)] overflow-hidden transition-transform duration-150"
+            style={{
+              transform: justBuzzed
+                ? 'rotate(-1.5deg) translateX(4px)'
+                : readyToStand
+                  ? 'rotate(-1deg) translateY(8px) scale(0.97)'
+                  : 'rotate(-2deg)',
+            }}
+          >
+            {/* 手机状态栏 + 灵动岛 */}
+            <div className="px-5 pt-3 pb-1 flex items-center justify-between text-[11px] font-mono text-slate-300">
+              <span>5G</span>
+              <div className="w-20 h-4 rounded-full bg-black border border-white/10" />
+              <div className="flex items-center gap-1">
+                <Wifi className="w-3 h-3" />
+                <BatteryMedium className="w-4 h-4 text-amber-300" />
+              </div>
+            </div>
+
+            {/* 锁屏凌晨大时钟 */}
+            <div className="text-center pt-2 pb-3">
+              <div className="text-[11px] font-medium text-slate-300 tracking-wide">
+                {sequence.phoneDate ?? '11月29日 星期日'}
+              </div>
+              <div className="text-5xl font-black tracking-tight text-white font-mono leading-none mt-1 drop-shadow">
+                {sequence.phoneClock ?? beat.clockLabel}
+              </div>
+            </div>
+
+            {/* 宿舍微信群实时弹出通知栈 */}
+            <div className="px-3 pb-4 space-y-2 min-h-[210px]">
+              {visibleMsgs.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400 animate-pulse">
+                  手机正在震动…
+                </div>
+              ) : (
+                visibleMsgs.map((msg) => (
+                  <div
+                    key={`${msg.sender}-${msg.atSec}`}
+                    className={`rounded-2xl p-2.5 border backdrop-blur-md shadow-lg transition-all ${
+                      msg.urgent
+                        ? 'bg-red-950/85 border-red-400/65 text-red-50'
+                        : 'bg-slate-800/85 border-white/15 text-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <div
+                        className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center font-black text-xs text-white shadow"
+                        style={{ backgroundColor: msg.avatarBg }}
+                      >
+                        {msg.avatarText}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1 text-[10px]">
+                          <span className="font-bold text-slate-200 truncate">
+                            {msg.sender}
+                            <span className="font-normal text-slate-400 ml-1">· {msg.groupName}</span>
+                          </span>
+                          <span className="text-slate-400 shrink-0">刚刚</span>
+                        </div>
+                        <p className="text-xs font-semibold leading-snug mt-0.5 text-white">
+                          {msg.text}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* 锁屏底部手电筒图标暗示（马上会变成你的 L 键手机手电！） */}
+            <div className="px-6 pb-3 flex items-center justify-between text-slate-400">
+              <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
+                <Flashlight className="w-4 h-4 text-amber-300" />
+              </div>
+              <div className="w-24 h-1 rounded-full bg-white/40" />
+              <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
+                <MessageSquareWarning className="w-4 h-4 text-red-400" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 底部沉浸呼吸感行动提示（点屏幕或按 Space 立刻翻身下床！） */}
+        <div className="relative z-10 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-4 pt-8 pb-5 text-center space-y-2">
+          <div className="text-sm sm:text-base font-bold text-white drop-shadow">
+            {beat.headline}
+          </div>
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/70 text-emerald-200 text-xs font-black tracking-wide animate-pulse">
+            <span>按 Space 或点击画面 · 抓起手机翻身下床</span>
+          </div>
+          <div className="max-w-xs mx-auto pt-1">
+            <div className="h-1 rounded-full bg-white/15 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-[width] duration-75"
+                style={{ width: `${Math.round(progress * 100)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 模式 3：演练结束后的真实校园火灾成功/失败案例 3D 复盘（case_replay）
+  // =========================================================================
+  const isWin = sequence.kind === 'outro_win';
   const badgeTone = isWin
     ? 'border-emerald-400/60 bg-emerald-950/85 text-emerald-300'
-    : isFail
-      ? 'border-rose-500/70 bg-rose-950/85 text-rose-300'
-      : 'border-amber-400/60 bg-slate-950/85 text-amber-300';
-
+    : 'border-rose-500/70 bg-rose-950/85 text-rose-300';
   const factTone = isWin
     ? 'border-emerald-400/40 bg-emerald-950/75 text-emerald-200'
-    : isFail
-      ? 'border-rose-500/45 bg-rose-950/75 text-rose-200'
-      : 'border-amber-400/40 bg-amber-950/75 text-amber-200';
-
-  const barColor = isWin ? 'bg-emerald-400' : isFail ? 'bg-rose-500' : 'bg-amber-400';
-
-  // 第一人称眨眼眼睑高度（0% = 完全睁眼，52% = 闭眼漆黑）
-  const lidPct = Math.max(0, Math.min(52, eyelid * 52));
+    : 'border-rose-500/45 bg-rose-950/75 text-rose-200';
+  const barColor = isWin ? 'bg-emerald-400' : 'bg-rose-500';
 
   return (
     <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between overflow-hidden">
-      {/* 凌晨惊醒上下眼睑黑幕（平滑睁开，配合晃动镜头营造强压迫惊悚感！） */}
-      {lidPct > 0.5 && (
-        <>
-          <div
-            className="fixed top-0 left-0 right-0 bg-black pointer-events-none"
-            style={{
-              height: `${lidPct}%`,
-              boxShadow: '0 22px 44px rgba(0, 0, 0, 0.96)',
-            }}
-          />
-          <div
-            className="fixed bottom-0 left-0 right-0 bg-black pointer-events-none"
-            style={{
-              height: `${lidPct}%`,
-              boxShadow: '0 -22px 44px rgba(0, 0, 0, 0.96)',
-            }}
-          />
-        </>
-      )}
-
-      {/* 顶部电影暗角栏：REC 时间戳 + 跳过按钮 */}
-      <div className="relative z-10 bg-gradient-to-b from-black/90 via-black/60 to-transparent px-4 sm:px-7 pt-4 pb-8 flex items-start justify-between gap-3">
+      <div className="relative z-10 bg-gradient-to-b from-black/90 via-black/55 to-transparent px-4 sm:px-7 pt-4 pb-8 flex items-start justify-between gap-3">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono font-bold backdrop-blur-md ${badgeTone}`}
             >
-              {isWin ? (
-                <ShieldCheck className="w-3.5 h-3.5" />
-              ) : isFail ? (
-                <AlertTriangle className="w-3.5 h-3.5" />
-              ) : (
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-              )}
+              {isWin ? <ShieldCheck className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
               {sequence.badge}
             </span>
-
-            <span className="px-2.5 py-1 rounded-full bg-black/75 border border-white/15 text-[11px] font-mono font-bold text-white tabular-nums">
+            <span className="px-2.5 py-1 rounded-full bg-black/75 border border-white/15 text-[11px] font-mono font-bold text-white">
               {beat.clockLabel}
             </span>
           </div>
-
           <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-200 drop-shadow">
             <Film className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span>{sequence.title}</span>
@@ -95,30 +308,24 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
           onClick={onSkip}
           className="pointer-events-auto btn-hardware shrink-0 px-3.5 py-2 rounded-full bg-slate-950/85 hover:bg-slate-900 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl backdrop-blur-md"
         >
-          <span>{sequence.kind === 'intro' ? '跳过导入直接演练' : '跳过直接看体检单'}</span>
+          <span>跳过看勘验档案</span>
           <span className="text-[10px] font-mono text-amber-300">(Space)</span>
           <FastForward className="w-3.5 h-3.5 text-amber-300" />
         </button>
       </div>
 
-      {/* 底部电影纪实字幕 + 真实高校消防数据警示卡 + 进度条 */}
       <div className="relative z-10 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-4 sm:px-8 pt-10 pb-5">
         <div className="max-w-3xl mx-auto text-center space-y-2.5">
-          <div
-            key={`${sequence.id}-${frame.beatIndex}`}
-            className="text-base sm:text-xl font-black text-white tracking-wide leading-snug drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]"
-          >
+          <div className="text-base sm:text-xl font-black text-white tracking-wide leading-snug drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
             {beat.headline}
           </div>
-
-          <div className="inline-flex items-center justify-center">
-            <span
-              className={`px-3.5 py-1 rounded-full border text-xs font-semibold backdrop-blur-md shadow-lg ${factTone}`}
-            >
-              {beat.factTag}
-            </span>
-          </div>
-
+          {beat.factTag && (
+            <div className="inline-flex items-center justify-center">
+              <span className={`px-3.5 py-1 rounded-full border text-xs font-semibold backdrop-blur-md shadow-lg ${factTone}`}>
+                {beat.factTag}
+              </span>
+            </div>
+          )}
           <div className="pt-1.5 max-w-md mx-auto">
             <div className="h-1 rounded-full bg-white/15 overflow-hidden">
               <div

@@ -57,9 +57,9 @@
 |---|---|
 | ![盲盒未知火情](./docs/screenshots/05-mystery-drill.png) | ![实战体检单](./docs/screenshots/06-victory-report.png) |
 
-| 12 秒 3D 一镜到底开场：违规电瓶爆燃起火 | 凌晨 402 真实眨眼惊醒 + 成功案例 3D 复盘 |
+| 4F 走廊监控实拍：405 飞线电动车爆燃起火 | 凌晨 02:14 歪躺床头 + 宿舍微信群炸屏惊醒 |
 |---|---|
-| ![3D 起火导入](./docs/screenshots/08-intro-ignition-3d.png) | ![真实高校案例复盘](./docs/screenshots/10-outro-real-campus-case.png) |
+| ![3D 监控起火导入](./docs/screenshots/08-intro-ignition-3d.png) | ![02:14 枕边手机惊醒](./docs/screenshots/09-intro-wakeup-eyelids.png) |
 
 ---
 
