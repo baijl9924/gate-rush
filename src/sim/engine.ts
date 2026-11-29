@@ -427,13 +427,17 @@ function findFocusedTarget(state: SimState): FocusedTarget | null {
           ? '按 F 隔门大喊：外面有火别开！湿布封缝打 119'
           : '按 F 敲门通知 403：火已灭，快湿巾弯腰撤离！';
       } else if (it.kind === 'balcony_window') {
-        if (state.called119 && state.activeWinGoal === 'shelter_rescue') {
+        if (!state.balconyWindowOpen) {
+          primaryHint = '按 F 推开阳台推拉窗透气';
+          secondaryHint = '先推开玻璃窗换气，再向外拨打 119 呼救并引导云梯';
+        } else if (state.called119 && state.activeWinGoal === 'shelter_rescue') {
           primaryHint =
             state.waveCooldownSec > 0.05
               ? `云梯逼近中 (${Math.ceil(state.rescueTimerSec)}s)`
               : '按 F 挥动湿巾 / 晃手电引导消防云梯';
         } else {
-          primaryHint = '按 F 开窗透气并拨打 119 呼救';
+          primaryHint = '按 F 拨打 119 报出 4号楼 402 并呼救';
+          secondaryHint = '推拉窗已打开 · 紧闭 402 湿布封门可固守待援';
         }
       }
       best = {
@@ -1372,7 +1376,22 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
   }
 
   if (it.kind === 'balcony_window') {
-    state.balconyWindowOpen = true;
+    // 真实两步阳台求救：第 1 次按 F 先推开南阳台推拉玻璃窗换气，第 2 次按 F 向外拨打 119 并挥灯引导云梯！
+    if (!state.balconyWindowOpen) {
+      state.balconyWindowOpen = true;
+      p.handActionTimer = 0.6;
+      p.handActionType = 'seal';
+      pushToast(
+        state,
+        '已推开南阳台推拉玻璃窗！新鲜夜风涌入',
+        'cyan',
+        '再次交互即可拨打 119 报清 4号楼 402 位置并引导云梯',
+        3.2
+      );
+      events.push({ type: 'balcony_open', x: it.x, y: it.y, z: it.z, label: '推开阳台玻璃窗' });
+      return;
+    }
+
     p.handActionTimer = 1.1;
     p.handActionType = 'wave';
 

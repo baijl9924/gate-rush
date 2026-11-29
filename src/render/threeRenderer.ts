@@ -59,6 +59,10 @@ export class ThreeEscapeRenderer {
   private readonly truckBlueBeacon: THREE.PointLight;
   private readonly balconyGlassLeft: THREE.Mesh;
   private readonly balconyGlassRight: THREE.Mesh;
+  private readonly faucetWaterStream: THREE.Mesh;
+  private readonly deskLampShadeMat: THREE.MeshStandardMaterial;
+  private readonly rescueTruckGroup: THREE.Group;
+  private faucetFlowTimer = 0;
 
   private readonly smokeCeilingMesh: THREE.Mesh;
   private readonly smokeCeilingMat: THREE.ShaderMaterial;
@@ -248,6 +252,9 @@ export class ThreeEscapeRenderer {
     this.strobeBulbs = arch.strobeBulbs;
     this.balconyGlassLeft = arch.balconyGlassLeft;
     this.balconyGlassRight = arch.balconyGlassRight;
+    this.faucetWaterStream = arch.faucetWaterStream;
+    this.deskLampShadeMat = arch.deskLampShadeMat;
+    this.rescueTruckGroup = arch.rescueTruckGroup;
     this.truckRedBeacon = arch.truckRedBeacon;
     this.truckBlueBeacon = arch.truckBlueBeacon;
 
@@ -395,7 +402,10 @@ export class ThreeEscapeRenderer {
       } else if (ev.type === 'fire_extinguished') {
         this.feel.triggerTier('small');
         this.particles.emit(ev.x, 0.6, ev.z, [0xf8fafc, 0xcbd5e1, 0x38bdf8], 32, 7);
-      } else if (ev.type === 'wet_towel' || ev.type === 'door_seal') {
+      } else if (ev.type === 'wet_towel') {
+        this.faucetFlowTimer = 1.65;
+        this.particles.emit(3.91, 0.94, 4.0, [0x7dd3fc, 0x38bdf8, 0xe0f2fe], 24, 4.2);
+      } else if (ev.type === 'door_seal') {
         this.particles.emit(ev.x, 0.9, ev.z, [0x38bdf8, 0xe0f2fe], 14, 5);
       } else if (ev.type === 'wake_roommate') {
         this.particles.emit(ev.x, 1.1, ev.z, [0xa855f7, 0xfde047, 0x38bdf8], 20, 5.5);
@@ -514,10 +524,25 @@ export class ThreeEscapeRenderer {
       this.rescueLight.intensity = 0;
     }
 
-    // 阳台推拉窗动画
+    // 室外消防云梯车仅在已拨打 119 或获救大结局时抵达现场（避免 02:15 还没报警窗外就已经架好云梯穿帮！）
+    this.rescueTruckGroup.visible = rescueEff || isOutdoorShot;
+
+    // 阳台推拉窗动画 + 402 书桌台灯随跳闸熄灭 + 洗手台水龙头真实水流动画
     const winTargetX = state.balconyWindowOpen || rescueEff ? -1.45 : -0.69;
     this.balconyGlassLeft.position.x += (winTargetX - this.balconyGlassLeft.position.x) * Math.min(1, dt * 6);
     this.balconyGlassRight.position.x = 0.69;
+    this.deskLampShadeMat.emissiveIntensity = powerOutEff ? 0.0 : 1.15;
+    if (this.faucetFlowTimer > 0) {
+      this.faucetFlowTimer = Math.max(0, this.faucetFlowTimer - dt);
+      this.faucetWaterStream.visible = true;
+      const pulseW = 0.85 + 0.25 * Math.sin(this.elapsedVisual * 34);
+      this.faucetWaterStream.scale.set(pulseW, 1, pulseW);
+      if (Math.random() < 0.55) {
+        this.particles.emit(3.91, 0.86, 4.0, [0x7dd3fc, 0xe0f2fe], 2, 2.4);
+      }
+    } else {
+      this.faucetWaterStream.visible = false;
+    }
 
     // 2. 更新门板开合、94°C 高温门缝火光外溢（未试温前透出隐约红橙门缝微光，试温/轰燃时骤亮！）与湿毛巾封堵
     for (const d of state.doors) {
@@ -640,7 +665,12 @@ export class ThreeEscapeRenderer {
           }
         } else if (it.kind === 'alarm_box') {
           rig.statusLedMat.emissiveIntensity = it.used ? 2.4 + 0.9 * Math.sin(this.elapsedVisual * 12) : 0.35;
+        } else if (it.kind === 'neighbor_403') {
+          rig.statusLedMat.emissiveIntensity = 1.1 + 0.85 * Math.sin(this.elapsedVisual * 8.5);
         }
+      }
+      if (it.kind === 'roommate' && rig.removableMesh && !it.used) {
+        rig.removableMesh.position.y = Math.sin(this.elapsedVisual * 2.1) * 0.015;
       }
     }
 

@@ -534,6 +534,12 @@ export class SoundEngine {
     this.playTone(420, 290, 0.14, 'triangle', 0.065, 0.05);
   }
 
+  /** 推开铝合金阳台推拉玻璃窗滑轨与夜风声 */
+  public playWindowSlide(): void {
+    this.playTone(360, 210, 0.22, 'triangle', 0.06, 0);
+    this.playTone(540, 320, 0.16, 'sine', 0.04, 0.06);
+  }
+
   public playWaterShock(): void {
     this.playTone(2100, 320, 0.18, 'sawtooth', 0.15, 0);
     this.playTone(160, 34, 0.45, 'square', 0.14, 0.02);

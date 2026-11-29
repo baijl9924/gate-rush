@@ -135,10 +135,10 @@ export const CORRIDOR_EXIT_SIGNS: readonly ExitSignSpec[] = [
   // 高位安全出口灯箱
   { x: 14.9, z: -0.1, y: 2.55, rotY: -Math.PI / 2, text: '安全出口 EXIT ➔' },
   { x: -14.9, z: -0.1, y: 2.55, rotY: Math.PI / 2, text: '⬅ EXIT 安全出口' },
-  // 贴地 0.45m 荧光疏散指示牌（弯腰低姿与断电时清晰指引方向！）
+  // 贴地 0.45m 荧光疏散指示牌（弯腰低姿与断电时清晰指引方向，避让西走廊 404 高温门框！）
   { x: 5.5, z: -2.35, y: 0.45, rotY: 0, text: '安全出口 ➔', lowLevel: true },
   { x: 11.2, z: -2.35, y: 0.45, rotY: 0, text: '安全出口 ➔', lowLevel: true },
-  { x: -5.5, z: -2.35, y: 0.45, rotY: 0, text: '⬅ 安全出口', lowLevel: true },
+  { x: -8.2, z: -2.35, y: 0.45, rotY: 0, text: '⬅ 安全出口', lowLevel: true },
   { x: -11.2, z: -2.35, y: 0.45, rotY: 0, text: '⬅ 安全出口', lowLevel: true },
 ];
 

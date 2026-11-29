@@ -186,6 +186,7 @@ export type SimEventType =
   | 'fire_extinguished'
   | 'power_outage'
   | 'flashlight_toggle'
+  | 'balcony_open'
   | 'window_call_119'
   | 'wave_rescue'
   | 'cough'

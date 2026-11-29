@@ -1057,6 +1057,9 @@ function dispatchEscapeSounds(state: SimState): void {
       case 'flashlight_toggle':
         soundEngine.playFlashlightClick();
         break;
+      case 'balcony_open':
+        soundEngine.playWindowSlide();
+        break;
       case 'window_call_119':
         soundEngine.playCall119();
         break;

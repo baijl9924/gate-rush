@@ -115,9 +115,12 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     expect(sHot404.backdraftTriggered).toBe(1);
     expect(getOutroCaseCinematic(sHot404, computeMetrics(sHot404)).id).toBe('outro_fail_backdraft');
 
-    // (b) Wetting towel + closing Door 402 + calling 119 at South Balcony triggers the hidden aerial-ladder rescue CG!
+    // (b) Wetting towel + closing Door 402 + sliding balcony window open + calling 119 triggers the hidden aerial-ladder rescue CG!
     let sBalc = createInitialState('corridor_escape');
     sBalc.player = { ...sBalc.player, hasWetTowel: true, x: 0, z: 8.2, yaw: Math.PI };
+    sBalc = step(sBalc, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(sBalc.balconyWindowOpen).toBe(true);
+    expect(sBalc.called119).toBe(false);
     sBalc = step(sBalc, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(sBalc.called119).toBe(true);
     expect(sBalc.activeWinGoal).toBe('shelter_rescue');

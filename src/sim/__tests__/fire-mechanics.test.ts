@@ -206,6 +206,12 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s.doors[0].sealedWithWetTowel).toBe(true);
 
     s.player = { ...s.player, x: 0, z: 8.2, yaw: Math.PI };
+    // 第 1 次按 F：先推开阳台推拉玻璃窗透气
+    s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(s.balconyWindowOpen).toBe(true);
+    expect(s.called119).toBe(false);
+    expect(s.events.some((e) => e.type === 'balcony_open')).toBe(true);
+    // 第 2 次按 F：向外拨打 119 报清门牌呼救
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(s.called119).toBe(true);
 
