@@ -163,7 +163,7 @@ export function buildCoachingSummary(m: EscapeMetrics, missed: string[] = []): s
     return `火场按下了电梯。火灾随时断电且电梯井像烟囱一样倒灌毒烟，宁可多跑十米走防烟楼梯也绝不进电梯厅。`;
   }
   if (!m.survived) {
-    return `演练在第 ${m.elapsedSec} 秒终止（${m.failReason ?? '浓烟窒息'}）。轨迹红段集中在站立穿烟或靠近明火区域——下次进走廊第一时间按 C 弯腰，先湿毛巾再突围。`;
+    return `演练在第 ${m.elapsedSec} 秒终止（${m.failReason ?? '浓烟窒息'}）。轨迹红段集中在站立穿烟或靠近明火区域——下次进走廊第一时间弯腰低姿贴地，先湿毛巾再突围。`;
   }
   if (m.activeWinGoal === 'shelter_rescue') {
     const tail = missed.length > 0 ? `可再补一处细节：${missed[0]}。` : '从试温判断到封缝引梯，全程没有多余动作。';

@@ -98,6 +98,8 @@ export interface InteractableState {
   z: number;
   y: number;
   used: boolean;
+  /** 消防器材箱玻璃门是否已拉开解锁（干粉灭火器需先开箱门再取出拔销！） */
+  cabinetOpened?: boolean;
 }
 
 export interface FocusedTarget {
@@ -179,6 +181,7 @@ export type SimEventType =
   | 'backdraft'
   | 'elevator_trap'
   | 'alarm_pull'
+  | 'cabinet_open'
   | 'pickup_extinguisher'
   | 'fire_extinguished'
   | 'power_outage'

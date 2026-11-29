@@ -402,18 +402,25 @@ function findFocusedTarget(state: SimState): FocusedTarget | null {
     if (score < bestScore) {
       bestScore = score;
       let primaryHint = `按 F 使用：${it.label}`;
+      let secondaryHint: string | undefined;
       if (it.kind === 'roommate') {
         primaryHint = '按 F 摇醒熟睡室友一起走';
       } else if (it.kind === 'sink_towel') {
         primaryHint = '按 F 浸湿毛巾捂口鼻';
       } else if (it.kind === 'extinguisher') {
-        primaryHint = '按 F 提起干粉灭火器';
+        if (!it.cabinetOpened) {
+          primaryHint = '按 F 拉开消防器材箱玻璃门';
+          secondaryHint = '干粉灭火器存放在红色消防箱内，需先开箱门锁扣';
+        } else {
+          primaryHint = '按 F 取出干粉灭火器并拔除安全保险销';
+          secondaryHint = '国家消防四字诀：提器 · 拔销 · 握管 · 压把';
+        }
       } else if (it.kind === 'alarm_box') {
-        primaryHint = '按 F 拉响全楼手动火警';
+        primaryHint = '按 F 击碎玻璃按下手动火警按钮';
       } else if (it.kind === 'breaker_box') {
-        primaryHint = '按 F 拉断 4F 配电总闸（切断带电火源）';
+        primaryHint = '按 F 拉下 4F 配电总闸刀（切断带电火源）';
       } else if (it.kind === 'water_bucket') {
-        primaryHint = '按 F 端起水盆泼向火源';
+        primaryHint = '按 F 端起走廊清洁水盆泼向火源';
       } else if (it.kind === 'neighbor_403') {
         const eastActive = state.fires.some((f) => f.x > 3 && f.intensity > 0.15);
         primaryHint = eastActive
@@ -434,6 +441,7 @@ function findFocusedTarget(state: SimState): FocusedTarget | null {
         type: 'interactable',
         label: it.label,
         primaryHint,
+        secondaryHint,
         distance: dist,
       };
     }
@@ -1263,7 +1271,7 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
         state,
         `⚡ 触电爆闪 -${WATER_ELECTRICAL_SHOCK_DAMAGE} HP！带电起火严禁泼水！`,
         'rose',
-        '必须先拉北墙配电总闸断电，并用红色干粉灭火器(Space)扑救！',
+        '必须先拉北墙配电总闸断电，再打开消防箱用干粉灭火器扑救！',
         4.8
       );
       events.push({ type: 'water_shock', x: it.x, y: it.y, z: it.z, label: '泼水灭带电火触电！' });
@@ -1326,25 +1334,40 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
   }
 
   if (it.kind === 'extinguisher') {
+    if (!it.cabinetOpened) {
+      it.cabinetOpened = true;
+      p.handActionTimer = 0.52;
+      p.handActionType = 'seal';
+      pushToast(
+        state,
+        '已拉开消防器材箱玻璃门！',
+        'amber',
+        '再次交互取出干粉灭火器并拔除黄色安全保险销（提·拔·握·压）',
+        2.8
+      );
+      events.push({ type: 'cabinet_open', x: it.x, y: it.y, z: it.z, label: '打开消防箱门' });
+      return;
+    }
+
     it.used = true;
     p.hasExtinguisher = true;
     p.extinguisherAmmo = EXTINGUISHER_MAX_AMMO;
     recordDecision(state, {
       id: 'pickup_ext',
       good: true,
-      title: '取用走廊消防箱干粉灭火器',
-      detail: '拔销就绪，对准火焰根部持续扫射压制。',
+      title: '开箱取出干粉灭火器并拔除保险销',
+      detail: '按「提·拔·握·压」规范打开消防箱锁扣、取出钢瓶并拉掉安全保险销。',
       x: it.x,
       z: it.z,
     });
     pushToast(
       state,
-      '已提起干粉灭火器',
+      '已取出干粉灭火器并拔除保险销！',
       'cyan',
-      state.breakerCut ? '对准明火根部持续喷射压制，避免余火复燃' : '先拉北墙总闸断电，再对准电瓶火根部持续扫射',
+      state.breakerCut ? '握紧喷管对准明火根部持续压射，防止余火复燃' : '先拉北墙配电总闸断电，再对准电瓶火根部持续扫射',
       3.4
     );
-    events.push({ type: 'pickup_extinguisher', x: it.x, y: it.y, z: it.z, label: '装备干粉灭火器' });
+    events.push({ type: 'pickup_extinguisher', x: it.x, y: it.y, z: it.z, label: '取出并拔销就绪' });
     return;
   }
 

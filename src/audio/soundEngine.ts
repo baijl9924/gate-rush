@@ -528,6 +528,12 @@ export class SoundEngine {
     this.playTone(140, 50, 0.18, 'triangle', 0.09, 0.08);
   }
 
+  /** 打开红色玻璃消防器材箱锁扣与金属铰链声 */
+  public playCabinetOpen(): void {
+    this.playTone(980, 520, 0.05, 'square', 0.075, 0);
+    this.playTone(420, 290, 0.14, 'triangle', 0.065, 0.05);
+  }
+
   public playWaterShock(): void {
     this.playTone(2100, 320, 0.18, 'sawtooth', 0.15, 0);
     this.playTone(160, 34, 0.45, 'square', 0.14, 0.02);

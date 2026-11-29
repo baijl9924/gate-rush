@@ -1,3 +1,4 @@
+import { resolveEndingItem } from '../config/cinematics';
 import { COMPETITION_HASHTAG } from '../config/constants';
 import { getScenarioConfig } from '../config/scenarios';
 import { FullEscapeReport } from '../sim/types';
@@ -38,7 +39,8 @@ function drawRubberStamp(
   cx: number,
   cy: number,
   survived: boolean,
-  score: number
+  score: number,
+  endingCode: string
 ): void {
   ctx.save();
   ctx.translate(cx, cy);
@@ -75,8 +77,8 @@ function drawRubberStamp(
   ctx.font = '900 28px "PingFang SC", "Microsoft YaHei", sans-serif';
   ctx.fillText(survived ? '平安脱险' : '高危复训', 0, 11);
 
-  ctx.font = 'bold 16px ui-monospace, Menlo, monospace';
-  ctx.fillText(`${score} PTS`, 0, 44);
+  ctx.font = 'bold 14px ui-monospace, Menlo, monospace';
+  ctx.fillText(`${endingCode} · ${score}PT`, 0, 44);
 
   ctx.restore();
 }
@@ -94,6 +96,7 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
 
   const { metrics, decisions, telemetry, coachingSummary, missedPoints } = report;
   const cfg = getScenarioConfig(metrics.scenarioId);
+  const ending = resolveEndingItem(metrics);
 
   // 1. 米白档案纸底纹 + 建筑蓝图细网格
   ctx.fillStyle = '#F5F0E6';
@@ -120,23 +123,32 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   ctx.fillStyle = '#1C1917';
   ctx.fillRect(0, 10, W, 3);
 
-  // 2. 档案抬头 + 右上朱红橡胶印章
+  // 2. 档案抬头 + 本局达成结局官章条 + 右上朱红橡胶印章
   ctx.textAlign = 'left';
   ctx.fillStyle = '#78716C';
   ctx.font = 'bold 18px ui-monospace, Menlo, monospace';
   const serial = `FILE NO. 402-${String(metrics.seed % 10000).padStart(4, '0')}  //  ${cfg.clockText}`;
-  ctx.fillText(serial, 52, 60);
+  ctx.fillText(serial, 52, 54);
+
+  // 右侧结局代号印签胶囊（让转发到室友群的 PNG 清晰展示解锁了哪条结局！）
+  const badgeText = `${ending.code} · ${ending.tag}`;
+  ctx.font = '900 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+  const badgeW = ctx.measureText(badgeText).width + 26;
+  ctx.fillStyle = ending.category === 'win' ? '#15803D' : '#B91C1C';
+  ctx.fillRect(398, 33, badgeW, 28);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(badgeText, 411, 53);
 
   ctx.fillStyle = '#18181B';
   ctx.font = '900 44px "PingFang SC", "Microsoft YaHei", sans-serif';
-  ctx.fillText('4F 宿舍火场演练勘验档案', 52, 118);
+  ctx.fillText('4F 宿舍火场演练勘验档案', 52, 114);
 
   ctx.fillStyle = '#57534E';
-  ctx.font = 'bold 21px "PingFang SC", sans-serif';
-  const subHeader = `${cfg.name}   ·   耗时 ${metrics.elapsedSec} 秒   ·   ${metrics.survived ? '脱险达标' : metrics.failReason ?? '演练遇险'}`;
-  ctx.fillText(subHeader, 52, 156);
+  ctx.font = 'bold 20px "PingFang SC", sans-serif';
+  const subHeader = `4号宿舍楼 4F 实景  ·  耗时 ${metrics.elapsedSec} 秒  ·  ${metrics.survived ? '脱险达标' : metrics.failReason ?? '演练遇险'}`;
+  ctx.fillText(subHeader, 52, 154, W - 258);
 
-  drawRubberStamp(ctx, W - 124, 104, metrics.survived, metrics.survivalScore);
+  drawRubberStamp(ctx, W - 124, 104, metrics.survived, metrics.survivalScore, ending.code);
 
   // 顶部分割线
   ctx.strokeStyle = '#1C1917';
@@ -217,6 +229,16 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   ctx.font = 'bold 13px "PingFang SC", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('电梯(禁)', toMapX(0), toMapY(-2.95));
+
+  // 404 起火高温寝室门标注
+  ctx.fillStyle = 'rgba(234, 88, 12, 0.22)';
+  ctx.fillRect(toMapX(-7.4), toMapY(-3.75), toMapX(-3.6) - toMapX(-7.4), toMapY(-2.4) - toMapY(-3.75));
+  ctx.strokeStyle = '#EA580C';
+  ctx.lineWidth = 1.3;
+  ctx.strokeRect(toMapX(-7.4), toMapY(-3.75), toMapX(-3.6) - toMapX(-7.4), toMapY(-2.4) - toMapY(-3.75));
+  ctx.fillStyle = '#C2410C';
+  ctx.font = 'bold 11px "PingFang SC", sans-serif';
+  ctx.fillText('404(94°C)', toMapX(-5.5), toMapY(-2.9));
 
   // 标注房间与楼梯间
   ctx.fillStyle = '#78716C';

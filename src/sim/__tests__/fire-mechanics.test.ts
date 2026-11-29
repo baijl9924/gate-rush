@@ -106,11 +106,19 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s.events.some((e) => e.type === 'alarm_pull')).toBe(true);
   });
 
-  it('extinguisher reports aimedFire, suppresses fire to 0, and partially suppressed fire regrows if stopped early', () => {
+  it('extinguisher requires opening the red glass fire cabinet first, then pulling pin & suppressing fire with regrowth check', () => {
     let s = createInitialState('corridor_escape');
     s.player = { ...s.player, x: 4.6, z: -0.9, yaw: 0 };
+    // 第 1 次按 F：先打开消防器材箱玻璃门锁扣（不能隔着玻璃直接隔空取走！）
+    s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(s.player.hasExtinguisher).toBe(false);
+    expect(s.events.some((e) => e.type === 'cabinet_open')).toBe(true);
+    expect(s.interactables.find((i) => i.kind === 'extinguisher')?.cabinetOpened).toBe(true);
+
+    // 第 2 次按 F：从敞开的消防箱取出干粉灭火器并拔除保险销！
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(s.player.hasExtinguisher).toBe(true);
+    expect(s.events.some((e) => e.type === 'pickup_extinguisher')).toBe(true);
     expect(s.player.extinguisherAmmo).toBe(EXTINGUISHER_MAX_AMMO);
 
     // 对准东走廊火源 (9.2, -0.1)，先喷 0.7s 再停手 1.5s，验证余火复燃

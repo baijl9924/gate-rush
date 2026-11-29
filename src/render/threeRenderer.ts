@@ -605,18 +605,42 @@ export class ThreeEscapeRenderer {
       }
     }
 
-    // 4. 更新交互设施可见性（拿走毛巾/灭火器后模型消失）
+    // 4. 更新交互设施可见性与机械动作（消防箱玻璃门旋转打开、配电闸刀扳下与红绿灯切换、报警器状态灯）
     for (const it of state.interactables) {
       const rig = this.interactableRigs.get(it.id);
       if (!rig) continue;
       const done = it.used && it.kind !== 'balcony_window';
-      rig.beaconRing.visible = !done && !cinematic;
-      if (!done && !cinematic) {
+      // 清洁角接水盆保留自然外观（不画突兀大蓝圈），其他关键消防设施保留柔和引导脉冲环
+      rig.beaconRing.visible = !done && !cinematic && it.kind !== 'water_bucket';
+      if (rig.beaconRing.visible) {
         const s = 0.92 + 0.14 * Math.sin(this.elapsedVisual * 4.5);
         rig.beaconRing.scale.set(s, s, 1);
       }
       if (rig.removableMesh) {
         rig.removableMesh.visible = !it.used;
+      }
+      if (rig.cabinetDoorPivot) {
+        const targetDoorAngle = it.cabinetOpened ? -1.78 : 0;
+        rig.cabinetDoorPivot.rotation.y += (targetDoorAngle - rig.cabinetDoorPivot.rotation.y) * Math.min(1, dt * 9);
+      }
+      if (rig.leverPivot) {
+        const targetLeverAngle = it.used ? 0.68 : -0.55;
+        rig.leverPivot.rotation.x += (targetLeverAngle - rig.leverPivot.rotation.x) * Math.min(1, dt * 11);
+      }
+      if (rig.statusLedMat) {
+        if (it.kind === 'breaker_box') {
+          if (it.used) {
+            rig.statusLedMat.color.setHex(0x22c55e);
+            rig.statusLedMat.emissive.setHex(0x16a34a);
+            rig.statusLedMat.emissiveIntensity = 1.1;
+          } else {
+            rig.statusLedMat.color.setHex(0xef4444);
+            rig.statusLedMat.emissive.setHex(0xef4444);
+            rig.statusLedMat.emissiveIntensity = 1.6 + 0.8 * Math.sin(this.elapsedVisual * 7);
+          }
+        } else if (it.kind === 'alarm_box') {
+          rig.statusLedMat.emissiveIntensity = it.used ? 2.4 + 0.9 * Math.sin(this.elapsedVisual * 12) : 0.35;
+        }
       }
     }
 

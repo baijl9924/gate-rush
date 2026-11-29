@@ -50,11 +50,11 @@ interface GameHudProps {
 }
 
 /**
- * 紧凑精致的《4F 疏散示意图》实时小地图（通透玻璃底，不抢主画面）
+ * 紧凑精致的《4F→1F 疏散示意图》实时小地图（完整容纳东/西 3D 防烟楼梯间与 404 高温门标注，绝不越界飞框！）
  */
 const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
-  const mapX = (wx: number) => ((wx + 16) / 32) * 144 + 2;
-  const mapY = (wz: number) => ((wz + 4) / 14.5) * 68 + 2;
+  const mapX = (wx: number) => ((Math.max(-22.0, Math.min(22.0, wx)) + 22.4) / 44.8) * 144 + 2;
+  const mapY = (wz: number) => ((wz + 4.1) / 14.6) * 68 + 2;
 
   const px = mapX(state.player.x);
   const py = mapY(state.player.z);
@@ -62,16 +62,39 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
 
   const eastDoor = state.doors.find((d) => d.role === 'east_exit');
   const westDoor = state.doors.find((d) => d.role === 'west_exit');
+  const hot404Door = state.doors.find((d) => d.role === 'hot_room');
 
   return (
     <div className="rounded-xl bg-[#071612]/75 border border-emerald-500/35 backdrop-blur-md px-2 py-1.5 shadow-lg">
       <div className="flex items-center justify-between text-[10px] font-mono font-bold text-emerald-300/90 mb-0.5">
-        <span>4F 疏散图</span>
+        <span>4F→1F 疏散图</span>
         <span className={state.powerOut ? 'text-amber-300 animate-pulse' : 'text-slate-400'}>
-          {state.powerOut ? '⚡ 断电' : '402层'}
+          {state.enteredStairwell ? '↓ 楼梯间' : state.powerOut ? '⚡ 断电' : '402层'}
         </span>
       </div>
       <svg width="148" height="72" viewBox="0 0 148 72" className="block">
+        {/* 东/西 4F→1F 3D 防烟楼梯间延伸框 */}
+        <rect
+          x={mapX(-21.6)}
+          y={mapY(-2.4)}
+          width={mapX(-15.2) - mapX(-21.6)}
+          height={mapY(2.2) - mapY(-2.4)}
+          fill="#0b241d"
+          stroke="#10b981"
+          strokeWidth="0.9"
+          strokeDasharray="2 1.5"
+        />
+        <rect
+          x={mapX(15.2)}
+          y={mapY(-2.4)}
+          width={mapX(21.6) - mapX(15.2)}
+          height={mapY(2.2) - mapY(-2.4)}
+          fill="#0b241d"
+          stroke="#10b981"
+          strokeWidth="0.9"
+          strokeDasharray="2 1.5"
+        />
+        {/* 主走廊与 402 宿舍 */}
         <rect
           x={mapX(-15.2)}
           y={mapY(-2.4)}
@@ -90,32 +113,56 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
           stroke="#38bdf8"
           strokeWidth="1.1"
         />
-        <text x={mapX(0)} y={mapY(6.4)} textAnchor="middle" fill="#94a3b8" fontSize="7" fontWeight="bold">
+        <text x={mapX(0)} y={mapY(6.4)} textAnchor="middle" fill="#94a3b8" fontSize="6.5" fontWeight="bold">
           402
         </text>
-        <rect x={mapX(-1.3)} y={mapY(-3.7)} width={12} height={7} fill="#7f1d1d" stroke="#ef4444" strokeWidth="0.9" />
-        <text x={mapX(0)} y={mapY(-2.8)} textAnchor="middle" fill="#fca5a5" fontSize="5.5">
+        {/* 404 起火寝室门标注（未试温前淡灰显示门牌，试温后红亮警示 404烫！） */}
+        {hot404Door && (
+          <>
+            <rect
+              x={mapX(hot404Door.x) - 6}
+              y={mapY(-3.9)}
+              width={12}
+              height={6.5}
+              fill={hot404Door.tested ? '#9a3412' : '#1e293b'}
+              stroke={hot404Door.tested ? '#fb923c' : '#64748b'}
+              strokeWidth="0.8"
+            />
+            <text
+              x={mapX(hot404Door.x)}
+              y={mapY(-2.85)}
+              textAnchor="middle"
+              fill={hot404Door.tested ? '#fed7aa' : '#94a3b8'}
+              fontSize="4.8"
+              fontWeight="bold"
+            >
+              {hot404Door.tested ? '404烫' : '404'}
+            </text>
+          </>
+        )}
+        <rect x={mapX(0) - 6} y={mapY(-3.9)} width={12} height={6.5} fill="#7f1d1d" stroke="#ef4444" strokeWidth="0.9" />
+        <text x={mapX(0)} y={mapY(-2.85)} textAnchor="middle" fill="#fca5a5" fontSize="5">
           禁梯
         </text>
         <text
-          x={mapX(-14.6)}
-          y={mapY(0.3)}
-          textAnchor="start"
+          x={mapX(-18.4)}
+          y={mapY(0.4)}
+          textAnchor="middle"
           fill={westDoor?.tested && westDoor.isHot ? '#f87171' : westDoor?.tested && westDoor.blockedByClutter ? '#facc15' : '#4ade80'}
-          fontSize="6.5"
+          fontSize="5.4"
           fontWeight="bold"
         >
-          {westDoor?.tested && westDoor.isHot ? '烫✕' : westDoor?.tested && westDoor.blockedByClutter ? '堵✕' : 'EXIT'}
+          {westDoor?.tested && westDoor.isHot ? '烫✕' : westDoor?.tested && westDoor.blockedByClutter ? '堵✕' : '1F↓'}
         </text>
         <text
-          x={mapX(14.6)}
-          y={mapY(0.3)}
-          textAnchor="end"
+          x={mapX(18.4)}
+          y={mapY(0.4)}
+          textAnchor="middle"
           fill={eastDoor?.tested && eastDoor.isHot ? '#f87171' : eastDoor?.tested && eastDoor.blockedByClutter ? '#facc15' : '#4ade80'}
-          fontSize="6.5"
+          fontSize="5.4"
           fontWeight="bold"
         >
-          {eastDoor?.tested && eastDoor.isHot ? '烫✕' : eastDoor?.tested && eastDoor.blockedByClutter ? '堵✕' : 'EXIT'}
+          {eastDoor?.tested && eastDoor.isHot ? '烫✕' : eastDoor?.tested && eastDoor.blockedByClutter ? '堵✕' : '1F↓'}
         </text>
 
         {state.interactables.map((it) => {

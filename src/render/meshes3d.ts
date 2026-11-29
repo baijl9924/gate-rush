@@ -948,6 +948,12 @@ export interface InteractableRig {
   group: THREE.Group;
   beaconRing: THREE.Mesh;
   removableMesh?: THREE.Object3D;
+  /** 消防器材箱玻璃前门铰链（拉开后真实旋转敞开） */
+  cabinetDoorPivot?: THREE.Group;
+  /** 配电箱真实金属闸刀手柄铰链（拉断总闸后从合闸 UP 扳至分闸 DOWN） */
+  leverPivot?: THREE.Group;
+  /** 配电箱 / 报警按钮状态指示灯材质 */
+  statusLedMat?: THREE.MeshStandardMaterial;
 }
 
 export function createInteractableMesh(it: InteractableState): InteractableRig {
@@ -980,6 +986,9 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
   group.add(beaconRing);
 
   let removableMesh: THREE.Object3D | undefined;
+  let cabinetDoorPivot: THREE.Group | undefined;
+  let leverPivot: THREE.Group | undefined;
+  let statusLedMat: THREE.MeshStandardMaterial | undefined;
 
   if (it.kind === 'roommate') {
     // 402 下铺熟睡室友（被褥隆起 + 头部轮廓 + 浮空警示牌，按 F 叫醒后起身撤离消失）
@@ -1038,102 +1047,272 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
     group.add(towel);
     removableMesh = towel;
   } else if (it.kind === 'extinguisher') {
-    // 红色干粉灭火器钢瓶 + 消防箱标识牌
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.82, 0.4),
-      new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('干粉灭火器', '#991b1b', '#fef08a') })
+    // 真实高校宿舍走廊「红色玻璃门消防器材箱」+ 内部精修 ABC 干粉灭火器（压力表 + 橡胶软管 + 黄色安全保险销！）
+    const cabRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.36, metalness: 0.42 });
+    const cabDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const chromePartMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+
+    // 底部金属底座（紧贴走廊瓷砖，绝不悬空裸放！）
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.1, 0.34), cabDarkMat);
+    plinth.position.set(0, 0.05, -0.06);
+    group.add(plinth);
+
+    // 消防箱背板、顶板、左右侧壁与内腔底托
+    const cabBack = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.92, 0.04), cabRedMat);
+    cabBack.position.set(0, 0.56, -0.2);
+    group.add(cabBack);
+    const cabBottom = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.04, 0.3), cabRedMat);
+    cabBottom.position.set(0, 0.12, -0.06);
+    group.add(cabBottom);
+    const cabTop = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.05, 0.32), cabRedMat);
+    cabTop.position.set(0, 1.02, -0.06);
+    group.add(cabTop);
+    for (const sx of [-0.28, 0.28]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.92, 0.3), cabRedMat);
+      side.position.set(sx, 0.56, -0.06);
+      group.add(side);
+    }
+    const innerBack = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.84), cabDarkMat);
+    innerBack.position.set(0, 0.56, -0.175);
+    group.add(innerBack);
+
+    // 可真实铰链旋转打开的红色金属边框透明玻璃门（左侧合页、右侧银色门锁扣）
+    cabinetDoorPivot = new THREE.Group();
+    cabinetDoorPivot.position.set(-0.28, 0.56, 0.09);
+    const glassPane = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.74, 0.015),
+      new THREE.MeshStandardMaterial({
+        color: 0xe0f2fe,
+        transparent: true,
+        opacity: 0.32,
+        roughness: 0.1,
+        metalness: 0.2,
+      })
     );
-    sign.position.set(0, 1.55, -0.2);
+    glassPane.position.set(0.28, 0, 0);
+    cabinetDoorPivot.add(glassPane);
+    const doorTopBar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.03), cabRedMat);
+    doorTopBar.position.set(0.28, 0.41, 0);
+    cabinetDoorPivot.add(doorTopBar);
+    const doorBotBar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.03), cabRedMat);
+    doorBotBar.position.set(0.28, -0.41, 0);
+    cabinetDoorPivot.add(doorBotBar);
+    for (const bx of [0.02, 0.54]) {
+      const doorSideBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.86, 0.03), cabRedMat);
+      doorSideBar.position.set(bx, 0, 0);
+      cabinetDoorPivot.add(doorSideBar);
+    }
+    const doorLatch = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.14, 0.05), chromePartMat);
+    doorLatch.position.set(0.51, 0.04, 0.025);
+    cabinetDoorPivot.add(doorLatch);
+    group.add(cabinetDoorPivot);
+
+    // 消防箱上方标牌
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.84, 0.38),
+      new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('消防器材箱', '#991b1b', '#fef08a') })
+    );
+    sign.position.set(0, 1.38, -0.18);
     group.add(sign);
 
+    // 箱内精细 3D ABC 干粉灭火器（钢瓶 + 白标带 + 压力表绿盘 + 压把 + 黄色保险销拉环 + 黑色橡胶软管喷口！）
     const extGroup = new THREE.Group();
+    extGroup.position.set(0, 0.14, -0.05);
     const cyl = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14, 0.14, 0.62, 14),
+      new THREE.CylinderGeometry(0.115, 0.115, 0.52, 16),
       new THREE.MeshStandardMaterial({
         color: 0xdc2626,
         emissive: 0x7f1d1d,
-        emissiveIntensity: 0.45,
-        roughness: 0.3,
-        metalness: 0.4,
+        emissiveIntensity: 0.3,
+        roughness: 0.28,
+        metalness: 0.42,
       })
     );
-    cyl.position.y = 0.34;
+    cyl.position.y = 0.27;
     extGroup.add(cyl);
-
-    const nozzle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.06, 0.18, 8),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b })
+    const labelBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.118, 0.118, 0.16, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
     );
-    nozzle.position.y = 0.72;
-    extGroup.add(nozzle);
+    labelBand.position.y = 0.31;
+    extGroup.add(labelBand);
+    const valve = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.042, 0.09, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.8, roughness: 0.25 })
+    );
+    valve.position.y = 0.57;
+    extGroup.add(valve);
+    // 压力表（绿色合格区）
+    const gauge = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.028, 0.02, 12),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.65 })
+    );
+    gauge.rotation.x = Math.PI / 2;
+    gauge.position.set(0, 0.58, 0.042);
+    extGroup.add(gauge);
+    // 顶部金属压把 + 醒目黄色安全保险销拉环！
+    const leverTop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.024, 0.03), chromePartMat);
+    leverTop.position.set(-0.04, 0.63, 0);
+    leverTop.rotation.z = 0.2;
+    extGroup.add(leverTop);
+    const pinRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.032, 0.008, 8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.9 })
+    );
+    pinRing.position.set(0.055, 0.61, 0.02);
+    extGroup.add(pinRing);
+    // 黑色橡胶喷射软管 + 喇叭喷口
+    const hoseTube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.44, 8),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 })
+    );
+    hoseTube.position.set(0.125, 0.36, 0.03);
+    hoseTube.rotation.z = -0.14;
+    extGroup.add(hoseTube);
+    const hornTip = new THREE.Mesh(
+      new THREE.ConeGeometry(0.038, 0.11, 10),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 })
+    );
+    hornTip.position.set(0.15, 0.12, 0.04);
+    hornTip.rotation.x = Math.PI;
+    extGroup.add(hornTip);
 
     group.add(extGroup);
     removableMesh = extGroup;
   } else if (it.kind === 'alarm_box') {
-    const box = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.32, 0.12),
-      new THREE.MeshStandardMaterial({
-        color: 0xdc2626,
-        emissive: 0xef4444,
-        emissiveIntensity: 0.9,
-      })
+    // 真实消防手动破玻报警按钮（红壳 + 白色破玻按压中心 + 顶部状态指示灯！）
+    const casing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.3, 0.09),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.35, metalness: 0.2 })
     );
-    box.position.set(0, 1.35, -0.1);
-    group.add(box);
+    casing.position.set(0, 1.35, -0.12);
+    group.add(casing);
+
+    const glassCenter = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.16, 0.025),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.2 })
+    );
+    glassCenter.position.set(0, 1.32, -0.072);
+    group.add(glassCenter);
+
+    const pressDot = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.045, 0.018, 14),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
+    );
+    pressDot.rotation.x = Math.PI / 2;
+    pressDot.position.set(0, 1.32, -0.056);
+    group.add(pressDot);
+
+    statusLedMat = new THREE.MeshStandardMaterial({
+      color: 0x991b1b,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.35,
+    });
+    const alarmLed = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), statusLedMat);
+    alarmLed.position.set(0, 1.44, -0.07);
+    group.add(alarmLed);
 
     const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.75, 0.36),
+      new THREE.PlaneGeometry(0.75, 0.34),
       new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('火警报警', '#b91c1c', '#ffffff') })
     );
-    sign.position.set(0, 1.75, -0.12);
+    sign.position.set(0, 1.72, -0.12);
     group.add(sign);
   } else if (it.kind === 'breaker_box') {
-    // 4F 走廊配电总闸箱（灰钢箱体 + 黄色闪电标 + 红色拉闸手柄）
+    // 4F 走廊工业钢制配电总闸箱（深灰箱体 + 黄边高压警告框 + 红绿运行指示灯 + 可真实上下扳动的金属闸刀手柄！）
     const box = new THREE.Mesh(
-      new THREE.BoxGeometry(0.56, 0.72, 0.16),
-      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.4 })
+      new THREE.BoxGeometry(0.58, 0.76, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.58, roughness: 0.38 })
     );
     box.position.set(0, 1.38, -0.08);
     group.add(box);
-    const lever = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 0.08, 0.14),
-      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.9 })
+    const panelRecess = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.58, 0.03),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 })
     );
-    lever.position.set(0, 1.35, 0.05);
-    group.add(lever);
+    panelRecess.position.set(0, 1.38, 0.005);
+    group.add(panelRecess);
+    const yellowTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.48, 0.04, 0.03),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.35 })
+    );
+    yellowTrim.position.set(0, 1.67, 0.01);
+    group.add(yellowTrim);
+
+    // 通电状态指示灯（拉闸前亮红灯闪烁，拉闸断电后切为绿灯常亮！）
+    statusLedMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 2.2,
+    });
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), statusLedMat);
+    led.position.set(0.14, 1.56, 0.028);
+    group.add(led);
+
+    // 可真实向下扳动的工业闸刀手柄（合闸 UP = -0.55 rad → 拉闸分断 DOWN = +0.68 rad！）
+    leverPivot = new THREE.Group();
+    leverPivot.position.set(0, 1.34, 0.025);
+    const leverArm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.22, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.8, roughness: 0.25 })
+    );
+    leverArm.position.set(0, 0.08, 0.04);
+    leverPivot.add(leverArm);
+    const leverGrip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.026, 0.026, 0.22, 10),
+      new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x991b1b, emissiveIntensity: 0.5 })
+    );
+    leverGrip.rotation.z = Math.PI / 2;
+    leverGrip.position.set(0, 0.17, 0.07);
+    leverPivot.add(leverGrip);
+    leverPivot.rotation.x = -0.55;
+    group.add(leverPivot);
+
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(0.84, 0.34),
       new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('⚡ 配电总闸', '#854d0e', '#fef08a') })
     );
     sign.position.set(0, 1.94, -0.06);
     group.add(sign);
-    removableMesh = lever;
   } else if (it.kind === 'water_bucket') {
-    // 走廊蓝色塑料接水盆（诱惑玩家直接泼水灭电瓶火的真实反面陷阱！）
+    // 真实宿舍走廊清洁角：蓝色塑料接水盆 + 清澈反光水面 + 靠墙木柄棉拖把（移除出戏的悬空文字牌！）
     const bucketGroup = new THREE.Group();
     const tub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.25, 0.28, 16),
-      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 })
+      new THREE.CylinderGeometry(0.32, 0.25, 0.28, 18),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.42 })
     );
     tub.position.y = 0.14;
     bucketGroup.add(tub);
+    const tubRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.32, 0.018, 8, 20),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35 })
+    );
+    tubRim.rotation.x = Math.PI / 2;
+    tubRim.position.y = 0.28;
+    bucketGroup.add(tubRim);
     const water = new THREE.Mesh(
-      new THREE.CircleGeometry(0.28, 16),
-      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6, roughness: 0.15 })
+      new THREE.CircleGeometry(0.285, 18),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45, roughness: 0.12, metalness: 0.25 })
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.y = 0.27;
+    water.position.y = 0.265;
     bucketGroup.add(water);
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.76, 0.3),
-      new THREE.MeshBasicMaterial({
-        map: createSignPlaqueTexture('接水盆', '#1e3a8a', '#bae6fd'),
-        side: THREE.DoubleSide,
-      })
+    // 靠在盆旁墙面的木柄拖把（强化生活实景感，彻底自然不违和！）
+    const mopPole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 1.32, 8),
+      new THREE.MeshStandardMaterial({ color: 0xb48454, roughness: 0.78 })
     );
-    sign.position.set(0, 0.66, 0);
-    sign.rotation.y = -Math.PI / 2;
-    bucketGroup.add(sign);
+    mopPole.position.set(0.34, 0.66, 0.16);
+    mopPole.rotation.x = -0.14;
+    mopPole.rotation.z = 0.08;
+    bucketGroup.add(mopPole);
+    const mopHead = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.13, 0.18, 10),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.95 })
+    );
+    mopHead.position.set(0.39, 0.1, 0.07);
+    bucketGroup.add(mopHead);
+
     group.add(bucketGroup);
     removableMesh = bucketGroup;
   } else if (it.kind === 'neighbor_403') {
@@ -1159,7 +1338,7 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
     group.add(sign);
   }
 
-  return { group, beaconRing, removableMesh };
+  return { group, beaconRing, removableMesh, cabinetDoorPivot, leverPivot, statusLedMat };
 }
 
 export interface FirstPersonHandsRig {
@@ -1196,20 +1375,33 @@ export function createFirstPersonHandsRig(): FirstPersonHandsRig {
   wetTowelGroup.visible = false;
   root.add(wetTowelGroup);
 
-  // 右手 3D 干粉灭火器
+  // 右手 3D 干粉灭火器（增加白标带、压力表绿盘与金属压把，与走廊消防箱内钢瓶造型统一！）
   const extinguisherGroup = new THREE.Group();
   extinguisherGroup.position.set(0.45, -0.44, -0.78);
   const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.095, 0.095, 0.42, 14),
-    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.28, metalness: 0.35 })
+    new THREE.CylinderGeometry(0.095, 0.095, 0.42, 16),
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.28, metalness: 0.38 })
   );
   extinguisherGroup.add(body);
+  const handBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.098, 0.098, 0.12, 16),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
+  );
+  handBand.position.y = 0.02;
+  extinguisherGroup.add(handBand);
   const neck = new THREE.Mesh(
     new THREE.CylinderGeometry(0.032, 0.04, 0.1, 10),
     new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.2 })
   );
   neck.position.y = 0.24;
   extinguisherGroup.add(neck);
+  const handGauge = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.022, 0.022, 0.016, 10),
+    new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.7 })
+  );
+  handGauge.rotation.x = Math.PI / 2;
+  handGauge.position.set(0, 0.25, 0.036);
+  extinguisherGroup.add(handGauge);
   const horn = new THREE.Mesh(
     new THREE.ConeGeometry(0.055, 0.24, 10),
     new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })

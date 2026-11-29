@@ -1042,6 +1042,9 @@ function dispatchEscapeSounds(state: SimState): void {
       case 'alarm_pull':
         soundEngine.playAlarmPull();
         break;
+      case 'cabinet_open':
+        soundEngine.playCabinetOpen();
+        break;
       case 'pickup_extinguisher':
         soundEngine.playPickup();
         break;
