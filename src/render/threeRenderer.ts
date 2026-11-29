@@ -519,12 +519,26 @@ export class ThreeEscapeRenderer {
     this.balconyGlassLeft.position.x += (winTargetX - this.balconyGlassLeft.position.x) * Math.min(1, dt * 6);
     this.balconyGlassRight.position.x = 0.69;
 
-    // 2. 更新门板开合、高温警告边框与湿毛巾门缝封堵
+    // 2. 更新门板开合、94°C 高温门缝火光外溢（未试温前透出隐约红橙门缝微光，试温/轰燃时骤亮！）与湿毛巾封堵
     for (const d of state.doors) {
       const rig = this.doorRigs.get(d.id);
       if (!rig) continue;
       rig.pivot.rotation.y = d.openProgress * 1.48;
-      rig.hotGlowRim.visible = (d.tested || Boolean(cinematic?.forceHotDoorGlow)) && d.isHot && !d.isOpen;
+      const hotClosed = d.isHot && !d.isOpen;
+      const hotConfirmed = d.tested || Boolean(cinematic?.forceHotDoorGlow);
+      rig.hotGlowRim.visible = hotClosed;
+      if (hotClosed) {
+        const flicker = 0.8 + 0.2 * Math.sin(this.elapsedVisual * 14 + d.x);
+        rig.hotEmberMat.opacity = (hotConfirmed ? 0.94 : 0.44) * flicker;
+        if (rig.hotLight) {
+          rig.hotLight.intensity = (hotConfirmed ? 3.8 : 1.15) * flicker;
+        }
+        if (hotConfirmed && Math.random() < 0.09) {
+          this.particles.emit(d.x, 0.18, d.z + 0.18, [0xff5500, 0xfacc15], 1, 1.8);
+        }
+      } else if (rig.hotLight) {
+        rig.hotLight.intensity = 0;
+      }
       rig.sealTowelMesh.visible = d.sealedWithWetTowel;
     }
 

@@ -232,3 +232,141 @@ export function createSignPlaqueTexture(title: string, bgHex: string, fgHex: str
   tex.needsUpdate = true;
   return tex;
 }
+
+
+/** 4 号宿舍楼外立面写实三格推拉窗贴图（亮灯寝室带窗帘/暖光层次，熄灯寝室带夜空微反光，彻底告别纯白发光块！） */
+export function createDormWindowTexture(lit: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  // 外层深灰铝合金窗框
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, 256, 192);
+
+  if (lit) {
+    // 温暖室内灯光渐变（上暖黄、下微暗桌面投影）
+    const grad = ctx.createLinearGradient(0, 12, 0, 180);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(0.55, '#f59e0b');
+    grad.addColorStop(1, '#78350f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(12, 12, 232, 168);
+
+    // 左侧半拉蓝灰布窗帘 + 室内上下铺/书桌暗影剪影
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.52)';
+    ctx.fillRect(12, 12, 52, 168);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+    ctx.fillRect(184, 12, 60, 168);
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.35)';
+    ctx.fillRect(64, 128, 120, 52);
+  } else {
+    // 凌晨熄灯寝室玻璃夜空反光
+    const grad = ctx.createLinearGradient(0, 12, 256, 180);
+    grad.addColorStop(0, '#1e293b');
+    grad.addColorStop(0.5, '#0f172a');
+    grad.addColorStop(1, '#020617');
+    ctx.fillStyle = grad;
+    ctx.fillRect(12, 12, 232, 168);
+
+    // 玻璃斜向微反光带
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(28, 12);
+    ctx.lineTo(74, 12);
+    ctx.lineTo(36, 180);
+    ctx.lineTo(12, 180);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 三格竖向窗棂 + 上亮子横梁
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(12, 52, 232, 7);
+  ctx.fillRect(88, 12, 7, 168);
+  ctx.fillRect(164, 12, 7, 168);
+
+  // 窗框内边高光
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, 236, 172);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** 消防车车身侧面「中国消防 119 应急救援」涂装标识 */
+export function createFireTruckLiveryTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#b91c1c';
+  ctx.fillRect(0, 0, 512, 128);
+
+  // 底部荧光黄白反光涂装条
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 96, 512, 14);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 112, 512, 8);
+
+  // 左侧醒目 119 数字 + 徽章框
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(18, 18, 132, 66);
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = '900 50px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('119', 84, 53);
+
+  // 右侧「中国消防 · 应急救援」
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 38px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('中国消防', 172, 46);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '700 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.fillText('CHINA FIRE RESCUE · 云梯救援队', 172, 80);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** 中国消防应急救援车辆专用车牌贴图 */
+export function createFirePlateTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 80;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 256, 80);
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 248, 72);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.font = '900 36px "PingFang SC", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('消A', 16, 42);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '900 34px monospace';
+  ctx.fillText('0119', 84, 42);
+
+  ctx.fillStyle = '#dc2626';
+  ctx.font = '900 28px "PingFang SC", sans-serif';
+  ctx.fillText('应急', 176, 42);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}

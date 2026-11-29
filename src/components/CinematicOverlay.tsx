@@ -6,6 +6,7 @@ import {
   Film,
   Flashlight,
   MessageSquareWarning,
+  RotateCcw,
   ShieldCheck,
   Wifi,
 } from 'lucide-react';
@@ -19,6 +20,8 @@ interface CinematicOverlayProps {
   /** 是否从「火场结局图鉴」直接预览放映（右上角按钮改为「返回结局图鉴」） */
   previewMode?: boolean;
   onSkip: () => void;
+  /** 实战中触发死亡警示结局后，支持一键「立即重练 (R)」直接重开 402 演练 */
+  onQuickRetry?: () => void;
 }
 
 /**
@@ -33,6 +36,7 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   skipLockedSec = 0,
   previewMode = false,
   onSkip,
+  onQuickRetry,
 }) => {
   const { beat, visualMode, eyelid, blurPx, staticNoise, progress, elapsedSec } = frame;
   const isLocked = skipLockedSec > 0;
@@ -460,15 +464,28 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onSkip}
-          className="pointer-events-auto btn-hardware shrink-0 px-3.5 py-2 rounded-full bg-slate-950/85 hover:bg-slate-900 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl backdrop-blur-md"
-        >
-          <span>{previewMode ? '返回结局图鉴' : '跳过看勘验档案'}</span>
-          <span className="text-[10px] font-mono text-amber-300">(Space)</span>
-          <FastForward className="w-3.5 h-3.5 text-amber-300" />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {!isWin && !previewMode && onQuickRetry && elapsedSec >= 3.6 && (
+            <button
+              type="button"
+              onClick={onQuickRetry}
+              className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300/60 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl backdrop-blur-md"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>立即重练</span>
+              <span className="text-[10px] font-mono text-emerald-100">(R)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onSkip}
+            className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-slate-950/85 hover:bg-slate-900 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl backdrop-blur-md"
+          >
+            <span>{previewMode ? '返回结局图鉴' : '跳过看勘验档案'}</span>
+            <span className="text-[10px] font-mono text-amber-300">(Space)</span>
+            <FastForward className="w-3.5 h-3.5 text-amber-300" />
+          </button>
+        </div>
       </div>
 
       <div className="relative z-10 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-4 sm:px-8 pt-10 pb-5">

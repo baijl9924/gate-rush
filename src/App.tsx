@@ -661,6 +661,12 @@ export default function App() {
           skipCinematic();
           return;
         }
+        if (code === 'KeyR' && !cgPreviewReturnRef.current && cinematicElapsedRef.current >= 1.2) {
+          e.preventDefault();
+          soundEngine.stopVoice();
+          startScenario('corridor_escape');
+          return;
+        }
       }
 
       if (code === 'KeyW' || code === 'ArrowUp') keysRef.current.w = true;
@@ -828,6 +834,11 @@ export default function App() {
               : 0
           }
           onSkip={skipCinematic}
+          onQuickRetry={() => {
+            cgPreviewReturnRef.current = null;
+            setIsGalleryPreview(false);
+            startScenario('corridor_escape');
+          }}
         />
       )}
 
@@ -876,7 +887,7 @@ export default function App() {
         >
           <ReportModal
             report={report}
-            unlockedEndingCount={unlockedEndings.length}
+            unlockedEndingIds={unlockedEndings}
             onReplay={() => {
               cgPreviewReturnRef.current = null;
               setIsGalleryPreview(false);

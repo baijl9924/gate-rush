@@ -5,7 +5,10 @@ import { DoorState, FireState, InteractableState } from '../sim/types';
 import { createVolumetricFireShader } from './shaders3d';
 import {
   createDoorSurfaceTexture,
+  createDormWindowTexture,
   createExitSignTexture,
+  createFirePlateTexture,
+  createFireTruckLiveryTexture,
   createSignPlaqueTexture,
   loadRealPbrTextures,
 } from './textures3d';
@@ -385,24 +388,31 @@ export function buildDormArchitecture(): {
   dormSign.position.set(0, 6.5, 10.38);
   outdoorGroup.add(dormSign);
 
-  // 4 号宿舍楼外立面各层宿舍暖光窗户网格（1F–4F，营造真实凌晨高校宿舍建筑立体感！）
+  // 4 号宿舍楼外立面写实三格推拉窗 + 混凝土窗台板（1F–4F，带窗帘/室内剪影，告别纯白发光块！）
+  const litWinTex = createDormWindowTexture(true);
+  const darkWinTex = createDormWindowTexture(false);
   const litWinMat = new THREE.MeshStandardMaterial({
-    color: 0xfef3c7,
+    map: litWinTex,
     emissive: 0xf59e0b,
-    emissiveIntensity: 0.95,
-    roughness: 0.2,
+    emissiveMap: litWinTex,
+    emissiveIntensity: 0.72,
+    roughness: 0.25,
   });
   const darkWinMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.15,
-    metalness: 0.65,
+    map: darkWinTex,
+    roughness: 0.18,
+    metalness: 0.55,
   });
+  const sillMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88 });
   for (const wy of [-0.9, 1.85, 4.45]) {
     for (const wx of [-11.8, -7.8, -4.4, 4.4, 7.8, 11.8]) {
       const lit = Math.abs(Math.sin(wx * 1.7 + wy * 2.3)) > 0.38;
       const win = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.25, 0.08), lit ? litWinMat : darkWinMat);
       win.position.set(wx, wy, 10.35);
       outdoorGroup.add(win);
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.1, 0.22), sillMat);
+      sill.position.set(wx, wy - 0.66, 10.42);
+      outdoorGroup.add(sill);
     }
   }
 
@@ -458,10 +468,36 @@ export function buildDormArchitecture(): {
   windshield.position.set(-3.6, 1.9, 0);
   truckGroup.add(windshield);
 
-  // 车头镀铬进气格栅 + 发光双前大灯 + 车身银灰器材卷帘门 + 驾驶室侧窗
+  // 车头镀铬进气格栅 + 保险杠 + 应急车牌「消A·0119应急」+ 后视镜 + 发光双前大灯 + 车身「中国消防 119」涂装
   const grille = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 1.35), chromeMat);
   grille.position.set(-3.62, 1.05, 0);
   truckGroup.add(grille);
+  const bumper = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 2.48), chromeMat);
+  bumper.position.set(-3.64, 0.56, 0);
+  truckGroup.add(bumper);
+  const plate = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.76, 0.22),
+    new THREE.MeshBasicMaterial({ map: createFirePlateTexture() })
+  );
+  plate.rotation.y = -Math.PI / 2;
+  plate.position.set(-3.77, 0.56, 0);
+  truckGroup.add(plate);
+  for (const mz of [-1.24, 1.24]) {
+    const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.12), darkMetalMat);
+    mirror.position.set(-3.38, 1.95, mz);
+    truckGroup.add(mirror);
+  }
+  const liveryMat = new THREE.MeshStandardMaterial({
+    map: createFireTruckLiveryTexture(),
+    roughness: 0.35,
+    metalness: 0.15,
+  });
+  for (const lz of [-1.21, 1.21]) {
+    const sideBadge = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.68), liveryMat);
+    sideBadge.position.set(0.95, 1.98, lz);
+    if (lz < 0) sideBadge.rotation.y = Math.PI;
+    truckGroup.add(sideBadge);
+  }
   const headLightMat = new THREE.MeshStandardMaterial({
     color: 0xfef9c3,
     emissive: 0xfef08a,
@@ -475,7 +511,7 @@ export function buildDormArchitecture(): {
   const shutterMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.32 });
   for (const sx of [-0.5, 1.2, 2.6]) {
     const shutter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 2.4), shutterMat);
-    shutter.position.set(sx, 1.48, 0);
+    shutter.position.set(sx, 1.38, 0);
     truckGroup.add(shutter);
   }
   const sideWin = new THREE.Mesh(
@@ -491,6 +527,10 @@ export function buildDormArchitecture(): {
       wheel.rotation.x = Math.PI / 2;
       wheel.position.set(wx, 0.52, wz);
       truckGroup.add(wheel);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.35, 12), chromeMat);
+      hub.rotation.x = Math.PI / 2;
+      hub.position.set(wx, 0.52, wz);
+      truckGroup.add(hub);
     }
   }
 
@@ -568,6 +608,54 @@ export function buildDormArchitecture(): {
 
   outdoorGroup.add(truckGroup);
 
+  // 室外广场消防警戒锥桶（5 个红白反光锥桶 + 展平的帆布消防水带，营造真实 119 救援警戒线！）
+  const coneOrangeMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xc2410c,
+    emissiveIntensity: 0.35,
+    roughness: 0.45,
+  });
+  const coneReflectMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fafc,
+    emissive: 0xe2e8f0,
+    emissiveIntensity: 0.55,
+    roughness: 0.2,
+  });
+  const coneBaseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+  const coneCoords: Array<[number, number]> = [
+    [-4.8, 15.2],
+    [-3.6, 17.8],
+    [-1.4, 19.6],
+    [1.8, 20.4],
+    [5.2, 19.8],
+  ];
+  for (const [cx, cz] of coneCoords) {
+    const coneGroup = new THREE.Group();
+    coneGroup.position.set(cx, -2.55, cz);
+    const cBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.42), coneBaseMat);
+    cBase.position.y = 0.03;
+    coneGroup.add(cBase);
+    const cBody = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.62, 12), coneOrangeMat);
+    cBody.position.y = 0.34;
+    coneGroup.add(cBody);
+    const cStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.115, 0.14, 12), coneReflectMat);
+    cStripe.position.y = 0.38;
+    coneGroup.add(cStripe);
+    outdoorGroup.add(coneGroup);
+  }
+  // 从消防车接口铺向 4 号楼 1F 入口的应急水带
+  const hoseMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
+  const hose1 = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 4.8, 10), hoseMat);
+  hose1.rotation.z = Math.PI / 2;
+  hose1.rotation.y = 0.38;
+  hose1.position.set(-1.7, -2.5, 15.6);
+  outdoorGroup.add(hose1);
+  const hose2 = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 3.6, 10), hoseMat);
+  hose2.rotation.x = Math.PI / 2;
+  hose2.rotation.z = 0.25;
+  hose2.position.set(-3.9, -2.5, 12.8);
+  outdoorGroup.add(hose2);
+
   // 两名穿深蓝反光条消防战斗服 + 消防头盔护目镜的立体消防员（带双腿、双臂与手提强光灯！）
   const suitMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.82 });
   const hiVisMat = new THREE.MeshStandardMaterial({
@@ -627,32 +715,19 @@ export function buildDormArchitecture(): {
     outdoorGroup.add(ff);
   }
 
-  // 校园路灯灯杆 + 暖色体积光晕锥 + 广场高杆补光（让夜晚红砖 4 号楼与消防云梯车层次分明！）
+  // 校园路灯灯杆 + 暖色灯球与柔和点光（移除硬边几何锥体，避免在 4 号楼红砖墙面上切出硬斜线！）
   const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 6.4, 10), darkMetalMat);
-  lampPole.position.set(-6.5, 0.65, 18.5);
+  lampPole.position.set(-7.8, 0.65, 19.2);
   outdoorGroup.add(lampPole);
   const lampHead = new THREE.Mesh(
     new THREE.SphereGeometry(0.24, 12, 10),
     new THREE.MeshBasicMaterial({ color: 0xfef3c7 })
   );
-  lampHead.position.set(-6.5, 3.85, 18.5);
+  lampHead.position.set(-7.8, 3.85, 19.2);
   outdoorGroup.add(lampHead);
-  const lampCone = new THREE.Mesh(
-    new THREE.ConeGeometry(3.4, 6.4, 20, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: 0xfde68a,
-      transparent: true,
-      opacity: 0.065,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  lampCone.position.set(-6.5, 0.65, 18.5);
-  outdoorGroup.add(lampCone);
 
-  const streetLamp = new THREE.PointLight(0xfde68a, 5.8, 30, 1.25);
-  streetLamp.position.set(-6.5, 3.8, 18.5);
+  const streetLamp = new THREE.PointLight(0xfde68a, 5.8, 32, 1.25);
+  streetLamp.position.set(-7.8, 3.8, 19.2);
   outdoorGroup.add(streetLamp);
   const quadFlood = new THREE.PointLight(0xe0f2fe, 5.2, 34, 1.2);
   quadFlood.position.set(5.5, 4.8, 22.0);
@@ -666,6 +741,8 @@ export function buildDormArchitecture(): {
 export interface DoorRig {
   pivot: THREE.Group;
   hotGlowRim: THREE.Group;
+  hotEmberMat: THREE.MeshBasicMaterial;
+  hotLight: THREE.PointLight | null;
   sealTowelMesh: THREE.Mesh;
 }
 
@@ -712,21 +789,27 @@ export function createDoorMesh(door: DoorState): DoorRig {
   }
   pivot.add(handle);
 
-  // 高温警示火光门缝灯带（门框两侧与底缝透出炽热红橙火光，绝无对角网格线！）
+  // 高温警示火光门缝灯带（门框四周与底缝透出炽热红橙火光 + 真实动态火光外溢点光源，让 94°C 404 火门极富压迫感！）
   const hotGlowRim = new THREE.Group();
-  const emberMat = new THREE.MeshBasicMaterial({
+  const hotEmberMat = new THREE.MeshBasicMaterial({
     color: 0xff3b0a,
     transparent: true,
     opacity: 0.85,
   });
   const botCrack = new THREE.Mesh(
-    new THREE.BoxGeometry(door.axis === 'x' ? panelW : 0.18, 0.06, door.axis === 'x' ? 0.18 : panelW),
-    emberMat
+    new THREE.BoxGeometry(door.axis === 'x' ? panelW : 0.2, 0.065, door.axis === 'x' ? 0.2 : panelW),
+    hotEmberMat
   );
   botCrack.position.set(panel.position.x, 0.04, panel.position.z);
   hotGlowRim.add(botCrack);
+  const topCrack = new THREE.Mesh(
+    new THREE.BoxGeometry(door.axis === 'x' ? panelW : 0.18, 0.045, door.axis === 'x' ? 0.18 : panelW),
+    hotEmberMat
+  );
+  topCrack.position.set(panel.position.x, panelH - 0.02, panel.position.z);
+  hotGlowRim.add(topCrack);
   for (const offset of [0.02, panelW - 0.02]) {
-    const sideCrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, panelH, 0.18), emberMat);
+    const sideCrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, panelH, 0.18), hotEmberMat);
     if (door.axis === 'x') {
       sideCrack.position.set(offset, panelH * 0.5, 0);
     } else {
@@ -737,6 +820,13 @@ export function createDoorMesh(door: DoorState): DoorRig {
   }
   hotGlowRim.visible = false;
   pivot.add(hotGlowRim);
+
+  let hotLight: THREE.PointLight | null = null;
+  if (door.isHot) {
+    hotLight = new THREE.PointLight(0xff4500, 0, 5.6, 1.5);
+    hotLight.position.set(panel.position.x, 0.65, door.axis === 'x' ? 0.42 : 0);
+    pivot.add(hotLight);
+  }
 
   // 场景 3 封堵门缝用的折叠湿毛巾长条
   const sealTowelMesh = new THREE.Mesh(
@@ -783,7 +873,7 @@ export function createDoorMesh(door: DoorState): DoorRig {
     pivot.add(clutterGroup);
   }
 
-  return { pivot, hotGlowRim, sealTowelMesh };
+  return { pivot, hotGlowRim, hotEmberMat, hotLight, sealTowelMesh };
 }
 
 export interface FireRig {

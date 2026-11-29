@@ -17,7 +17,7 @@ import { FullEscapeReport } from '../sim/types';
 
 interface ReportModalProps {
   report: FullEscapeReport;
-  unlockedEndingCount?: number;
+  unlockedEndingIds?: readonly string[];
   onReplay: () => void;
   onReplayCase?: () => void;
   onOpenEndings?: () => void;
@@ -26,7 +26,7 @@ interface ReportModalProps {
 
 export const ReportModal: React.FC<ReportModalProps> = ({
   report,
-  unlockedEndingCount = 1,
+  unlockedEndingIds = [],
   onReplay,
   onReplayCase,
   onOpenEndings,
@@ -38,6 +38,23 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const { metrics, decisions, missedPoints, coachingSummary } = report;
   const cfg = getScenarioConfig(metrics.scenarioId);
   const achievedEnding = useMemo(() => resolveEndingItem(metrics), [metrics]);
+  const unlockedSet = useMemo(() => new Set(unlockedEndingIds), [unlockedEndingIds]);
+  const unlockedEndingCount = useMemo(
+    () => ENDING_CATALOG.filter((e) => unlockedSet.has(e.id)).length,
+    [unlockedSet]
+  );
+  const nextUndiscovered = useMemo(() => {
+    const locked = ENDING_CATALOG.filter((e) => !unlockedSet.has(e.id));
+    if (locked.length === 0) return null;
+    if (metrics.survived) {
+      const hiddenWin = locked.find((e) => e.id === 'outro_win_shelter');
+      if (hiddenWin) return hiddenWin;
+    } else {
+      const mainWin = locked.find((e) => e.id === 'outro_win_escape');
+      if (mainWin) return mainWin;
+    }
+    return locked[0];
+  }, [metrics.survived, unlockedSet]);
 
   useEffect(() => {
     if (metrics.survived) {
@@ -219,6 +236,63 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* 火场 7 大结局探索进度条 + 下一条隐藏/警示结局探索线索 */}
+            <div className="rounded-xl bg-[#ECE5D8] border border-stone-300/90 px-3.5 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-black text-stone-800">
+                  <Trophy className="w-3.5 h-3.5 text-amber-700" />
+                  <span>
+                    火场多结局收集：{unlockedEndingCount} / {ENDING_CATALOG.length}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {ENDING_CATALOG.map((item) => {
+                    const done = unlockedSet.has(item.id);
+                    const isCurrent = item.id === achievedEnding.id;
+                    return (
+                      <span
+                        key={item.id}
+                        title={`${item.code} ${item.tag}`}
+                        className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border ${
+                          done
+                            ? item.category === 'win'
+                              ? 'bg-emerald-700 text-white border-emerald-800'
+                              : 'bg-[#B91C1C] text-white border-red-900'
+                            : 'bg-stone-200/70 text-stone-400 border-stone-300 border-dashed'
+                        } ${isCurrent ? 'ring-2 ring-amber-500 ring-offset-1 ring-offset-[#ECE5D8]' : ''}`}
+                      >
+                        {item.code}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {nextUndiscovered ? (
+                <div className="flex items-center justify-between gap-2 text-[11px] text-stone-700 leading-snug">
+                  <span className="truncate">
+                    <strong className="text-[#991B1B]">
+                      待解锁线索（{nextUndiscovered.code} {nextUndiscovered.tag}）：
+                    </strong>
+                    {nextUndiscovered.triggerHint}
+                  </span>
+                  {onOpenEndings && (
+                    <button
+                      type="button"
+                      onClick={onOpenEndings}
+                      className="shrink-0 font-bold text-[#B91C1C] hover:underline"
+                    >
+                      打开图鉴 →
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[11px] font-bold text-emerald-800">
+                  🏆 已集齐全部 7/7 火场实景结局！你已掌握高校宿舍火灾全场景自救铁律。
+                </div>
+              )}
             </div>
 
             {/* 底部行动按钮组 */}
