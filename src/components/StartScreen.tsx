@@ -1,11 +1,18 @@
 import React from 'react';
-import { Flame, Hand, Play, ShieldAlert, Users } from 'lucide-react';
+import { Film, Flame, Hand, Play, ShieldAlert, Users } from 'lucide-react';
+import { SPECIAL_CG_CATALOG } from '../config/cinematics';
 
 interface StartScreenProps {
+  unlockedCgCount: number;
   onStart: () => void;
+  onOpenCgGallery: () => void;
 }
 
-export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
+export const StartScreen: React.FC<StartScreenProps> = ({
+  unlockedCgCount,
+  onStart,
+  onOpenCgGallery,
+}) => {
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center sm:justify-start p-4 sm:p-10 overflow-y-auto">
       <div className="fixed inset-0 bg-gradient-to-r from-[#090d14]/90 via-[#090d14]/45 to-transparent pointer-events-none" />
@@ -70,6 +77,15 @@ export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
           >
             <Play className="w-5 h-5 fill-slate-950" />
             <span>进入 402 宿舍 · 开始演练</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCgGallery}
+            className="btn-hardware w-full h-9 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5"
+          >
+            <Film className="w-3.5 h-3.5 text-amber-300" />
+            <span>3D 实景 CG 档案放映室（已解锁 {unlockedCgCount}/{SPECIAL_CG_CATALOG.length}）</span>
           </button>
 
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-400 pt-0.5">

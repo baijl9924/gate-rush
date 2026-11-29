@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildPreviewCinematic,
   getIntroCinematic,
   getOutroCaseCinematic,
   sampleCinematicFrame,
+  SPECIAL_CG_CATALOG,
 } from '../../config/cinematics';
 import { FIXED_DT } from '../../config/constants';
 import { SCENARIOS } from '../../config/scenarios';
@@ -160,5 +162,18 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
       s = step(s, { ...EMPTY_INPUT, forward: 1, sprintHeld: true }, FIXED_DT);
     }
     expect(s.player.health).toBeLessThan(70);
+  });
+
+  it('CG Gallery catalog covers all 8 special CGs and buildPreviewCinematic renders valid frames for every entry', () => {
+    expect(SPECIAL_CG_CATALOG).toHaveLength(8);
+    for (const item of SPECIAL_CG_CATALOG) {
+      const { state, sequence } = buildPreviewCinematic(item.id, createInitialState('corridor_escape'));
+      expect(sequence.id).toBe(item.id);
+      expect(sequence.beats.length).toBeGreaterThanOrEqual(2);
+      const mid = sampleCinematicFrame(sequence, sequence.durationSec * 0.5);
+      expect(Number.isFinite(mid.camPos.x)).toBe(true);
+      expect(Number.isFinite(mid.camPos.y)).toBe(true);
+      expect(Number.isFinite(state.player.x)).toBe(true);
+    }
   });
 });

@@ -1144,8 +1144,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           endSec: 2.4,
           visualMode: 'case_replay',
           clockLabel: '04:12 · 402 阳台挥灯接应',
-          headline: '湿布死守 96°C 火门后，窗外红蓝警灯由远及近，重型消防云梯车已抵达楼下！',
-          factTag: '真实消防战例：门外烈火封门时，湿布堵缝 + 阳台挥灯求救是最高生还率方案',
+          headline: '紧闭 402 房门并用湿布严密封死门缝后，窗外红蓝警灯由远及近，重型消防云梯车已抵达楼下！',
+          factTag: '真实消防战例：无法强闯火海时，湿布堵缝 + 阳台挥灯求救是最高生还率方案',
           camFrom: { x: 0, y: 1.35, z: 6.2 },
           camTo: { x: 0, y: 1.62, z: 9.4 },
           lookFrom: { x: 1.2, y: 0.2, z: 16.5 },
@@ -1251,5 +1251,230 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
         chokeExposure: 0,
       },
     ],
+  };
+}
+
+
+export type SpecialCgId =
+  | 'intro_corridor_escape'
+  | 'outro_win_escape'
+  | 'outro_win_shelter'
+  | 'outro_fail_smoke'
+  | 'outro_fail_elevator'
+  | 'outro_fail_backdraft'
+  | 'outro_fail_electric'
+  | 'outro_fail_burn';
+
+export interface SpecialCgCatalogItem {
+  id: SpecialCgId;
+  category: 'intro' | 'win' | 'fail';
+  tag: string;
+  title: string;
+  triggerHint: string;
+  durationLabel: string;
+}
+
+export const SPECIAL_CG_CATALOG: readonly SpecialCgCatalogItem[] = [
+  {
+    id: 'intro_corridor_escape',
+    category: 'intro',
+    tag: '开场实景',
+    title: '02:14 走廊监控爆燃 + 微信群炸屏惊醒',
+    triggerHint: '点击「开始演练」必看开场（前 5.2s 防误跳科普）',
+    durationLabel: '11.4s',
+  },
+  {
+    id: 'outro_win_escape',
+    category: 'win',
+    tag: '主线结局',
+    title: '冲破 1F 推杆门 · 夜空消防云梯车广场接应',
+    triggerHint: '拉总闸干粉灭火，沿东侧 3D 防烟楼梯冲破 1F 推杆安全门',
+    durationLabel: '8.4s',
+  },
+  {
+    id: 'outro_win_shelter',
+    category: 'win',
+    tag: '隐藏结局',
+    title: '402 阳台固守待援 · 搭乘液压云梯缓降获救',
+    triggerHint: '浸湿毛巾 + 紧闭 402 房门 → 去南阳台开窗呼救 119 并挥手引梯',
+    durationLabel: '8.4s',
+  },
+  {
+    id: 'outro_fail_smoke',
+    category: 'fail',
+    tag: '真实昏迷 CG',
+    title: '浓烟一氧化碳缺氧倒地（耳鸣·黑视·侧倾闭眼）',
+    triggerHint: '进入浓烟走廊后站立/疾跑不弯腰，血氧归零触发',
+    durationLabel: '8.6s',
+  },
+  {
+    id: 'outro_fail_backdraft',
+    category: 'fail',
+    tag: '轰燃警示 CG',
+    title: '盲推 94°C 404 起火门 · 600°C 轰燃掀翻昏迷',
+    triggerHint: '走到西走廊北墙「404 起火寝室门」，未手背试温直接推门',
+    durationLabel: '8.4s',
+  },
+  {
+    id: 'outro_fail_electric',
+    category: 'fail',
+    tag: '触电警示 CG',
+    title: '泼水扑救带电电瓶火 · 220V 强电弧击穿昏迷',
+    triggerHint: '未拉北墙配电总闸前，直接端起走廊蓝色接水盆泼火',
+    durationLabel: '8.2s',
+  },
+  {
+    id: 'outro_fail_elevator',
+    category: 'fail',
+    tag: '电梯陷阱 CG',
+    title: '火场误乘电梯 · 断电困梯与烟囱毒烟倒灌',
+    triggerHint: '走出 402 房门后直接尝试乘坐走廊北墙正中的电梯',
+    durationLabel: '8.4s',
+  },
+  {
+    id: 'outro_fail_burn',
+    category: 'fail',
+    tag: '烈火灼伤 CG',
+    title: '强冲未扑灭明火 · 500°C 热浪灼伤倒地昏迷',
+    triggerHint: '未用干粉灭火器灭火直接硬闯东走廊电瓶明火',
+    durationLabel: '8.2s',
+  },
+];
+
+/**
+ * 供「3D CG 实景放映室」按 ID 直接在真实 Three.js WebGL 引擎中即时演算播放任意一段 CG（供玩家复盘与评委速览！）
+ */
+export function buildPreviewCinematic(
+  cgId: SpecialCgId,
+  baseState: SimState
+): { state: SimState; sequence: CinematicSequence } {
+  if (cgId === 'intro_corridor_escape') {
+    return { state: baseState, sequence: getIntroCinematic('corridor_escape') };
+  }
+
+  const state: SimState = {
+    ...baseState,
+    finished: true,
+    roommateWoken: true,
+    player: { ...baseState.player },
+    doors: baseState.doors.map((d) => ({ ...d })),
+  };
+
+  const baseMetrics: EscapeMetrics = {
+    scenarioId: 'corridor_escape',
+    seed: baseState.seed,
+    activeWinGoal: 'reach_exit',
+    mysteryVariant: null,
+    survived: false,
+    failReason: null,
+    elapsedSec: 52.4,
+    remainingSec: 127.6,
+    survivalScore: 95,
+    finalOxygen: 82,
+    finalHealth: 100,
+    crouchRatioPct: 92,
+    usedWetTowel: true,
+    roommateWoken: true,
+    neighborWarned: true,
+    breakerCut: true,
+    waterShocked: 0,
+    closedDoorBehind: true,
+    doorsTestedCount: 2,
+    hotDoorsAvoided: 1,
+    backdraftTriggered: 0,
+    elevatorTrapped: 0,
+    alarmPulled: true,
+    firesExtinguished: 1,
+    doorSealed: false,
+    called119: false,
+    goodDecisions: 7,
+    fatalMistakes: 0,
+  };
+
+  if (cgId === 'outro_win_escape') {
+    state.survived = true;
+    state.player.x = 20.8;
+    return {
+      state,
+      sequence: getOutroCaseCinematic(state, { ...baseMetrics, survived: true, activeWinGoal: 'reach_exit' }),
+    };
+  }
+  if (cgId === 'outro_win_shelter') {
+    state.survived = true;
+    state.called119 = true;
+    state.balconyWindowOpen = true;
+    state.activeWinGoal = 'shelter_rescue';
+    if (state.doors[0]) state.doors[0].sealedWithWetTowel = true;
+    return {
+      state,
+      sequence: getOutroCaseCinematic(state, {
+        ...baseMetrics,
+        survived: true,
+        activeWinGoal: 'shelter_rescue',
+        doorSealed: true,
+        called119: true,
+      }),
+    };
+  }
+  if (cgId === 'outro_fail_backdraft') {
+    state.player = { ...state.player, x: -5.5, z: -1.0, yaw: 0, eyeY: 1.55 };
+    return {
+      state,
+      sequence: getOutroCaseCinematic(state, {
+        ...baseMetrics,
+        survived: false,
+        backdraftTriggered: 1,
+        finalHealth: 0,
+      }),
+    };
+  }
+  if (cgId === 'outro_fail_electric') {
+    state.player = { ...state.player, x: 6.1, z: 0.5, yaw: -Math.PI / 2, eyeY: 1.55 };
+    return {
+      state,
+      sequence: getOutroCaseCinematic(state, {
+        ...baseMetrics,
+        survived: false,
+        waterShocked: 1,
+        finalHealth: 0,
+      }),
+    };
+  }
+  if (cgId === 'outro_fail_elevator') {
+    state.player = { ...state.player, x: 0, z: -1.0, yaw: 0, eyeY: 1.55 };
+    return {
+      state,
+      sequence: getOutroCaseCinematic(state, {
+        ...baseMetrics,
+        survived: false,
+        elevatorTrapped: 1,
+        finalOxygen: 0,
+      }),
+    };
+  }
+  if (cgId === 'outro_fail_burn') {
+    state.player = { ...state.player, x: 7.4, z: -0.1, yaw: -Math.PI / 2, eyeY: 1.45 };
+    return {
+      state,
+      sequence: getOutroCaseCinematic(state, {
+        ...baseMetrics,
+        survived: false,
+        finalHealth: 0,
+        finalOxygen: 78,
+      }),
+    };
+  }
+
+  // outro_fail_smoke
+  state.player = { ...state.player, x: 3.4, z: -0.1, yaw: -Math.PI / 2, eyeY: 1.62 };
+  state.smokeCeilingY = 1.28;
+  return {
+    state,
+    sequence: getOutroCaseCinematic(state, {
+      ...baseMetrics,
+      survived: false,
+      finalOxygen: 0,
+      finalHealth: 100,
+    }),
   };
 }

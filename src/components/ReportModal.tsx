@@ -15,15 +15,19 @@ import { FullEscapeReport } from '../sim/types';
 
 interface ReportModalProps {
   report: FullEscapeReport;
+  unlockedCgCount?: number;
   onReplay: () => void;
   onReplayCase?: () => void;
+  onOpenCgGallery?: () => void;
   onBackHome: () => void;
 }
 
 export const ReportModal: React.FC<ReportModalProps> = ({
   report,
+  unlockedCgCount = 1,
   onReplay,
   onReplayCase,
+  onOpenCgGallery,
   onBackHome,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -112,16 +116,27 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                   </div>
 
                   <div className="flex flex-col items-end gap-1.5">
-                    {onReplayCase && (
-                      <button
-                        type="button"
-                        onClick={onReplayCase}
-                        className="btn-hardware px-3 py-1.5 rounded-lg bg-[#F5F0E6]/95 hover:bg-white text-[#1C1917] font-bold text-xs inline-flex items-center gap-1.5 shadow"
-                      >
-                        <Film className="w-3.5 h-3.5 text-[#B91C1C]" />
-                        重看大结局 3D 动画
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {onReplayCase && (
+                        <button
+                          type="button"
+                          onClick={onReplayCase}
+                          className="btn-hardware px-2.5 py-1.5 rounded-lg bg-[#F5F0E6]/95 hover:bg-white text-[#1C1917] font-bold text-xs inline-flex items-center gap-1 shadow"
+                        >
+                          <Film className="w-3.5 h-3.5 text-[#B91C1C]" />
+                          重看本局 CG
+                        </button>
+                      )}
+                      {onOpenCgGallery && (
+                        <button
+                          type="button"
+                          onClick={onOpenCgGallery}
+                          className="btn-hardware px-2.5 py-1.5 rounded-lg bg-[#1C1917]/90 hover:bg-stone-900 border border-amber-400/50 text-amber-200 font-bold text-xs inline-flex items-center gap-1 shadow"
+                        >
+                          全部 CG ({unlockedCgCount}/8)
+                        </button>
+                      )}
+                    </div>
                     <span className="text-[9px] font-mono text-stone-300/80">
                       实景消防档案图 · CC Wikimedia
                     </span>

@@ -1,15 +1,18 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
+import { CgGalleryModal } from './components/CgGalleryModal';
 import { CinematicOverlay } from './components/CinematicOverlay';
 import { GameHud } from './components/GameHud';
 import { StartScreen } from './components/StartScreen';
 import {
+  buildPreviewCinematic,
   CinematicSequence,
   CinematicSfxCue,
   getIntroCinematic,
   getOutroCaseCinematic,
   SampledCinematicFrame,
   sampleCinematicFrame,
+  SpecialCgId,
 } from './config/cinematics';
 import { FIXED_DT, KEY_TURN_SPEED } from './config/constants';
 import { ScenarioId } from './config/scenarios';
@@ -33,6 +36,19 @@ const ReportModal = React.lazy(() =>
 type ScreenMode = 'home' | 'intro' | 'playing' | 'outro' | 'report';
 
 const INTRO_SCIENCE_LOCK_SEC = 5.2;
+const CG_STORAGE_KEY = 'smoke_escape_unlocked_cgs_v1';
+
+function loadUnlockedCgs(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CG_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 function generateMysterySeed(): number {
   return ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
@@ -55,15 +71,18 @@ export default function App() {
   const [hudState, setHudState] = useState<SimState>(() => createInitialState('corridor_escape'));
   const [report, setReport] = useState<FullEscapeReport | null>(null);
 
-  // 当前播放中的 3D 电影开场/案例复盘序列与实时采样帧
+  // 当前播放中的 3D 电影开场/案例复盘序列与实时采样帧 + 8 段 CG 实景放映室状态
   const [activeCinematic, setActiveCinematic] = useState<CinematicSequence | null>(null);
   const [cinematicFrame, setCinematicFrame] = useState<SampledCinematicFrame | null>(null);
+  const [cgGalleryOpen, setCgGalleryOpen] = useState(false);
+  const [unlockedCgs, setUnlockedCgs] = useState<string[]>(() => loadUnlockedCgs());
 
   const simRef = useRef<SimState>(hudState);
   const screenRef = useRef<ScreenMode>(screen);
   const pausedRef = useRef<boolean>(paused);
   const selectedRef = useRef<ScenarioId>(selectedScenario);
   const seenIntrosRef = useRef<Set<ScenarioId>>(new Set());
+  const cgPreviewReturnRef = useRef<'home' | 'report' | null>(null);
   const cinematicSeqRef = useRef<CinematicSequence | null>(null);
   const cinematicElapsedRef = useRef(0);
   const cinematicLastBeatRef = useRef(-1);
@@ -146,9 +165,25 @@ export default function App() {
     }
   }, []);
 
+  const markCgUnlocked = useCallback((id: string) => {
+    setUnlockedCgs((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      try {
+        window.localStorage.setItem(CG_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // 忽略隐私模式存储限制
+      }
+      return next;
+    });
+  }, []);
+
   const beginCinematic = useCallback(
-    (seq: CinematicSequence, targetMode: 'intro' | 'outro') => {
+    (seq: CinematicSequence, targetMode: 'intro' | 'outro', recordUnlock = true) => {
       soundEngine.stopVoice();
+      if (recordUnlock) {
+        markCgUnlocked(seq.id);
+      }
       cinematicSeqRef.current = seq;
       cinematicElapsedRef.current = 0;
       cinematicLastBeatRef.current = -1;
@@ -165,11 +200,21 @@ export default function App() {
         dispatchCinematicSound(b0.sfx);
       }
     },
-    []
+    [markCgUnlocked]
   );
 
   const skipCinematic = useCallback(() => {
     soundEngine.stopVoice();
+    const previewReturn = cgPreviewReturnRef.current;
+    if (previewReturn) {
+      cgPreviewReturnRef.current = null;
+      cinematicSeqRef.current = null;
+      setActiveCinematic(null);
+      setCinematicFrame(null);
+      setScreen(previewReturn);
+      setCgGalleryOpen(true);
+      return;
+    }
     const mode = screenRef.current;
     if (mode === 'intro') {
       cinematicSeqRef.current = null;
@@ -266,6 +311,16 @@ export default function App() {
           }
 
           if (cinematicElapsedRef.current >= seq.durationSec) {
+            const previewReturn = cgPreviewReturnRef.current;
+            if (previewReturn) {
+              cgPreviewReturnRef.current = null;
+              cinematicSeqRef.current = null;
+              setActiveCinematic(null);
+              setCinematicFrame(null);
+              setScreen(previewReturn);
+              setCgGalleryOpen(true);
+              return;
+            }
             if (curScreen === 'intro') {
               seenIntrosRef.current.add(selectedRef.current);
             }
@@ -528,9 +583,28 @@ export default function App() {
   const handleReplayCaseAnimation = useCallback(() => {
     if (outroSeqRef.current) {
       soundEngine.unlock();
+      cgPreviewReturnRef.current = null;
       beginCinematic(outroSeqRef.current, 'outro');
     }
   }, [beginCinematic]);
+
+  const handlePlayGalleryCg = useCallback(
+    (cgId: SpecialCgId) => {
+      soundEngine.unlock();
+      releasePointerLock();
+      const returnTo = screenRef.current === 'report' ? 'report' : 'home';
+      cgPreviewReturnRef.current = returnTo;
+      setCgGalleryOpen(false);
+      const { state: previewState, sequence } = buildPreviewCinematic(
+        cgId,
+        createInitialState('corridor_escape')
+      );
+      simRef.current = previewState;
+      rendererRef.current?.feel.reset();
+      beginCinematic(sequence, 'outro', false);
+    },
+    [beginCinematic, releasePointerLock]
+  );
 
   const handleToggleMute = useCallback(() => {
     setMuted(soundEngine.toggleMute());
@@ -722,7 +796,16 @@ export default function App() {
         }`}
       />
 
-      {screen === 'home' && <StartScreen onStart={() => startScenario('corridor_escape')} />}
+      {screen === 'home' && (
+        <StartScreen
+          unlockedCgCount={unlockedCgs.length}
+          onStart={() => {
+            cgPreviewReturnRef.current = null;
+            startScenario('corridor_escape');
+          }}
+          onOpenCgGallery={() => setCgGalleryOpen(true)}
+        />
+      )}
 
       {(screen === 'intro' || screen === 'outro') && activeCinematic && cinematicFrame && (
         <CinematicOverlay
@@ -782,11 +865,24 @@ export default function App() {
         >
           <ReportModal
             report={report}
-            onReplay={() => startScenario('corridor_escape')}
+            unlockedCgCount={unlockedCgs.length}
+            onReplay={() => {
+              cgPreviewReturnRef.current = null;
+              startScenario('corridor_escape');
+            }}
             onReplayCase={handleReplayCaseAnimation}
+            onOpenCgGallery={() => setCgGalleryOpen(true)}
             onBackHome={handleBackHome}
           />
         </Suspense>
+      )}
+
+      {cgGalleryOpen && (
+        <CgGalleryModal
+          unlockedIds={unlockedCgs}
+          onPlayCg={handlePlayGalleryCg}
+          onClose={() => setCgGalleryOpen(false)}
+        />
       )}
     </div>
   );
