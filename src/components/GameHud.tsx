@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Circle,
   Clock,
   Droplets,
@@ -46,12 +48,11 @@ interface GameHudProps {
 }
 
 /**
- * 贴在每扇高校宿舍门后的经典荧光绿《4F 楼层疏散示意图》实时小地图：
- * 展示 402 寝室、下铺室友、洗手台、电梯（禁）、已发现的高温/堵门标、实时火点与玩家朝向！
+ * 紧凑精致的《4F 疏散示意图》实时小地图（通透玻璃底，不抢主画面）
  */
 const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
-  const mapX = (wx: number) => ((wx + 16) / 32) * 164 + 2;
-  const mapY = (wz: number) => ((wz + 4) / 14.5) * 78 + 3;
+  const mapX = (wx: number) => ((wx + 16) / 32) * 144 + 2;
+  const mapY = (wz: number) => ((wz + 4) / 14.5) * 68 + 2;
 
   const px = mapX(state.player.x);
   const py = mapY(state.player.z);
@@ -61,15 +62,14 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
   const westDoor = state.doors.find((d) => d.role === 'west_exit');
 
   return (
-    <div className="rounded-xl bg-[#071612]/90 border border-emerald-500/45 backdrop-blur-md p-2 shadow-xl">
-      <div className="flex items-center justify-between text-[10px] font-mono font-bold text-emerald-300 mb-1">
-        <span>4F 疏散示意图</span>
+    <div className="rounded-xl bg-[#071612]/75 border border-emerald-500/35 backdrop-blur-md px-2 py-1.5 shadow-lg">
+      <div className="flex items-center justify-between text-[10px] font-mono font-bold text-emerald-300/90 mb-0.5">
+        <span>4F 疏散图</span>
         <span className={state.powerOut ? 'text-amber-300 animate-pulse' : 'text-slate-400'}>
-          {state.powerOut ? '⚡ 断电中' : '你在 402层'}
+          {state.powerOut ? '⚡ 断电' : '402层'}
         </span>
       </div>
-      <svg width="168" height="84" viewBox="0 0 168 84" className="block">
-        {/* 主疏散走廊 */}
+      <svg width="148" height="72" viewBox="0 0 148 72" className="block">
         <rect
           x={mapX(-15.2)}
           y={mapY(-2.4)}
@@ -77,9 +77,8 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
           height={mapY(2.2) - mapY(-2.4)}
           fill="#0f2922"
           stroke="#34d399"
-          strokeWidth="1.2"
+          strokeWidth="1.1"
         />
-        {/* 402 宿舍房间 */}
         <rect
           x={mapX(-4.5)}
           y={mapY(2.2)}
@@ -87,40 +86,36 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
           height={mapY(9.8) - mapY(2.2)}
           fill="#10222e"
           stroke="#38bdf8"
-          strokeWidth="1.2"
+          strokeWidth="1.1"
         />
-        <text x={mapX(0)} y={mapY(6.3)} textAnchor="middle" fill="#94a3b8" fontSize="8" fontWeight="bold">
-          402 室
+        <text x={mapX(0)} y={mapY(6.4)} textAnchor="middle" fill="#94a3b8" fontSize="7" fontWeight="bold">
+          402
         </text>
-        {/* 电梯禁区 */}
-        <rect x={mapX(-1.3)} y={mapY(-3.7)} width={14} height={8} fill="#7f1d1d" stroke="#ef4444" strokeWidth="1" />
-        <text x={mapX(0)} y={mapY(-2.8)} textAnchor="middle" fill="#fca5a5" fontSize="6">
+        <rect x={mapX(-1.3)} y={mapY(-3.7)} width={12} height={7} fill="#7f1d1d" stroke="#ef4444" strokeWidth="0.9" />
+        <text x={mapX(0)} y={mapY(-2.8)} textAnchor="middle" fill="#fca5a5" fontSize="5.5">
           禁梯
         </text>
-        {/* 西安全出口状态（已知堵门/高温时实时变色标注！） */}
         <text
           x={mapX(-14.6)}
           y={mapY(0.3)}
           textAnchor="start"
           fill={westDoor?.tested && westDoor.isHot ? '#f87171' : westDoor?.tested && westDoor.blockedByClutter ? '#facc15' : '#4ade80'}
-          fontSize="7"
+          fontSize="6.5"
           fontWeight="bold"
         >
           {westDoor?.tested && westDoor.isHot ? '烫✕' : westDoor?.tested && westDoor.blockedByClutter ? '堵✕' : 'EXIT'}
         </text>
-        {/* 东安全出口状态 */}
         <text
           x={mapX(14.6)}
           y={mapY(0.3)}
           textAnchor="end"
           fill={eastDoor?.tested && eastDoor.isHot ? '#f87171' : eastDoor?.tested && eastDoor.blockedByClutter ? '#facc15' : '#4ade80'}
-          fontSize="7"
+          fontSize="6.5"
           fontWeight="bold"
         >
           {eastDoor?.tested && eastDoor.isHot ? '烫✕' : eastDoor?.tested && eastDoor.blockedByClutter ? '堵✕' : 'EXIT'}
         </text>
 
-        {/* 未使用的消防设施与室友（紫=室友，蓝=洗手台，黄=灭火器，红=手报） */}
         {state.interactables.map((it) => {
           if (it.used && it.kind !== 'balcony_window') return null;
           const col =
@@ -133,10 +128,9 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
                   : it.kind === 'alarm_box'
                     ? '#f87171'
                     : '#34d399';
-          return <circle key={it.id} cx={mapX(it.x)} cy={mapY(it.z)} r={it.kind === 'roommate' ? 3.2 : 2.6} fill={col} />;
+          return <circle key={it.id} cx={mapX(it.x)} cy={mapY(it.z)} r={it.kind === 'roommate' ? 2.8 : 2.3} fill={col} />;
         })}
 
-        {/* 活跃起火点（非剧透：盲盒场景在未出门且门温未测前隐藏走廊火点位置） */}
         {state.fires.map((f) => {
           if (f.intensity <= 0.05) return null;
           if (state.scenarioId === 'mystery_drill' && state.player.z > 2.2 && !state.doors[0]?.tested) {
@@ -147,16 +141,15 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
               key={f.id}
               cx={mapX(f.x)}
               cy={mapY(f.z)}
-              r={2.5 + f.intensity * 2.2}
+              r={2.2 + f.intensity * 1.9}
               fill="#f97316"
               opacity="0.92"
             />
           );
         })}
 
-        {/* 玩家实时位置与朝向箭头 */}
         <g transform={`translate(${px}, ${py}) rotate(${rotDeg})`}>
-          <polygon points="0,-5.5 3.8,4.2 0,2 -3.8,4.2" fill="#ffffff" stroke="#22c55e" strokeWidth="1" />
+          <polygon points="0,-5 3.4,3.8 0,1.8 -3.4,3.8" fill="#ffffff" stroke="#22c55e" strokeWidth="0.9" />
         </g>
       </svg>
     </div>
@@ -181,85 +174,88 @@ export const GameHud: React.FC<GameHudProps> = ({
   onActionSpray,
   onTouchMove,
 }) => {
+  const [checklistOpen, setChecklistOpen] = useState(false);
+
+  // 按 Tab 随时展开/收起详细清单（默认收起保持画面极致清爽！）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Tab') {
+        e.preventDefault();
+        setChecklistOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const cfg = getScenarioConfig(state.scenarioId);
   const p = state.player;
   const lowO2 = p.oxygen < 45;
   const objectives = computeObjectives(state);
+  const nextObj = objectives.find((o) => !o.done) ?? objectives[objectives.length - 1];
+  const doneCount = objectives.filter((o) => o.done).length;
 
   const toastStyle =
     state.toast?.tone === 'emerald'
-      ? 'border-emerald-400/80 bg-emerald-950/90 text-emerald-100'
+      ? 'border-emerald-400/60 bg-emerald-950/80 text-emerald-100'
       : state.toast?.tone === 'amber'
-        ? 'border-amber-400/80 bg-amber-950/90 text-amber-100'
+        ? 'border-amber-400/60 bg-amber-950/80 text-amber-100'
         : state.toast?.tone === 'cyan'
-          ? 'border-cyan-400/80 bg-cyan-950/90 text-cyan-100'
-          : 'border-rose-500/85 bg-rose-950/90 text-rose-100';
+          ? 'border-cyan-400/60 bg-cyan-950/80 text-cyan-100'
+          : 'border-rose-500/75 bg-rose-950/85 text-rose-100';
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.65rem,env(safe-area-inset-top))]">
-      {/* 顶部区域：生理体征 + 任务清单 + 倒计时 + 实时楼层疏散图 */}
-      <div className="flex items-start justify-between gap-2">
-        {/* 左上：暂停 + 血氧/生命值/姿态监测 + 实时应急任务清单 */}
-        <div className="flex flex-col gap-2">
-          <div className="pointer-events-auto flex items-center gap-2">
+    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
+      {/* 顶部三锚点极简 HUD：左（体征+单行目标）· 中（轻浮提示）· 右（紧凑疏散图） */}
+      <div className="flex items-start justify-between gap-3">
+        {/* 左上：极简无赘框体征条 + 单行当前目标 */}
+        <div className="flex flex-col gap-2 w-[224px] sm:w-[252px]">
+          <div className="pointer-events-auto flex items-center gap-1.5">
             <button
               type="button"
               onClick={onTogglePause}
               aria-label="暂停演练"
-              className="btn-hardware w-11 h-11 rounded-xl bg-[#0b1019]/90 border border-white/20 backdrop-blur-md flex items-center justify-center text-white"
+              className="btn-hardware w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
             >
-              {paused ? <Play className="w-5 h-5" /> : <Pause className="w-5 h-5" />}
+              {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
 
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0b1019]/90 border border-white/20 backdrop-blur-md text-white tabular-nums">
-              <Clock className="w-4 h-4 text-amber-400" />
-              <span className="font-mono font-black text-base sm:text-lg">
-                {formatEscapeClock(state.remainingSec)}
-              </span>
-              <span className="hidden md:inline text-[11px] font-bold text-slate-300">
-                {cfg.name}
-              </span>
+            <div className="flex items-center gap-1.5 px-2.5 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md text-white tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-amber-400" />
+              <span className="font-mono font-black text-sm">{formatEscapeClock(state.remainingSec)}</span>
+              {state.powerOut && <ZapOff className="w-3.5 h-3.5 text-rose-400 ml-0.5" />}
             </div>
 
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? '开启声音' : '静音'}
-              className="btn-hardware w-11 h-11 rounded-xl bg-[#0b1019]/90 border border-white/20 backdrop-blur-md flex items-center justify-center text-white"
+              className="btn-hardware w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
             >
-              {muted ? <VolumeX className="w-5 h-5 text-slate-400" /> : <Volume2 className="w-5 h-5 text-amber-400" />}
+              {muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
             </button>
           </div>
 
-          {/* 生理血氧 + 生命值 + 姿态装备卡 */}
-          <div className="rounded-xl bg-[#0b1019]/90 border border-white/15 backdrop-blur-md px-3 py-2.5 w-[235px] sm:w-[278px] space-y-2">
-            <div>
-              <div className="flex items-center justify-between text-[11px] font-bold mb-0.5">
-                <span className={`inline-flex items-center gap-1 ${lowO2 ? 'text-rose-400 animate-pulse' : 'text-sky-300'}`}>
-                  <Wind className="w-3.5 h-3.5" />
-                  血氧浓度 O₂
-                </span>
-                <span className="font-mono text-white tabular-nums">{Math.round(p.oxygen)}%</span>
-              </div>
-              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+          {/* 纤细体征条（取消厚重卡片壳，直接融合进画面） */}
+          <div className="space-y-1.5 px-0.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+            <div className="flex items-center gap-2">
+              <Wind className={`w-3.5 h-3.5 shrink-0 ${lowO2 ? 'text-rose-400 animate-pulse' : 'text-sky-300'}`} />
+              <div className="flex-1 h-1.5 rounded-full bg-slate-950/80 overflow-hidden border border-white/10">
                 <div
                   className={`h-full rounded-full transition-[width] duration-100 ${
-                    lowO2 ? 'bg-rose-500' : 'bg-gradient-to-r from-sky-500 to-cyan-300'
+                    lowO2 ? 'bg-rose-500' : 'bg-sky-400'
                   }`}
                   style={{ width: `${Math.max(0, Math.min(100, p.oxygen))}%` }}
                 />
               </div>
+              <span className="w-8 text-right text-[11px] font-mono font-bold text-white tabular-nums">
+                {Math.round(p.oxygen)}%
+              </span>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between text-[11px] font-bold mb-0.5">
-                <span className="inline-flex items-center gap-1 text-emerald-300">
-                  <Heart className="w-3.5 h-3.5" />
-                  身体状况 HP
-                </span>
-                <span className="font-mono text-white tabular-nums">{Math.round(p.health)}%</span>
-              </div>
-              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+            <div className="flex items-center gap-2">
+              <Heart className={`w-3.5 h-3.5 shrink-0 ${p.health < 45 ? 'text-red-400 animate-pulse' : 'text-emerald-400'}`} />
+              <div className="flex-1 h-1.5 rounded-full bg-slate-950/80 overflow-hidden border border-white/10">
                 <div
                   className={`h-full rounded-full transition-[width] duration-100 ${
                     p.health < 45 ? 'bg-red-500' : 'bg-emerald-400'
@@ -267,193 +263,191 @@ export const GameHud: React.FC<GameHudProps> = ({
                   style={{ width: `${Math.max(0, Math.min(100, p.health))}%` }}
                 />
               </div>
+              <span className="w-8 text-right text-[11px] font-mono font-bold text-white tabular-nums">
+                {Math.round(p.health)}%
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-bold">
+            {/* 紧凑单行状态图标（仅在状态生效时轻显，不再堆 5 个厚标签） */}
+            <div className="flex items-center gap-2.5 text-[11px] font-bold pt-0.5">
               <span
-                className={`px-2 py-0.5 rounded-md ${
+                className={
                   p.crouching
-                    ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
+                    ? 'text-emerald-300'
                     : p.inSmoke
-                      ? 'bg-rose-500/30 text-rose-200 border border-rose-400 animate-pulse'
+                      ? 'text-rose-400 animate-pulse'
                       : p.sprinting
-                        ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50'
-                        : 'bg-white/10 text-slate-300'
-                }`}
+                        ? 'text-amber-300'
+                        : 'text-slate-300'
+                }
               >
-                {p.crouching
-                  ? '✓ 低姿贴地 (0.78m)'
-                  : p.inSmoke
-                    ? '⚠ 站立吸烟！按 C 弯腰'
-                    : p.sprinting
-                      ? '⚡ 疾跑中 (耗氧↑)'
-                      : '直立姿态 (1.62m)'}
+                {p.crouching ? '● 低姿' : p.inSmoke ? '⚠ 站立吸烟·按C' : p.sprinting ? '⚡ 疾跑' : '○ 直立'}
               </span>
 
               {state.roommateWoken && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-200 border border-purple-400/40">
-                  <Users className="w-3 h-3" />
-                  已叫室友
+                <span className="inline-flex items-center gap-0.5 text-purple-300">
+                  <Users className="w-3 h-3" /> 室友
                 </span>
               )}
-
               {p.hasWetTowel && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-200 border border-sky-400/40">
-                  <Droplets className="w-3 h-3" />
-                  湿毛巾
+                <span className="inline-flex items-center gap-0.5 text-sky-300">
+                  <Droplets className="w-3 h-3" /> 湿巾
                 </span>
               )}
-
               {p.hasExtinguisher && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-200 border border-amber-400/40 font-mono">
-                  <Flame className="w-3 h-3" />
-                  干粉 {Math.round(p.extinguisherAmmo)}%
+                <span className="inline-flex items-center gap-0.5 text-amber-300 font-mono">
+                  <Flame className="w-3 h-3" /> {Math.round(p.extinguisherAmmo)}%
                 </span>
               )}
-
-              {state.powerOut && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-500/20 text-red-200 border border-red-400/40">
-                  <ZapOff className="w-3 h-3" />
-                  跳闸断电
+              {p.flashlightOn && (
+                <span className="inline-flex items-center gap-0.5 text-yellow-200">
+                  <Flashlight className="w-3 h-3" />
                 </span>
               )}
             </div>
           </div>
 
-          {/* 实时应急行动清单（桌面端常驻，不挡视线，随时看清下一步救命动作！） */}
-          <div className="hidden md:block rounded-xl bg-[#0b1019]/85 border border-white/15 backdrop-blur-md px-3 py-2 w-[278px] space-y-1">
-            <div className="text-[10px] font-mono font-bold text-amber-300 tracking-wide">
-              应急处置清单 · LIVE CHECKLIST
-            </div>
-            {objectives.map((obj) => (
-              <div
-                key={obj.id}
-                className={`flex items-center gap-1.5 text-[11px] leading-snug ${
-                  obj.done
-                    ? 'text-emerald-400/80 line-through'
-                    : obj.critical
-                      ? 'text-amber-200 font-bold'
-                      : 'text-slate-200'
-                }`}
-              >
-                {obj.done ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                ) : (
-                  <Circle className={`w-3.5 h-3.5 shrink-0 ${obj.critical ? 'text-amber-400' : 'text-slate-500'}`} />
-                )}
-                <span>{obj.label}</span>
+          {/* 单行当前目标胶囊（默认只显下一步，点一下或按 Tab 才展开完整清单！） */}
+          <div className="pointer-events-auto hidden sm:block">
+            <button
+              type="button"
+              onClick={() => setChecklistOpen((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/70 border border-white/10 backdrop-blur-md text-left hover:border-amber-400/40 transition-colors"
+            >
+              <span className="text-[11px] font-semibold text-amber-200 truncate">
+                ▸ {nextObj ? nextObj.label : '冲向绿色安全出口'}
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-[10px] font-mono text-slate-400 shrink-0">
+                {doneCount}/{objectives.length}
+                {checklistOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              </span>
+            </button>
+
+            {checklistOpen && (
+              <div className="mt-1.5 rounded-lg bg-slate-950/85 border border-white/15 backdrop-blur-md px-2.5 py-2 space-y-1">
+                {objectives.map((obj) => (
+                  <div
+                    key={obj.id}
+                    className={`flex items-center gap-1.5 text-[11px] ${
+                      obj.done ? 'text-emerald-400/75 line-through' : 'text-slate-200'
+                    }`}
+                  >
+                    {obj.done ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                    ) : (
+                      <Circle className="w-3 h-3 text-amber-400 shrink-0" />
+                    )}
+                    <span>{obj.label}</span>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         </div>
 
-        {/* 顶部中央：实时消防反馈与场景 3 救援倒计时 */}
-        <div className="hidden sm:flex flex-col items-center gap-1.5 max-w-md">
+        {/* 顶部中央：轻量化单行应急提示 & 119 救援倒计时 */}
+        <div className="hidden sm:flex flex-col items-center gap-1.5 max-w-sm">
           {state.called119 && state.activeWinGoal === 'shelter_rescue' && (
-            <div className="px-4 py-1.5 rounded-full bg-emerald-950/90 border border-emerald-400 text-emerald-200 font-black text-sm shadow-lg animate-pulse">
-              🚒 119 消防云梯抵达倒计时：{Math.ceil(state.rescueTimerSec)} 秒（按 F 挥手引梯加速！）
+            <div className="px-3.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/75 text-emerald-200 font-bold text-xs shadow-lg animate-pulse">
+              🚒 119 云梯抵达：{Math.ceil(state.rescueTimerSec)}s（按 F 挥手加速）
             </div>
           )}
 
           {state.toast && (
-            <div key={state.toast.id} className={`px-4 py-2 rounded-xl border backdrop-blur-md text-center shadow-xl ${toastStyle}`}>
-              <div className="font-black text-sm">{state.toast.text}</div>
-              {state.toast.subtext && <div className="text-[11px] opacity-90 mt-0.5">{state.toast.subtext}</div>}
+            <div
+              key={state.toast.id}
+              className={`px-3.5 py-1.5 rounded-full border backdrop-blur-md text-center shadow-lg ${toastStyle}`}
+            >
+              <div className="font-bold text-xs">{state.toast.text}</div>
+              {state.toast.subtext && (
+                <div className="text-[10px] opacity-85 mt-0.5 line-clamp-1">{state.toast.subtext}</div>
+              )}
             </div>
           )}
         </div>
 
-        {/* 右上：宿舍门后同款绿色疏散小地图 */}
+        {/* 右上：紧凑荧光绿疏散小地图 */}
         <div className="hidden sm:block">
           <EvacuationMinimap state={state} />
         </div>
       </div>
 
-      {/* 屏幕正中央：灭火瞄准压制条 + 战术准星 + 可直接点击的上下文交互卡片 */}
+      {/* 屏幕中央：极简准星 + 窄巧火焰压制条 + 轻量按键交互胶囊 */}
       <div className="fixed inset-0 pointer-events-none flex flex-col items-center justify-center">
-        {/* 实时火焰根部压制进度条（对准明火时动态浮现，彻底解决灭火手感和复燃反馈！） */}
-        {state.aimedFire && (
-          <div className="mb-4 w-64 rounded-xl bg-[#0b1019]/90 border border-orange-400/60 backdrop-blur-md px-3.5 py-2 shadow-2xl">
-            <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-              <span className="inline-flex items-center gap-1 text-orange-300">
-                <Flame className="w-3.5 h-3.5" />
-                {state.aimedFire.label}
+        {/* 窄巧火焰根部压制条（聚焦可拾取道具且尚未拿灭火器时暂让位，避免中央叠字！） */}
+        {state.aimedFire && (!state.focused || p.hasExtinguisher) && (
+          <div className="mb-3 flex flex-col items-center gap-1">
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/75 border border-orange-400/50 backdrop-blur-sm">
+              <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+              <div className="w-24 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-75 ${
+                    state.aimedFire.sprayingHit ? 'bg-emerald-400' : 'bg-gradient-to-r from-red-500 to-amber-400'
+                  }`}
+                  style={{ width: `${Math.max(4, Math.round(state.aimedFire.intensity * 100))}%` }}
+                />
+              </div>
+              <span className="text-[11px] font-mono font-bold text-white tabular-nums">
+                {Math.round(state.aimedFire.intensity * 100)}%
               </span>
-              <span className="font-mono text-white">{Math.round(state.aimedFire.intensity * 100)}%</span>
             </div>
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-[width] duration-75 ${
-                  state.aimedFire.sprayingHit
-                    ? 'bg-gradient-to-r from-emerald-400 to-sky-300'
-                    : 'bg-gradient-to-r from-red-500 to-amber-400'
-                }`}
-                style={{ width: `${Math.max(4, Math.round(state.aimedFire.intensity * 100))}%` }}
-              />
-            </div>
-            <div
-              className={`mt-1 text-[10px] font-bold text-center ${
-                state.aimedFire.sprayingHit
-                  ? 'text-emerald-300'
-                  : p.hasExtinguisher
-                    ? 'text-amber-200'
-                    : 'text-rose-300'
-              }`}
-            >
+            <span className="text-[11px] font-bold text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
               {state.aimedFire.sprayingHit
-                ? '✓ 命中火焰根部！持续按住 Space 彻底扑灭（停手会复燃！）'
+                ? '✓ 压制根部中… 按住 Space 别松手'
                 : p.hasExtinguisher
                   ? state.aimedFire.inRange
-                    ? '已进入射程！按住 Space 喷射干粉压制根部'
-                    : `距离 ${state.aimedFire.distance.toFixed(1)}m · 靠近至 5m 内按住 Space 喷射`
-                  : '前方明火挡路！先去走廊消防箱取干粉灭火器 (F)'}
-            </div>
+                    ? '按住 Space 喷射灭火'
+                    : '靠近至 5m 内按住 Space 灭火'
+                  : '先取走廊干粉灭火器 (F)'}
+            </span>
           </div>
         )}
 
+        {/* 极简呼吸准星 */}
         <div
-          className={`w-2.5 h-2.5 rounded-full border-2 transition-transform ${
+          className={`w-2 h-2 rounded-full border-2 transition-transform ${
             state.aimedFire?.sprayingHit
               ? 'border-emerald-300 bg-emerald-400 scale-150'
               : state.focused
-                ? 'border-amber-300 bg-amber-400/75 scale-125'
-                : 'border-white/75 bg-white/20'
+                ? 'border-amber-300 bg-amber-400/80 scale-125'
+                : 'border-white/70 bg-white/15'
           }`}
         />
 
+        {/* 轻量键帽交互提示（无厚重背景大盒子！） */}
         {state.focused && (
-          <div className="pointer-events-auto mt-5 rounded-xl bg-[#0b1019]/90 border border-amber-400/55 backdrop-blur-md px-4 py-2.5 text-center shadow-2xl max-w-xs space-y-2">
-            <div className="text-xs font-mono font-bold text-amber-300">{state.focused.label}</div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="pointer-events-auto mt-4 flex flex-col items-center gap-1.5">
+            <div className="text-[11px] font-bold text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+              {state.focused.label}
+            </div>
+            <div className="flex items-center gap-2">
               {state.focused.secondaryHint && state.focused.type === 'door' && !state.focused.label.includes('电梯') && (
                 <button
                   type="button"
                   onClick={onActionTestDoor}
-                  className="btn-hardware px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1 shadow"
+                  className="btn-hardware px-3 py-1.5 rounded-full bg-amber-400/95 text-slate-950 font-black text-xs flex items-center gap-1 shadow-lg"
                 >
                   <Hand className="w-3.5 h-3.5" />
-                  [T] 手背试门温
+                  T 试门温
                 </button>
               )}
               <button
                 type="button"
                 onClick={onActionInteract}
-                className="btn-hardware px-3 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-black text-xs shadow"
+                className="btn-hardware px-3 py-1.5 rounded-full bg-slate-950/85 border border-emerald-400/70 text-emerald-200 font-bold text-xs shadow-lg backdrop-blur-md"
               >
-                [F] {state.focused.primaryHint.replace(/^按 F /, '')}
+                <span className="text-emerald-400 font-black mr-1">F</span>
+                {state.focused.primaryHint.replace(/^按 F /, '')}
               </button>
             </div>
-            {state.focused.secondaryHint && (
-              <div className="text-[11px] text-slate-300">{state.focused.secondaryHint}</div>
-            )}
           </div>
         )}
       </div>
 
-      {/* 底部：桌面快捷操作条 + 手机端触控移动与动作大按键 */}
+      {/* 底部：桌面端只留一行极轻提示（锁鼠标后淡隐，右下彻底清空！） · 手机端保留触控键 */}
       <div className="flex items-end justify-between gap-2">
-        {/* 手机触控方向十字垫（48px 大触控靶区，留足右侧动作键间距） */}
-        <div className="pointer-events-auto grid grid-cols-3 gap-1 sm:hidden">
+        {/* 手机触控方向十字垫（仅小屏显示） */}
+        <div className="pointer-events-auto grid grid-cols-3 gap-1 md:hidden">
           <div />
           <button
             type="button"
@@ -464,7 +458,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
             aria-label="前进"
-            className="btn-hardware w-12 h-12 rounded-xl bg-[#0b1019]/85 border border-white/25 text-white flex items-center justify-center"
+            className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
             <ArrowUp className="w-5 h-5" />
           </button>
@@ -478,7 +472,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
             aria-label="左移"
-            className="btn-hardware w-12 h-12 rounded-xl bg-[#0b1019]/85 border border-white/25 text-white flex items-center justify-center"
+            className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
@@ -491,7 +485,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
             aria-label="后退"
-            className="btn-hardware w-12 h-12 rounded-xl bg-[#0b1019]/85 border border-white/25 text-white flex items-center justify-center"
+            className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
             <ArrowDown className="w-5 h-5" />
           </button>
@@ -504,61 +498,56 @@ export const GameHud: React.FC<GameHudProps> = ({
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
             aria-label="右移"
-            className="btn-hardware w-12 h-12 rounded-xl bg-[#0b1019]/85 border border-white/25 text-white flex items-center justify-center"
+            className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
             <ArrowRight className="w-5 h-5" />
           </button>
         </div>
 
-        {/* 桌面端底部操作提示条（动态反映鼠标锁定状态，单行利落不折行） */}
-        <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-[#0b1019]/85 border border-white/15 backdrop-blur-md text-[11px] text-slate-300 whitespace-nowrap">
-          <span
-            className={`px-2 py-0.5 rounded-md font-bold shrink-0 ${
-              pointerLocked
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                : 'bg-amber-500/15 text-amber-200 border border-amber-400/30'
-            }`}
-          >
-            {pointerLocked ? '自由鼠标视角 (Esc 释放)' : '点画面锁鼠标 / Q E 转向'}
+        {/* 桌面端：极细单行暗色按键微提示（居中底部，锁鼠标后自动淡化不打扰画面！） */}
+        <div
+          className={`hidden md:flex mx-auto items-center gap-2 px-3 py-1 rounded-full bg-slate-950/55 border border-white/10 backdrop-blur-sm text-[11px] text-slate-300 whitespace-nowrap transition-opacity ${
+            pointerLocked ? 'opacity-45' : 'opacity-85'
+          }`}
+        >
+          <span className={pointerLocked ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
+            {pointerLocked ? '自由视角 (Esc 释放)' : '点画面锁鼠标'}
           </span>
+          <span className="opacity-40">|</span>
           <span>
-            <strong className="text-white">WASD</strong> 移动 ·{' '}
-            <strong className="text-white">Shift</strong> 疾跑 ·{' '}
-            <strong className="text-emerald-300">C</strong> 低姿 ·{' '}
-            <strong className="text-yellow-300">L</strong> 手电 ·{' '}
-            <strong className="text-amber-300">T</strong> 测温 ·{' '}
-            <strong className="text-sky-300">F</strong> 交互 ·{' '}
-            <strong className="text-orange-300">Space</strong> 灭火
+            <strong className="text-white">WASD</strong> 走 · <strong className="text-white">Shift</strong> 跑 ·{' '}
+            <strong className="text-emerald-300">C</strong> 低姿 · <strong className="text-yellow-200">L</strong> 手电 ·{' '}
+            <strong className="text-amber-300">T</strong> 试温 · <strong className="text-sky-300">F</strong> 交互 ·{' '}
+            <strong className="text-orange-300">Space</strong> 灭火 · <strong className="text-slate-200">Tab</strong> 清单
           </span>
         </div>
 
-        {/* 右下：手电 + 弯腰 + 灭火器喷射（手机端自动竖向分组，绝不与方向垫重叠！） */}
-        <div className="pointer-events-auto flex flex-col sm:flex-row items-end sm:items-center gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* 手机触控动作键（仅移动端/平板小屏显示，桌面端彻底隐藏不挡 3D 视野！） */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 md:hidden">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={onActionFlashlight}
               aria-label="手机手电筒"
-              className={`btn-hardware h-11 sm:h-14 px-3 sm:px-3.5 rounded-xl font-black text-xs sm:text-sm border shadow-lg flex items-center gap-1.5 ${
+              className={`btn-hardware h-11 px-3 rounded-xl font-black text-xs border shadow-lg flex items-center gap-1 ${
                 p.flashlightOn
                   ? 'bg-amber-400 text-slate-950 border-amber-200'
-                  : 'bg-[#0b1019]/90 text-slate-200 border-white/25'
+                  : 'bg-slate-950/80 text-slate-200 border-white/20'
               }`}
             >
               <Flashlight className="w-4 h-4" />
-              <span className="hidden sm:inline">{p.flashlightOn ? '手电开 (L)' : '手电 (L)'}</span>
             </button>
 
             <button
               type="button"
               onClick={onActionCrouch}
-              className={`btn-hardware h-11 sm:h-14 px-3 sm:px-4 rounded-xl font-black text-xs sm:text-sm border shadow-lg whitespace-nowrap ${
+              className={`btn-hardware h-11 px-3 rounded-xl font-black text-xs border shadow-lg whitespace-nowrap ${
                 p.crouching
                   ? 'bg-emerald-500 text-slate-950 border-emerald-200'
-                  : 'bg-[#0b1019]/90 text-white border-white/25'
+                  : 'bg-slate-950/80 text-white border-white/20'
               }`}
             >
-              {p.crouching ? '低姿中 (C)' : '弯腰低姿 (C)'}
+              {p.crouching ? '低姿中' : '弯腰低姿'}
             </button>
           </div>
 
@@ -572,9 +561,9 @@ export const GameHud: React.FC<GameHudProps> = ({
               onPointerUp={() => onActionSpray(false)}
               onPointerLeave={() => onActionSpray(false)}
               onPointerCancel={() => onActionSpray(false)}
-              className="btn-hardware h-11 sm:h-14 px-3.5 sm:px-4 rounded-xl bg-amber-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg whitespace-nowrap"
+              className="btn-hardware h-11 px-3.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs shadow-lg whitespace-nowrap"
             >
-              🧯 喷射干粉 (Space)
+              🧯 喷射干粉
             </button>
           )}
         </div>
