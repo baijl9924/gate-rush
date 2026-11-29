@@ -1,87 +1,54 @@
 /**
- * 《光速 Token：算力突围 · TOKEN RUSH 3D》全局集中配置
- * 专为 2026 Qoder × NVIDIA 高校创造力大赛 · LifeHack（音乐与视觉实验 / 3分钟浏览器创意小游戏）打造。
+ * 《3 分钟火场逃生：3D 宿舍浓烟实战演练 · SMOKE ESCAPE 3D》
+ * 专为 2026 Qoder × NVIDIA 高校创造力大赛 · Hack4Good（防灾应急）打造。
+ * 所有物理尺寸、烟雾分层高度、生理含氧衰减、灭火速率与评判阈值集中配置。
  */
 
-export const FIXED_DT = 1 / 60; // 60Hz 确定性固定步长
-export const RACE_TIME_LIMIT_SEC = 120; // 120 秒响应超时倒计时（归零触发 HTTP 504 Timeout）
+export const FIXED_DT = 1 / 60;
+export const TIME_LIMIT_SEC = 180; // 3 分钟黄金火场逃生倒计时
 
-// 4 通道 GPU 光纤数据总线尺寸（单位：米）
-export const LANE_COUNT = 4;
-export const LANE_WIDTH = 3.2;
-export const ROAD_WIDTH = LANE_COUNT * LANE_WIDTH; // 12.8m
-export const ROAD_HALF_WIDTH = ROAD_WIDTH / 2; // 6.4m
-export const LANE_CENTERS: readonly number[] = [-4.8, -1.6, 1.6, 4.8];
-export const PLAYER_MIN_X = -5.55;
-export const PLAYER_MAX_X = 5.55;
+// 人物物理与视野高度（单位：米）
+export const STAND_EYE_Y = 1.62; // 直立视线高度（易落入顶部浓烟层！）
+export const CROUCH_EYE_Y = 0.78; // 弯腰低姿贴地视线高度（清晰看到地脚绿色安全指示灯！）
+export const PLAYER_RADIUS = 0.36;
+export const WALK_SPEED = 3.9; // 直立快步走（m/s）
+export const CROUCH_SPEED = 2.65; // 低姿弯腰快行（m/s）
+export const KEY_TURN_SPEED = 2.05; // 键盘 Q/E 视角转向速度（rad/s）
+export const INTERACT_RANGE = 2.55; // 门、洗手台、灭火器、报警器、窗户交互距离（米）
 
-// 玩家赛博光梭碰撞体尺寸
-export const PLAYER_HALF_W = 0.44;
-export const PLAYER_HALF_L = 0.95;
-export const PLAYER_HEIGHT = 1.45;
+// 真实分层烟雾动力学（天花板高度 3.1m）
+export const CEILING_HEIGHT = 3.1;
+export const INITIAL_SMOKE_Y = 2.65; // 初始烟雾天花板下沿
+export const MIN_SMOKE_Y = 1.08; // 烟雾最深下沉至 1.08m（弯腰 0.78m 始终位于相对清净空气层！）
 
-// 吞吐速率与动力学（显示吞吐 = speed * DISPLAY_TOKS_SCALE，单位 TOK/S）
-export const DISPLAY_TOKS_SCALE = 3.6; // 巡航 ~100 TOK/S，超频飙破 165+ TOK/S！
-export const CRUISE_ACCEL = 16.5;
-export const BRAKE_DECEL = 22.0;
-export const NITRO_BONUS_SPEED = 15.0; // 超频推进额外速度
-export const FEVER_BONUS_SPEED = 4.6; // 共振狂暴（Combo >= 5）额外速度
-export const CRASH_RECOVER_SPEED = 12.0; // 撞墙降频后的重启速度
-export const SPEEDBUMP_SLOW_FACTOR = 0.74; // 未跃过延迟脉冲带时的降速系数
+// 生理血氧 / 体力与热伤害参数
+export const MAX_OXYGEN = 100;
+export const MAX_HEALTH = 100;
+export const SMOKE_O2_DRAIN_STANDING = 9.2; // 站立直吸浓烟每秒掉氧（极快窒息！）
+export const SMOKE_O2_DRAIN_CROUCHING = 1.1; // 弯腰低姿极慢掉氧
+export const WET_TOWEL_SMOKE_REDUCTION = 0.45; // 湿毛巾捂口鼻使有毒烟气伤害降为 45%
+export const CLEAN_AIR_O2_REGEN = 4.5; // 在阳台上风口/门缝封堵净气区缓慢回氧
+export const FIRE_PROXIMITY_RADIUS = 2.35; // 贴近明火灼伤半径
+export const FIRE_HEAT_DPS = 22.0; // 硬闯明火每秒热灼伤
+export const BACKDRAFT_HEALTH_DAMAGE = 36; // 未测门温强推高温门触发轰燃伤害
+export const BACKDRAFT_O2_DAMAGE = 20;
+export const ELEVATOR_TRAP_O2_PENALTY = 22; // 误乘火场电梯断电受困扣氧
+export const ELEVATOR_TRAP_TIME_PENALTY = 15;
 
-// 横向漂移压弯手感
-export const STEER_ACCEL = 76.0;
-export const STEER_MAX_VX = 10.4;
-export const STEER_DAMPING = 11.5;
-export const SLIP_STEER_MULTIPLIER = 0.56; // 过热降频区抓地衰减
-export const MAX_LEAN_RAD = 0.3; // 光梭机翼最大滚转倾角 ~17°
+// 干粉灭火器（PASS 提拔握压）
+export const EXTINGUISHER_MAX_AMMO = 100;
+export const EXTINGUISHER_DRAIN_PER_SEC = 24;
+export const EXTINGUISHER_RANGE = 5.2;
+export const EXTINGUISHER_CONE_COS = 0.86; // ~30° 扇形喷射锥
+export const FIRE_SUPPRESS_RATE = 0.62; // 对准火源根部约 1.6 秒彻底扑灭初期明火
 
-// 脉冲跃迁跳跃（实测滞空 ~0.71s，最高点 ~1.87m，轻松飞跃所有低矮安全障碍）
-export const JUMP_VELOCITY = 10.6;
-export const JUMP_GRAVITY = 30.0;
-export const JUMP_BUFFER_SEC = 0.14;
-export const COYOTE_TIME_SEC = 0.08;
-export const VAULT_CLEARANCE_TOLERANCE = 0.14;
+// 场景 3（固守待援）等待救援时长
+export const RESCUE_WAIT_DURATION_SEC = 14.0;
 
-// 液冷超频能量与 ROOT 护盾
-export const NITRO_MAX = 100;
-export const NITRO_START = 38;
-export const NITRO_MIN_TO_START = 14;
-export const NITRO_DRAIN_PER_SEC = 28;
-export const NITRO_PASSIVE_PER_SEC = 2.6;
-export const NITRO_GAIN_NEAR_MISS = 18;
-export const NITRO_GAIN_CRYSTAL = 38;
-export const NITRO_GAIN_GLITCH_VAULT = 22;
-export const NITRO_GAIN_RATE_DASH = 20;
-export const SHIELD_DURATION_SEC = 4.8;
-
-// 极限贴墙擦肩（Near-Miss）与超频共振（OVERDRIVE）
-export const NEAR_MISS_LAT_MARGIN = 1.08;
-export const NEAR_MISS_MIN_SPEED = 18.0;
-export const NEAR_MISS_COOLDOWN_DECAY = 3.8;
-export const FEVER_COMBO_THRESHOLD = 5;
-
-// 容错与惩罚（永不中途强制退场，保证完整输出或 504 结算）
-export const CRASH_TIME_PENALTY_SEC = 3.5; // 触发堆栈异常自动热重启 -3.5s
-export const CRASH_INVULN_SEC = 2.1;
-export const CRASH_STUMBLE_SEC = 0.48;
-export const RED_LIGHT_PENALTY_SEC = 3.0; // 硬撞 503 限流墙扣时 -3.0s
-
-// 算力积分体系
-export const SCORE_PER_METER = 1.0;
-export const SCORE_NEAR_MISS_BASE = 200;
-export const SCORE_GLITCH_VAULT = 480;
-export const SCORE_OBSTACLE_VAULT = 200;
-export const SCORE_CRYSTAL = 280;
-export const SCORE_ROOT_KEY = 320;
-export const SCORE_RATE_DASH = 420;
-export const SCORE_OK_PASS = 140;
-export const SCORE_FINISH_BONUS_PER_SEC = 90;
-
-// 生成与剔除视野窗口（米）
-export const SPAWN_AHEAD_MIN = 115;
-export const SPAWN_AHEAD_MAX = 145;
-export const DESPAWN_BEHIND = 26;
-export const INTERSECTION_SPACING = 460; // 每 460 米一座 API 限流安全闸门
+// 房间与建筑常量（宿舍楼 4 层平面：X ∈ [-16, 16], Z ∈ [-10, 12]）
+export const FLOOR_MIN_X = -16;
+export const FLOOR_MAX_X = 16;
+export const FLOOR_MIN_Z = -10;
+export const FLOOR_MAX_Z = 12;
 
 export const COMPETITION_HASHTAG = '#2026 Qoder 高校创造力大赛';

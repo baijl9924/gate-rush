@@ -2,13 +2,12 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { soundEngine } from './audio/soundEngine';
 import { GameHud } from './components/GameHud';
 import { StartScreen } from './components/StartScreen';
-import { FIXED_DT } from './config/constants';
-import { DEFAULT_INFERENCE_CONFIG, InferenceConfig } from './config/inferenceLab';
-import { getLevelConfig, LevelId } from './config/levels';
-import { CameraMode, ThreeTokenRenderer } from './render/threeRenderer';
-import { computeAutopilotInput, createInitialState, EMPTY_INPUT, step } from './sim/engine';
+import { FIXED_DT, KEY_TURN_SPEED } from './config/constants';
+import { ScenarioId } from './config/scenarios';
+import { ThreeEscapeRenderer } from './render/threeRenderer';
+import { createInitialState, EMPTY_INPUT, step } from './sim/engine';
 import { buildFullReport } from './sim/metrics';
-import { FullReport, PlayerInput, SimState } from './sim/types';
+import { EscapeInput, FullEscapeReport, SimState } from './sim/types';
 
 const ReportModal = React.lazy(() =>
   import('./components/ReportModal').then((m) => ({ default: m.ReportModal }))
@@ -18,43 +17,54 @@ type ScreenMode = 'home' | 'playing' | 'report';
 
 export default function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const rendererRef = useRef<ThreeTokenRenderer | null>(null);
+  const rendererRef = useRef<ThreeEscapeRenderer | null>(null);
 
   const [screen, setScreen] = useState<ScreenMode>('home');
-  const [selectedLevel, setSelectedLevel] = useState<LevelId>('greenbus');
-  const [inference, setInference] = useState<InferenceConfig>(DEFAULT_INFERENCE_CONFIG);
+  const [selectedScenario, setSelectedScenario] = useState<ScenarioId>('corridor_escape');
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(() =>
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   );
-  const [cameraMode, setCameraMode] = useState<CameraMode>('fpv');
-  const [hudState, setHudState] = useState<SimState>(() =>
-    createInitialState('greenbus', undefined, DEFAULT_INFERENCE_CONFIG)
-  );
-  const [report, setReport] = useState<FullReport | null>(null);
+  const [hudState, setHudState] = useState<SimState>(() => createInitialState('corridor_escape'));
+  const [report, setReport] = useState<FullEscapeReport | null>(null);
 
   const simRef = useRef<SimState>(hudState);
   const screenRef = useRef<ScreenMode>(screen);
   const pausedRef = useRef<boolean>(paused);
-  const selectedLevelRef = useRef<LevelId>(selectedLevel);
-  const inferenceRef = useRef<InferenceConfig>(inference);
+  const selectedRef = useRef<ScenarioId>(selectedScenario);
 
   screenRef.current = screen;
   pausedRef.current = paused;
-  selectedLevelRef.current = selectedLevel;
-  inferenceRef.current = inference;
+  selectedRef.current = selectedScenario;
 
-  const keysRef = useRef({ left: false, right: false, jump: false, boost: false, brake: false });
-  const touchRef = useRef({ steer: 0, jump: false, boost: false });
-  const pointerDragRef = useRef({ active: false, startX: 0, startY: 0 });
+  // 持续按键 + 边沿脉冲动作 + 鼠标拖拽视角缓冲
+  const keysRef = useRef({
+    w: false,
+    s: false,
+    a: false,
+    d: false,
+    q: false,
+    e: false,
+    spray: false,
+  });
+  const touchMoveRef = useRef({ forward: 0, strafe: 0 });
+  const touchSprayRef = useRef(false);
+  const pulseRef = useRef({
+    crouch: false,
+    interact: false,
+    testDoor: false,
+    yawDelta: 0,
+    pitchDelta: 0,
+  });
+  const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
 
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
 
-    const r = new ThreeTokenRenderer(el);
+    const r = new ThreeEscapeRenderer(el);
     r.setReduceMotion(reduceMotion);
     rendererRef.current = r;
 
@@ -70,49 +80,41 @@ export default function App() {
 
       const curScreen = screenRef.current;
       const isPaused = pausedRef.current;
-      const timeScale = curScreen === 'playing' && !isPaused ? r.feel.getTimeScale() : 1.0;
 
-      if (curScreen === 'home') {
-        accum += rawDt;
-        while (accum >= FIXED_DT) {
-          accum -= FIXED_DT;
-          const autoIn = computeAutopilotInput(simRef.current);
-          let next = step(simRef.current, autoIn, FIXED_DT);
-          if (next.finished || next.player.z > next.targetDistance - 120) {
-            next = createInitialState(selectedLevelRef.current, undefined, inferenceRef.current);
-          }
-          simRef.current = next;
-        }
-        const lv = getLevelConfig(simRef.current.levelId);
-        soundEngine.syncRideAudio({
-          active: false,
-          speedMps: 0,
-          boosting: false,
-          fever: false,
-          urgent: false,
-          realm: lv.realm,
-          dt: rawDt,
-        });
-      } else if (curScreen === 'playing' && !isPaused) {
+      if (curScreen === 'playing' && !isPaused) {
+        const timeScale = r.feel.getTimeScale();
         accum += rawDt * timeScale;
-        const k = keysRef.current;
-        const t = touchRef.current;
-        const steer = t.steer !== 0 ? t.steer : (k.right ? 1 : 0) - (k.left ? 1 : 0);
-        const input: PlayerInput = {
-          steer,
-          jumpPressed: k.jump || t.jump,
-          boostHeld: k.boost || t.boost,
-          brakeHeld: k.brake,
-        };
 
         while (accum >= FIXED_DT && !simRef.current.finished) {
           accum -= FIXED_DT;
+          const k = keysRef.current;
+          const tm = touchMoveRef.current;
+          const keyYaw = ((k.q ? 1 : 0) - (k.e ? 1 : 0)) * KEY_TURN_SPEED * FIXED_DT;
+
+          const input: EscapeInput = {
+            forward: tm.forward !== 0 ? tm.forward : (k.w ? 1 : 0) - (k.s ? 1 : 0),
+            strafe: tm.strafe !== 0 ? tm.strafe : (k.d ? 1 : 0) - (k.a ? 1 : 0),
+            turnYaw: keyYaw + pulseRef.current.yawDelta,
+            turnPitch: pulseRef.current.pitchDelta,
+            crouchTogglePressed: pulseRef.current.crouch,
+            interactPressed: pulseRef.current.interact,
+            testDoorPressed: pulseRef.current.testDoor,
+            sprayHeld: k.spray || touchSprayRef.current,
+          };
+
+          // 消费本步边沿动作与拖拽增量
+          pulseRef.current.crouch = false;
+          pulseRef.current.interact = false;
+          pulseRef.current.testDoor = false;
+          pulseRef.current.yawDelta = 0;
+          pulseRef.current.pitchDelta = 0;
+
           const next = step(simRef.current, input, FIXED_DT);
           simRef.current = next;
 
           if (next.events.length > 0) {
             r.triggerEvents(next);
-            dispatchEventSounds(next);
+            dispatchEscapeSounds(next);
           }
 
           if (next.finished) {
@@ -124,48 +126,57 @@ export default function App() {
           }
         }
 
-        const lv = getLevelConfig(simRef.current.levelId);
-        soundEngine.syncRideAudio({
-          active: !simRef.current.finished,
-          speedMps: simRef.current.player.speed,
-          boosting: simRef.current.player.boosting,
-          fever: simRef.current.player.feverActive,
-          urgent: simRef.current.remainingSec <= 25,
-          realm: lv.realm,
+        const st = simRef.current;
+        let nearestFire = 99;
+        for (const f of st.fires) {
+          if (f.intensity > 0.05) {
+            nearestFire = Math.min(nearestFire, Math.hypot(f.x - st.player.x, f.z - st.player.z));
+          }
+        }
+        soundEngine.syncAmbience({
+          active: !st.finished,
+          alarmActive: st.alarmActive,
+          nearestFireDist: nearestFire,
+          oxygen: st.player.oxygen,
+          movingSpeed: st.player.movingSpeed,
+          crouching: st.player.crouching,
+          spraying: st.player.spraying,
           dt: rawDt,
         });
 
         hudSyncAccum += rawDt;
-        if (hudSyncAccum >= 0.05) {
+        if (hudSyncAccum >= 0.06) {
           hudSyncAccum = 0;
           setHudState(simRef.current);
         }
       } else {
-        soundEngine.syncRideAudio({
+        soundEngine.syncAmbience({
           active: false,
-          speedMps: 0,
-          boosting: false,
-          fever: false,
-          urgent: false,
-          realm: 'emerald',
+          alarmActive: false,
+          nearestFireDist: 99,
+          oxygen: 100,
+          movingSpeed: 0,
+          crouching: false,
+          spraying: false,
           dt: rawDt,
         });
       }
 
-      r.render(simRef.current, rawDt, soundEngine.getBeatPulse());
+      r.render(simRef.current, rawDt, curScreen === 'home');
     };
 
     rafId = requestAnimationFrame(loop);
 
     return () => {
       cancelAnimationFrame(rafId);
-      soundEngine.syncRideAudio({
+      soundEngine.syncAmbience({
         active: false,
-        speedMps: 0,
-        boosting: false,
-        fever: false,
-        urgent: false,
-        realm: 'emerald',
+        alarmActive: false,
+        nearestFireDist: 99,
+        oxygen: 100,
+        movingSpeed: 0,
+        crouching: false,
+        spraying: false,
         dt: 0,
       });
       r.dispose();
@@ -177,40 +188,22 @@ export default function App() {
     rendererRef.current?.setReduceMotion(reduceMotion);
   }, [reduceMotion]);
 
-  const startRun = useCallback((levelId: LevelId, overrideCfg?: InferenceConfig) => {
+  const startScenario = useCallback((id: ScenarioId) => {
     soundEngine.unlock();
-    const cfg = overrideCfg ?? inferenceRef.current;
-    const fresh = createInitialState(levelId, undefined, cfg);
+    const fresh = createInitialState(id);
     simRef.current = fresh;
     rendererRef.current?.feel.reset();
-    rendererRef.current?.applyLevelTheme(levelId);
-    setSelectedLevel(levelId);
-    setInference(cfg);
+    setSelectedScenario(id);
     setHudState(fresh);
     setReport(null);
     setPaused(false);
     setScreen('playing');
+    void EMPTY_INPUT;
   }, []);
 
-  const handleSelectLevel = useCallback((levelId: LevelId) => {
-    setSelectedLevel(levelId);
-    const preview = createInitialState(levelId, undefined, inferenceRef.current);
-    simRef.current = preview;
-    rendererRef.current?.applyLevelTheme(levelId);
-  }, []);
-
-  const handleChangeInference = useCallback((cfg: InferenceConfig) => {
-    setInference(cfg);
-    const preview = createInitialState(selectedLevelRef.current, undefined, cfg);
-    simRef.current = preview;
-  }, []);
-
-  const handleToggleCamera = useCallback(() => {
-    setCameraMode((prev) => {
-      const next: CameraMode = prev === 'fpv' ? 'chase' : 'fpv';
-      rendererRef.current?.setCameraMode(next);
-      return next;
-    });
+  const handleSelectScenario = useCallback((id: ScenarioId) => {
+    setSelectedScenario(id);
+    simRef.current = createInitialState(id);
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -220,43 +213,49 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
-      if (code === 'ArrowLeft' || code === 'KeyA') keysRef.current.left = true;
-      if (code === 'ArrowRight' || code === 'KeyD') keysRef.current.right = true;
-      if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
+      if (code === 'KeyW' || code === 'ArrowUp') keysRef.current.w = true;
+      if (code === 'KeyS' || code === 'ArrowDown') keysRef.current.s = true;
+      if (code === 'KeyA' || code === 'ArrowLeft') keysRef.current.a = true;
+      if (code === 'KeyD' || code === 'ArrowRight') keysRef.current.d = true;
+      if (code === 'KeyQ') keysRef.current.q = true;
+      if (code === 'KeyE') keysRef.current.e = true;
+      if (code === 'Space') {
         if (screenRef.current === 'playing') e.preventDefault();
-        keysRef.current.jump = true;
+        keysRef.current.spray = true;
       }
-      if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyE') {
-        keysRef.current.boost = true;
-      }
-      if (code === 'ArrowDown' || code === 'KeyS') keysRef.current.brake = true;
 
       if (e.repeat) return;
-      if (code === 'KeyV' && screenRef.current === 'playing') {
-        handleToggleCamera();
-      } else if ((code === 'KeyP' || code === 'Escape') && screenRef.current === 'playing') {
-        setPaused((p) => !p);
-      } else if (code === 'KeyM') {
-        handleToggleMute();
-      } else if (code === 'Enter' && screenRef.current === 'home') {
-        startRun(selectedLevelRef.current);
+      if (screenRef.current === 'playing') {
+        if (code === 'KeyC' || code === 'ShiftLeft' || code === 'ShiftRight') {
+          pulseRef.current.crouch = true;
+        } else if (code === 'KeyF') {
+          pulseRef.current.interact = true;
+        } else if (code === 'KeyT') {
+          pulseRef.current.testDoor = true;
+        } else if (code === 'KeyP' || code === 'Escape') {
+          setPaused((p) => !p);
+        }
+      } else if (screenRef.current === 'home' && code === 'Enter') {
+        startScenario(selectedRef.current);
       }
+      if (code === 'KeyM') handleToggleMute();
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       const code = e.code;
-      if (code === 'ArrowLeft' || code === 'KeyA') keysRef.current.left = false;
-      if (code === 'ArrowRight' || code === 'KeyD') keysRef.current.right = false;
-      if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') keysRef.current.jump = false;
-      if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyE') {
-        keysRef.current.boost = false;
-      }
-      if (code === 'ArrowDown' || code === 'KeyS') keysRef.current.brake = false;
+      if (code === 'KeyW' || code === 'ArrowUp') keysRef.current.w = false;
+      if (code === 'KeyS' || code === 'ArrowDown') keysRef.current.s = false;
+      if (code === 'KeyA' || code === 'ArrowLeft') keysRef.current.a = false;
+      if (code === 'KeyD' || code === 'ArrowRight') keysRef.current.d = false;
+      if (code === 'KeyQ') keysRef.current.q = false;
+      if (code === 'KeyE') keysRef.current.e = false;
+      if (code === 'Space') keysRef.current.spray = false;
     };
 
     const onBlur = () => {
-      keysRef.current = { left: false, right: false, jump: false, boost: false, brake: false };
-      touchRef.current = { steer: 0, jump: false, boost: false };
+      keysRef.current = { w: false, s: false, a: false, d: false, q: false, e: false, spray: false };
+      touchMoveRef.current = { forward: 0, strafe: 0 };
+      touchSprayRef.current = false;
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -267,64 +266,50 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleToggleCamera, handleToggleMute, startRun]);
+  }, [handleToggleMute, startScenario]);
 
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (screen !== 'playing' || paused) return;
-    pointerDragRef.current = { active: true, startX: e.clientX, startY: e.clientY };
+    dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
   };
 
-  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerDragRef.current.active || screen !== 'playing' || paused) return;
-    const dx = e.clientX - pointerDragRef.current.startX;
-    const dy = e.clientY - pointerDragRef.current.startY;
-    if (Math.abs(dx) > 10) {
-      touchRef.current.steer = Math.max(-1, Math.min(1, dx / 52));
-    }
-    if (dy < -36) {
-      touchRef.current.jump = true;
-      pointerDragRef.current.startY = e.clientY;
-      setTimeout(() => {
-        touchRef.current.jump = false;
-      }, 120);
-    }
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current.active || screen !== 'playing' || paused) return;
+    const dx = e.clientX - dragRef.current.lastX;
+    const dy = e.clientY - dragRef.current.lastY;
+    dragRef.current.lastX = e.clientX;
+    dragRef.current.lastY = e.clientY;
+    pulseRef.current.yawDelta -= dx * 0.0052;
+    pulseRef.current.pitchDelta -= dy * 0.0042;
   };
 
-  const handleCanvasPointerUp = () => {
-    pointerDragRef.current.active = false;
-    touchRef.current.steer = 0;
+  const handlePointerUp = () => {
+    dragRef.current.active = false;
   };
 
   const handleBackHome = () => {
-    const fresh = createInitialState(selectedLevel, undefined, inferenceRef.current);
-    simRef.current = fresh;
-    rendererRef.current?.applyLevelTheme(selectedLevel);
+    simRef.current = createInitialState(selectedScenario);
     setPaused(false);
     setReport(null);
     setScreen('home');
-    Object.assign(keysRef.current, { left: false, right: false, jump: false, boost: false, brake: false });
-    Object.assign(touchRef.current, { steer: 0, jump: false, boost: false });
-    void EMPTY_INPUT;
   };
 
   return (
-    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#040812] select-none">
+    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#090d14] select-none">
       <div
         ref={mountRef}
-        onPointerDown={handleCanvasPointerDown}
-        onPointerMove={handleCanvasPointerMove}
-        onPointerUp={handleCanvasPointerUp}
-        onPointerCancel={handleCanvasPointerUp}
-        className="absolute inset-0 w-full h-full touch-none"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        className="absolute inset-0 w-full h-full touch-none cursor-grab active:cursor-grabbing"
       />
 
       {screen === 'home' && (
         <StartScreen
-          selectedLevel={selectedLevel}
-          inference={inference}
-          onSelectLevel={handleSelectLevel}
-          onChangeInference={handleChangeInference}
-          onStart={() => startRun(selectedLevel)}
+          selectedScenario={selectedScenario}
+          onSelectScenario={handleSelectScenario}
+          onStart={() => startScenario(selectedScenario)}
         />
       )}
 
@@ -334,21 +319,25 @@ export default function App() {
           paused={paused}
           muted={muted}
           reduceMotion={reduceMotion}
-          cameraMode={cameraMode}
           onTogglePause={() => setPaused((p) => !p)}
           onToggleMute={handleToggleMute}
           onToggleReduceMotion={() => setReduceMotion((v) => !v)}
-          onToggleCamera={handleToggleCamera}
-          onRestart={() => startRun(selectedLevel)}
+          onRestart={() => startScenario(selectedScenario)}
           onBackHome={handleBackHome}
-          onTouchSteer={(dir) => {
-            touchRef.current.steer = dir;
+          onActionCrouch={() => {
+            pulseRef.current.crouch = true;
           }}
-          onTouchJump={(pressed) => {
-            touchRef.current.jump = pressed;
+          onActionInteract={() => {
+            pulseRef.current.interact = true;
           }}
-          onTouchBoost={(held) => {
-            touchRef.current.boost = held;
+          onActionTestDoor={() => {
+            pulseRef.current.testDoor = true;
+          }}
+          onActionSpray={(held) => {
+            touchSprayRef.current = held;
+          }}
+          onTouchMove={(forward, strafe) => {
+            touchMoveRef.current = { forward, strafe };
           }}
         />
       )}
@@ -356,16 +345,15 @@ export default function App() {
       {screen === 'report' && report && (
         <Suspense
           fallback={
-            <div className="fixed inset-0 z-40 bg-slate-950/85 flex items-center justify-center text-[#a3e635] font-mono font-bold">
-              正在生成《AI 算力突围压测体检单》…
+            <div className="fixed inset-0 z-40 bg-slate-950/85 flex items-center justify-center text-emerald-400 font-bold">
+              正在生成《火场逃生实战体检单》…
             </div>
           }
         >
           <ReportModal
             report={report}
-            onReplay={() => startRun(selectedLevel)}
-            onReplayWithConfig={(nextCfg) => startRun(selectedLevel, nextCfg)}
-            onNextLevel={(nextId) => startRun(nextId)}
+            onReplay={() => startScenario(selectedScenario)}
+            onNextScenario={(nextId) => startScenario(nextId)}
             onBackHome={handleBackHome}
           />
         </Suspense>
@@ -374,52 +362,53 @@ export default function App() {
   );
 }
 
-function dispatchEventSounds(state: SimState): void {
+function dispatchEscapeSounds(state: SimState): void {
   for (const ev of state.events) {
     switch (ev.type) {
-      case 'near_miss':
-        soundEngine.playNearMiss(ev.combo ?? state.player.combo, ev.entityKind === 'firewall');
+      case 'wet_towel':
+        soundEngine.playWaterSplash();
         break;
-      case 'fever_start':
-        soundEngine.playFeverStart();
+      case 'door_test_cool':
+        soundEngine.playDoorTestCool();
         break;
-      case 'boost_start':
-        soundEngine.playBoostStart();
+      case 'door_test_hot':
+        soundEngine.playDoorTestHot();
         break;
-      case 'jump':
-        soundEngine.playJump();
+      case 'door_open':
+        soundEngine.playDoorOpen();
         break;
-      case 'land':
-        soundEngine.playLand();
+      case 'door_seal':
+        soundEngine.playDoorSeal();
         break;
-      case 'glitch_vault':
-      case 'obstacle_vault':
-        soundEngine.playGlitchVault();
+      case 'backdraft':
+        soundEngine.playBackdraft();
         break;
-      case 'pickup_crystal':
-        soundEngine.playPickupCrystal();
+      case 'elevator_trap':
+        soundEngine.playElevatorTrap();
         break;
-      case 'pickup_root':
-        soundEngine.playPickupRoot();
+      case 'alarm_pull':
+        soundEngine.playAlarmPull();
         break;
-      case 'rate_dash':
-        soundEngine.playFeverStart();
+      case 'pickup_extinguisher':
+        soundEngine.playPickup();
         break;
-      case 'shield_smash':
-      case 'barrier_smash':
-        soundEngine.playSmash();
+      case 'fire_extinguished':
+        soundEngine.playFireExtinguished();
         break;
-      case 'crash':
-        soundEngine.playCrash();
+      case 'window_call_119':
+        soundEngine.playCall119();
         break;
-      case 'block_penalty':
-        soundEngine.playBlockPenalty();
+      case 'cough':
+        soundEngine.playCough();
         break;
-      case 'finish_win':
-        soundEngine.playFinishWin();
+      case 'escape_win':
+      case 'rescue_win':
+        soundEngine.playWin();
         break;
-      case 'finish_timeout':
-        soundEngine.playFinishTimeout();
+      case 'fail_asphyxia':
+      case 'fail_burn':
+      case 'fail_timeout':
+        soundEngine.playFail();
         break;
       default:
         break;

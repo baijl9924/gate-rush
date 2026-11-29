@@ -1,107 +1,27 @@
 import * as THREE from 'three';
 
 /**
- * 程序化生成赛博 GPU 芯片世界高清 Canvas 贴图（零外部素材）：
- * - 终点「HTTP 200 OK · OUTPUT PORT」量子输出端口牌匾
- * - 显卡 VRAM 巨塔发光电路矩阵立面
- * - 光梭驾驶舱全息实时算力仪表盘（TOK/S + 温度 + 律动频谱条 + 超频槽）
+ * 程序化生成 3D 大学宿舍楼高清建筑贴图（零外部图片依赖）：
+ * - 走廊瓷砖地面、经典宿舍墙裙墙面
+ * - 荧光绿「安全出口 EXIT」高位与贴地指示牌
+ * - 402 房门牌、木门纹理、电梯金属双开门、消防箱与手动报警器标识
  */
 
-export function createOutputPortalPlaqueTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createLinearGradient(0, 0, 512, 192);
-  grad.addColorStop(0, '#042f2e');
-  grad.addColorStop(0.5, '#0b1e36');
-  grad.addColorStop(1, '#122e12');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 192);
-
-  ctx.strokeStyle = '#76b900';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(8, 8, 496, 176);
-
-  ctx.fillStyle = '#a3e635';
-  ctx.font = '900 78px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('200 OK', 256, 78);
-
-  ctx.fillStyle = '#67e8f9';
-  ctx.font = 'bold 26px "PingFang SC", "Microsoft YaHei", monospace';
-  ctx.fillText('QUANTUM OUTPUT PORT · 终端输出端口', 256, 146);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-export function createPortalBannerTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 96;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#06131f';
-  ctx.fillRect(0, 0, 512, 96);
-
-  for (let x = 0; x < 512; x += 32) {
-    ctx.fillStyle = (x / 32) % 2 === 0 ? '#76b900' : '#22d3ee';
-    ctx.fillRect(x, 0, 18, 12);
-    ctx.fillRect(x, 84, 18, 12);
-  }
-
-  ctx.fillStyle = '#e0f2fe';
-  ctx.font = '900 38px ui-monospace, "PingFang SC", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('>>> STREAM COMPLETE <<<', 256, 49);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-export function createVramTowerTexture(accentHex = '#22d3ee'): THREE.CanvasTexture {
+export function createFloorTileTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
-  canvas.height = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#070c17';
-  ctx.fillRect(0, 0, 256, 512);
+  ctx.fillStyle = '#3c434d';
+  ctx.fillRect(0, 0, 256, 256);
 
-  // 垂直电路走线
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-  ctx.lineWidth = 2;
-  for (let x = 24; x < 256; x += 32) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 512);
-    ctx.stroke();
-  }
-
-  // 发光显存芯片阵列槽
-  for (let r = 0; r < 14; r++) {
-    for (let c = 0; c < 4; c++) {
-      const hash = (r * 17 + c * 31) % 11;
-      const x = 18 + c * 58;
-      const y = 14 + r * 35;
-      if (hash < 3) {
-        ctx.fillStyle = accentHex;
-        ctx.fillRect(x, y, 42, 16);
-      } else if (hash < 6) {
-        ctx.fillStyle = 'rgba(118, 185, 0, 0.65)';
-        ctx.fillRect(x, y, 42, 10);
-      } else {
-        ctx.fillStyle = '#142038';
-        ctx.fillRect(x, y, 42, 14);
-      }
+  const step = 64;
+  for (let y = 0; y < 256; y += step) {
+    for (let x = 0; x < 256; x += step) {
+      const alt = ((x / step) + (y / step)) % 2 === 0;
+      ctx.fillStyle = alt ? '#47505c' : '#404854';
+      ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
     }
   }
 
@@ -109,111 +29,157 @@ export function createVramTowerTexture(accentHex = '#22d3ee'): THREE.CanvasTextu
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(16, 10);
   tex.needsUpdate = true;
   return tex;
 }
 
-export interface ShuttleVisorCanvas {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-  texture: THREE.CanvasTexture;
-  update: (
-    toks: number,
-    nitro: number,
-    boosting: boolean,
-    fever: boolean,
-    shield: boolean,
-    beatPulse: number
-  ) => void;
+export function createCorridorWallTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // 上半段暖白灰抹灰墙面
+  ctx.fillStyle = '#b9c0c8';
+  ctx.fillRect(0, 0, 256, 154);
+
+  // 中腰装饰线
+  ctx.fillStyle = '#53606e';
+  ctx.fillRect(0, 154, 256, 8);
+
+  // 下半段经典高校宿舍深灰蓝墙裙（耐脏易辨认）
+  ctx.fillStyle = '#3b4a59';
+  ctx.fillRect(0, 162, 256, 84);
+
+  // 踢脚线
+  ctx.fillStyle = '#242c36';
+  ctx.fillRect(0, 246, 256, 10);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(4, 1);
+  tex.needsUpdate = true;
+  return tex;
 }
 
-/**
- * 第一视角赛博光梭中央全息仪表盘：
- * 实时展示 TOK/S 吞吐率、超频能量条与随音乐底鼓跳动的频谱柱！
- */
-export function createShuttleVisorCanvas(): ShuttleVisorCanvas {
+export function createExitSignTexture(text: string): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 288;
-  canvas.height = 156;
+  canvas.width = 512;
+  canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
 
-  let lastKey = '';
+  ctx.fillStyle = '#052e16';
+  ctx.fillRect(0, 0, 512, 160);
 
-  const update = (
-    toks: number,
-    nitro: number,
-    boosting: boolean,
-    fever: boolean,
-    shield: boolean,
-    beatPulse: number
-  ) => {
-    const rToks = Math.round(toks);
-    const rNitro = Math.round(nitro / 2) * 2;
-    const rBeat = Math.round(beatPulse * 5);
-    const key = `${rToks}-${rNitro}-${boosting ? 1 : 0}-${fever ? 1 : 0}-${shield ? 1 : 0}-${rBeat}`;
-    if (key === lastKey) return;
-    lastKey = key;
+  ctx.strokeStyle = '#4ade80';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 496, 144);
 
-    ctx.fillStyle = boosting ? '#042230' : fever ? '#211306' : '#050b16';
-    ctx.fillRect(0, 0, 288, 156);
+  ctx.fillStyle = '#4ade80';
+  ctx.font = '900 60px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 82);
 
-    const frameCol = boosting
-      ? '#22d3ee'
-      : shield
-        ? '#34d399'
-        : fever
-          ? '#f59e0b'
-          : '#76b900';
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
-    ctx.strokeStyle = frameCol;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(4, 4, 280, 148);
+export function createDoorSurfaceTexture(label: string, variant: 'wood' | 'fire_exit' | 'elevator'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
 
-    // 顶部状态标 + 实时音频律动频谱条
-    ctx.font = 'bold 16px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = frameCol;
-    ctx.fillText(
-      boosting ? '⚡ OVERCLOCK' : shield ? '🛡 ROOT SHIELD' : fever ? '🔥 OVERDRIVE' : 'TOKEN SHUTTLE',
-      14,
-      26
-    );
-
-    // 右上 7 根律动均衡器柱
-    for (let i = 0; i < 7; i++) {
-      const wave = Math.sin(i * 1.15 + rToks * 0.2) * 0.5 + 0.5;
-      const bh = 6 + (wave * 10 + beatPulse * 14);
-      ctx.fillStyle = i % 2 === 0 ? '#76b900' : '#22d3ee';
-      ctx.fillRect(196 + i * 11, 28 - bh * 0.7, 7, bh * 0.7);
-    }
-
-    // 超大实时 TOK/S 吞吐数字
-    ctx.font = '900 62px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = boosting ? '#67e8f9' : fever ? '#fde047' : '#f8fafc';
-    ctx.fillText(String(rToks).padStart(3, '0'), 112, 88);
-
-    ctx.font = 'bold 18px ui-monospace, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText('TOK/S', 184, 86);
-
-    // 底部液冷超频能量槽
-    ctx.fillStyle = '#111c30';
-    ctx.fillRect(16, 114, 256, 20);
-    const fillW = Math.max(0, Math.min(256, (nitro / 100) * 256));
-    const grad = ctx.createLinearGradient(16, 0, 272, 0);
-    grad.addColorStop(0, '#76b900');
-    grad.addColorStop(0.55, '#22d3ee');
-    grad.addColorStop(1, '#e879f9');
+  if (variant === 'elevator') {
+    const grad = ctx.createLinearGradient(0, 0, 256, 0);
+    grad.addColorStop(0, '#525d6b');
+    grad.addColorStop(0.48, '#738091');
+    grad.addColorStop(0.5, '#1e293b');
+    grad.addColorStop(0.52, '#738091');
+    grad.addColorStop(1, '#525d6b');
     ctx.fillStyle = grad;
-    ctx.fillRect(16, 114, fillW, 20);
+    ctx.fillRect(0, 0, 256, 512);
 
-    texture.needsUpdate = true;
-  };
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(36, 48, 184, 62);
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = 'bold 34px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('电 梯 4F', 128, 91);
 
-  update(100, 38, false, false, false, 0.3);
-  return { canvas, ctx, texture, update };
+    // 警示贴纸
+    ctx.fillStyle = '#991b1b';
+    ctx.fillRect(34, 175, 188, 56);
+    ctx.fillStyle = '#fef2f2';
+    ctx.font = 'bold 22px "PingFang SC", sans-serif';
+    ctx.fillText('火警严禁乘梯', 128, 211);
+  } else if (variant === 'fire_exit') {
+    ctx.fillStyle = '#2d4a3e';
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(12, 12, 232, 488);
+
+    // 推杆横条与透明观察窗
+    ctx.fillStyle = '#14241e';
+    ctx.fillRect(68, 70, 120, 140);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(36, 286, 184, 26);
+
+    ctx.fillStyle = '#bbf7d0';
+    ctx.font = 'bold 28px "PingFang SC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label.slice(0, 6), 128, 376);
+  } else {
+    // 宿舍木门
+    ctx.fillStyle = '#6b442a';
+    ctx.fillRect(0, 0, 256, 512);
+    ctx.strokeStyle = '#472c1a';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(18, 26, 220, 210);
+    ctx.strokeRect(18, 264, 220, 220);
+
+    // 蓝色高校宿舍门牌号
+    ctx.fillStyle = '#1d4ed8';
+    ctx.fillRect(72, 66, 112, 54);
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(75, 69, 106, 48);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(label.slice(0, 4), 128, 104);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createSignPlaqueTexture(title: string, bgHex: string, fgHex: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = fgHex;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(6, 6, 244, 116);
+  ctx.fillStyle = fgHex;
+  ctx.font = '900 38px "PingFang SC", "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 128, 66);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }

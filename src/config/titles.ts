@@ -1,79 +1,71 @@
-import { MatchMetrics, TitleRule } from '../sim/types';
+import { EscapeMetrics, SurvivalTitle } from '../sim/types';
 
 /**
- * 8 个贴合 AI / 显卡 / 编程极客梗的《算力突围压测体检单》称号规则。
+ * 7 个贴近真实消防演练结果的评定称号与生存科普评价。
  */
-export const TITLE_RULES: readonly TitleRule[] = [
+export const SURVIVAL_TITLES: readonly SurvivalTitle[] = [
   {
-    id: 'gpu_god',
-    title: '满血超频之神',
-    tagline: '零堆栈异常提前冲破 200 OK，GPU 风扇都被你甩出残影！',
-    badgeColor: '#76B900',
-    accentBg: '#12260A',
-    match: (m: MatchMetrics) =>
-      m.finishedOnTime && m.crashes === 0 && m.nearMisses >= 10 && m.remainingSec >= 20,
+    id: 'textbook_commander',
+    title: '火场冷静教科书',
+    tagline: '零致命失误！测温、湿巾、低姿、灭火/避险一气呵成，堪比消防示范片！',
+    badgeColor: '#22C55E',
+    accentBg: '#092616',
+    match: (m: EscapeMetrics) => m.survived && m.fatalMistakes === 0 && m.survivalScore >= 90,
   },
   {
-    id: 'zero_latency_architect',
-    title: '贴墙零延迟架构师',
-    tagline: '距离防火墙只有 0.1 毫秒，连杀毒雷达都没抓到你的数据包！',
-    badgeColor: '#22D3EE',
-    accentBg: '#092330',
-    match: (m: MatchMetrics) => m.nearMisses >= 14 || m.maxCombo >= 8,
+    id: 'shelter_strategist',
+    title: '固守待援智多星',
+    tagline: '面对 96°C 高温门没有盲目硬冲，用湿布封门缝并精准报警获救！',
+    badgeColor: '#38BDF8',
+    accentBg: '#0A2233',
+    match: (m: EscapeMetrics) =>
+      m.survived && m.scenarioId === 'shelter_in_place' && m.doorSealed && m.called119,
   },
   {
-    id: 'loop_breaker',
-    title: '死循环腾空终结者',
-    tagline: '在空中优雅跳过每一只 while(true) 全息电猫，绝不栈溢出！',
+    id: 'extinguisher_hero',
+    title: '干粉灭火先锋',
+    tagline: '沉着拔销对准火源根部扑灭初火，为整层宿舍打开了生路！',
     badgeColor: '#F59E0B',
     accentBg: '#2B1B08',
-    match: (m: MatchMetrics) => m.glitchCatsVaulted >= 2 && m.finishedOnTime,
+    match: (m: EscapeMetrics) => m.survived && m.firesExtinguished > 0 && m.fatalMistakes === 0,
   },
   {
-    id: 'cryo_overclocker',
-    title: '液冷超频永动机',
-    tagline: '狂吃液冷算力晶体，硬是把笔记本核显跑出了 H100 集群气势！',
-    badgeColor: '#34D399',
-    accentBg: '#09281D',
-    match: (m: MatchMetrics) => m.crystalsCollected >= 5 && m.finishedOnTime,
+    id: 'narrow_survivor',
+    title: '惊险逃生幸存者',
+    tagline: '虽然冲出了火场，但中途有高危动作——请务必看一眼下方的致命复盘！',
+    badgeColor: '#FB923C',
+    accentBg: '#2B150A',
+    match: (m: EscapeMetrics) => m.survived,
   },
   {
-    id: 'last_ms_200ok',
-    title: '429 压哨绝杀王',
-    tagline: '距离 HTTP 504 超时仅差几秒，最后一个 Token 惊险落盘！',
-    badgeColor: '#E879F9',
-    accentBg: '#261033',
-    match: (m: MatchMetrics) => m.finishedOnTime && m.remainingSec <= 15,
-  },
-  {
-    id: 'bsod_regular',
-    title: '蓝屏热重启常客',
-    tagline: '虽然堆栈异常触发了太多次，但你靠倔强重试硬生生跑通了！',
-    badgeColor: '#FB7185',
-    accentBg: '#2D1018',
-    match: (m: MatchMetrics) => m.crashes >= 4,
-  },
-  {
-    id: 'timeout_504',
-    title: '504 Gateway Timeout 怨种',
-    tagline: '眼看着 200 OK 量子端口就在前方，超时断开无情弹了出来…',
+    id: 'backdraft_warning',
+    title: '盲目开门轰燃警示',
+    tagline: '门后已剧烈燃烧！推门前永远先用手背轻触门把测温，这一秒能救命。',
     badgeColor: '#EF4444',
-    accentBg: '#2A0E12',
-    match: (m: MatchMetrics) => !m.finishedOnTime,
+    accentBg: '#2C0E12',
+    match: (m: EscapeMetrics) => !m.survived && m.backdraftTriggered > 0,
   },
   {
-    id: 'fullstack_token',
-    title: '全栈极速 Token 侠',
-    tagline: '稳健走位、丝滑避障，你的每一次推理请求都绿灯 200 OK！',
-    badgeColor: '#60A5FA',
-    accentBg: '#0E1F36',
+    id: 'elevator_warning',
+    title: '电梯陷阱警示者',
+    tagline: '火场中电梯井就是巨型烟囱且随时断电，宁可慢跑楼梯也绝不按电梯！',
+    badgeColor: '#F43F5E',
+    accentBg: '#2C0E18',
+    match: (m: EscapeMetrics) => !m.survived && m.elevatorTrapped > 0,
+  },
+  {
+    id: 'smoke_inhalation',
+    title: '浓烟直立窒息警示',
+    tagline: '火场 80% 伤亡来自有毒浓烟而非明火！按 C 弯腰低姿贴地是保命第一铁律。',
+    badgeColor: '#94A3B8',
+    accentBg: '#171E2E',
     match: () => true,
   },
 ];
 
-export function evaluateTitle(metrics: MatchMetrics): TitleRule {
-  for (const rule of TITLE_RULES) {
-    if (rule.match(metrics)) return rule;
+export function evaluateSurvivalTitle(metrics: EscapeMetrics): SurvivalTitle {
+  for (const t of SURVIVAL_TITLES) {
+    if (t.match(metrics)) return t;
   }
-  return TITLE_RULES[TITLE_RULES.length - 1];
+  return SURVIVAL_TITLES[SURVIVAL_TITLES.length - 1];
 }

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "光速 Token：算力突围 (TOKEN RUSH 3D) - 2026 Qoder × NVIDIA 高校创造力大赛 LifeHack 音画同步 3D 赛博光梭小游戏",
+  "description": "3 分钟宿舍火场浓烟逃生 3D (SMOKE ESCAPE 3D) - 2026 Qoder × NVIDIA 高校创造力大赛 Hack4Good 防灾应急 3D 实景逃生演练",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

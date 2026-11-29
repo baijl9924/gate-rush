@@ -1,682 +1,536 @@
 import * as THREE from 'three';
-import { LANE_CENTERS } from '../config/constants';
-import { EntityKind, RoadEntity } from '../sim/types';
-import { createTelegraphChevronShader } from './shaders3d';
+import { CEILING_HEIGHT } from '../config/constants';
+import { CORRIDOR_EXIT_SIGNS, DORM_FLOOR_WALLS } from '../config/scenarios';
+import { DoorState, FireState, InteractableState } from '../sim/types';
+import { createVolumetricFireShader } from './shaders3d';
 import {
-  createOutputPortalPlaqueTexture,
-  createPortalBannerTexture,
-  ShuttleVisorCanvas,
+  createCorridorWallTexture,
+  createDoorSurfaceTexture,
+  createExitSignTexture,
+  createFloorTileTexture,
+  createSignPlaqueTexture,
 } from './textures3d';
 
-// 共享几何体与材质（全部标记 name='shared'，实体回收时绝不误销毁）
-const sharedObsidianMat = new THREE.MeshStandardMaterial({
-  color: 0x0b1220,
-  roughness: 0.25,
-  metalness: 0.75,
-  name: 'shared',
-});
-const sharedCrimsonLaserMat = new THREE.MeshStandardMaterial({
-  color: 0xff2244,
-  emissive: 0xff1133,
-  emissiveIntensity: 2.3,
-  roughness: 0.2,
-  name: 'shared',
-});
-const sharedVioletMat = new THREE.MeshStandardMaterial({
-  color: 0x4c1d95,
-  emissive: 0x9333ea,
-  emissiveIntensity: 0.9,
-  roughness: 0.28,
-  metalness: 0.5,
-  name: 'shared',
-});
-const sharedTealMat = new THREE.MeshStandardMaterial({
-  color: 0x0f766e,
-  emissive: 0x14b8a6,
-  emissiveIntensity: 0.75,
-  roughness: 0.25,
-  metalness: 0.6,
-  name: 'shared',
-});
-const sharedAmberMat = new THREE.MeshStandardMaterial({
-  color: 0xf59e0b,
-  emissive: 0xf59e0b,
-  emissiveIntensity: 1.5,
-  roughness: 0.25,
-  name: 'shared',
-});
-const sharedCatHoloMat = new THREE.MeshStandardMaterial({
-  color: 0xf97316,
-  emissive: 0xfb923c,
-  emissiveIntensity: 1.15,
-  roughness: 0.3,
-  name: 'shared',
-});
-const sharedCatCoreMat = new THREE.MeshStandardMaterial({
-  color: 0xfef3c7,
-  emissive: 0xfde047,
-  emissiveIntensity: 0.9,
-  name: 'shared',
-});
-const sharedChromeMat = new THREE.MeshStandardMaterial({
-  color: 0x334155,
-  roughness: 0.2,
-  metalness: 0.85,
-  name: 'shared',
-});
-
-export interface CockpitRig {
-  root: THREE.Group;
-  bankPivot: THREE.Group;
-  plasmaMat: THREE.MeshStandardMaterial;
-  shieldAuraMesh: THREE.Mesh;
-}
-
 /**
- * 第一视角赛博光梭双翼全息驾驶舱（完全摆脱交通工具感，纯粹科幻光梭穿梭！）：
- * 两侧悬浮黑曜石流线能量翼 + 发光等离子翼刃 + 中央全息算力投影屏（TOK/S + 音频律动频谱）
+ * 构建整层 3D 大学宿舍建筑骨架（402 寝室 + 30 米疏散走廊 + 电梯厅 + 东/西楼梯间入口）。
  */
-export function createShuttleCockpit(visor: ShuttleVisorCanvas): CockpitRig {
-  const root = new THREE.Group();
-  root.position.set(0, -0.64, -1.16);
-
-  const bankPivot = new THREE.Group();
-  root.add(bankPivot);
-
-  const hullMat = new THREE.MeshStandardMaterial({
-    color: 0x0b1322,
-    roughness: 0.22,
-    metalness: 0.78,
-  });
-  const plasmaMat = new THREE.MeshStandardMaterial({
-    color: 0x76b900,
-    emissive: 0x76b900,
-    emissiveIntensity: 1.8,
-    roughness: 0.15,
-  });
-
-  // 中央楔形光梭鼻锥基座
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.42), hullMat);
-  nose.position.set(0, -0.09, -0.08);
-  nose.rotation.x = 0.2;
-  bankPivot.add(nose);
-
-  // 左右悬浮赛博能量机翼 + 等离子发光刃
-  for (const side of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.055, 0.28), hullMat);
-    wing.position.set(side * 0.56, -0.02, 0.02);
-    wing.rotation.z = side * -0.22;
-    wing.rotation.y = side * -0.26;
-    bankPivot.add(wing);
-
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.024, 0.04), plasmaMat);
-    blade.position.set(side * 0.56, 0.015, -0.09);
-    blade.rotation.z = side * -0.22;
-    blade.rotation.y = side * -0.26;
-    bankPivot.add(blade);
-
-    // 翼尖悬浮能量棱镜
-    const tip = new THREE.Mesh(new THREE.OctahedronGeometry(0.058, 0), plasmaMat);
-    tip.position.set(side * 0.84, 0.07, -0.02);
-    bankPivot.add(tip);
-  }
-
-  // 中央全息透明悬浮算力仪表盘
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.24, 0.03), hullMat);
-  frame.position.set(0, 0.11, 0.0);
-  frame.rotation.x = -0.3;
-  bankPivot.add(frame);
-
-  const visorScreen = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.4, 0.21),
-    new THREE.MeshBasicMaterial({ map: visor.texture })
-  );
-  visorScreen.position.set(0, 0.11, 0.018);
-  visorScreen.rotation.x = -0.3;
-  bankPivot.add(visorScreen);
-
-  // 底部横向发光脉冲条
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.022, 0.025), plasmaMat);
-  bar.position.set(0, -0.015, 0.04);
-  bankPivot.add(bar);
-
-  // ROOT 权限护盾激活时的六边形全息防护光环
-  const shieldAuraMesh = new THREE.Mesh(
-    new THREE.RingGeometry(0.62, 0.72, 6),
-    new THREE.MeshBasicMaterial({
-      color: 0x34d399,
-      transparent: true,
-      opacity: 0.42,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  shieldAuraMesh.position.set(0, 0.52, -0.35);
-  shieldAuraMesh.visible = false;
-  root.add(shieldAuraMesh);
-
-  return { root, bankPivot, plasmaMat, shieldAuraMesh };
-}
-
-export interface ChaseShuttleRig {
-  root: THREE.Group;
-  coreRing: THREE.Object3D;
-  thrusters: THREE.Mesh[];
-  shieldDome: THREE.Mesh;
-}
-
-/**
- * 追尾第三视角：TRON 风格悬浮三角赛博光梭（按 V 切换时可见）！
- */
-export function createChaseShuttleMesh(): ChaseShuttleRig {
-  const root = new THREE.Group();
-
-  const hullMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    roughness: 0.2,
-    metalness: 0.85,
-  });
-  const neonMat = new THREE.MeshStandardMaterial({
-    color: 0x22d3ee,
-    emissive: 0x22d3ee,
-    emissiveIntensity: 2.0,
-  });
-  const greenCoreMat = new THREE.MeshStandardMaterial({
-    color: 0x76b900,
-    emissive: 0x76b900,
-    emissiveIntensity: 2.2,
-  });
-
-  // 锐利三角流线机头
-  const fuselageGeo = new THREE.ConeGeometry(0.58, 2.2, 4);
-  fuselageGeo.rotateX(-Math.PI / 2);
-  fuselageGeo.rotateZ(Math.PI / 4);
-  const fuselage = new THREE.Mesh(fuselageGeo, hullMat);
-  fuselage.scale.set(1.2, 0.48, 1.0);
-  fuselage.position.set(0, 0.62, -0.05);
-  root.add(fuselage);
-
-  // 双侧发光等离子翼刃
-  for (const side of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 1.15), hullMat);
-    wing.position.set(side * 0.62, 0.54, 0.24);
-    wing.rotation.y = side * -0.32;
-    wing.rotation.z = side * -0.14;
-    root.add(wing);
-
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.12), neonMat);
-    trim.position.set(side * 0.66, 0.56, 0.78);
-    trim.rotation.y = side * -0.32;
-    root.add(trim);
-  }
-
-  // 悬浮旋转算力核心光环
-  const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 8, 20), greenCoreMat);
-  coreRing.position.set(0, 0.78, 0.35);
-  root.add(coreRing);
-
-  // 双离子推进尾焰
-  const thrusters: THREE.Mesh[] = [];
-  const flameGeo = new THREE.ConeGeometry(0.14, 1.15, 8);
-  flameGeo.rotateX(Math.PI / 2);
-  const flameMat = new THREE.MeshBasicMaterial({
-    color: 0x22d3ee,
-    transparent: true,
-    opacity: 0.85,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  for (const sx of [-0.26, 0.26]) {
-    const f = new THREE.Mesh(flameGeo, flameMat);
-    f.position.set(sx, 0.54, 1.38);
-    root.add(f);
-    thrusters.push(f);
-  }
-
-  // ROOT 护盾六边形球罩
-  const shieldDome = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(1.38, 1),
-    new THREE.MeshBasicMaterial({
-      color: 0x34d399,
-      transparent: true,
-      opacity: 0.25,
-      wireframe: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-  );
-  shieldDome.position.set(0, 0.72, 0.1);
-  shieldDome.visible = false;
-  root.add(shieldDome);
-
-  return { root, coreRing, thrusters, shieldDome };
-}
-
-export interface RoadEntityMesh {
+export function buildDormArchitecture(): {
   group: THREE.Group;
-  spinTarget?: THREE.Object3D;
-  blinkerLeft?: THREE.Mesh;
-  blinkerRight?: THREE.Mesh;
-  telegraphPlane?: THREE.Mesh;
-  telegraphMat?: THREE.ShaderMaterial;
-}
-
-/**
- * 构建赛博 GPU 世界全套 3D 障碍物与能量晶体（绝无传统汽车/街道元素！）。
- */
-export function createRoadEntityMesh(entity: RoadEntity): RoadEntityMesh {
+  strobeBulbs: THREE.MeshStandardMaterial[];
+  balconyGlassLeft: THREE.Mesh;
+  balconyGlassRight: THREE.Mesh;
+} {
   const group = new THREE.Group();
-  const kind: EntityKind = entity.kind;
+  const strobeBulbs: THREE.MeshStandardMaterial[] = [];
 
-  if (kind === 'firewall') {
-    // 巨型红色防火墙安全巨石（压迫感十足！）
-    const monolith = new THREE.Mesh(new THREE.BoxGeometry(2.44, 3.15, 9.0), sharedObsidianMat);
-    monolith.position.set(0, 1.65, 0);
-    group.add(monolith);
+  const floorTex = createFloorTileTexture();
+  const wallTex = createCorridorWallTexture();
 
-    // 三层炽红激光封锁条
-    for (const ly of [0.65, 1.65, 2.65]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(2.54, 0.16, 9.12), sharedCrimsonLaserMat);
-      strip.position.set(0, ly, 0);
-      group.add(strip);
-    }
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.72, metalness: 0.08 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.82 });
+  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x2b313a, roughness: 0.9 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.65 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5335, roughness: 0.75 });
+  const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25 });
+  const blanketMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.85 });
 
-    // 尾部垂直红色 X 封锁预警边框
-    const backFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 0.12), sharedCrimsonLaserMat);
-    backFrame.position.set(0, 1.65, 4.54);
-    group.add(backFrame);
-    const backCore = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.1, 0.16), sharedObsidianMat);
-    backCore.position.set(0, 1.65, 4.56);
-    group.add(backCore);
+  // 1. 地面与天花板
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(38, 18), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, 0, 3.2);
+  group.add(floor);
 
-    return { group };
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(38, 18), ceilingMat);
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(0, CEILING_HEIGHT, 3.2);
+  group.add(ceiling);
+
+  // 2. 建筑墙体（跳过家具碰撞体与阳台玻璃栏杆，下面单独精细建模）
+  for (const w of DORM_FLOOR_WALLS) {
+    if (w.kind === 'furniture' || w.kind === 'glass') continue;
+    const sx = w.maxX - w.minX;
+    const sz = w.maxZ - w.minZ;
+    const h = w.height ?? CEILING_HEIGHT;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, h, sz), wallMat);
+    mesh.position.set((w.minX + w.maxX) * 0.5, h * 0.5, (w.minZ + w.maxZ) * 0.5);
+    group.add(mesh);
   }
 
-  if (kind === 'memleak' || kind === 'gcblock') {
-    const isGc = kind === 'gcblock';
-    const accentMat = isGc ? sharedTealMat : sharedVioletMat;
+  // 门洞上方过梁（让 402 房门、电梯门、东/西安全门有真实建筑门框感！）
+  const lintels = [
+    { x: 0, z: 2.2, sx: 1.8, sz: 0.42 },
+    { x: 0, z: -2.6, sx: 2.5, sz: 0.42 },
+    { x: 15.4, z: -0.1, sx: 0.42, sz: 1.9 },
+    { x: -15.4, z: -0.1, sx: 0.42, sz: 1.9 },
+  ];
+  for (const l of lintels) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(l.sx, 0.85, l.sz), wallMat);
+    m.position.set(l.x, CEILING_HEIGHT - 0.425, l.z);
+    group.add(m);
+  }
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.98, 1.55, 4.4), sharedObsidianMat);
-    base.position.set(0, 0.92, 0);
+  // 3. 宿舍 402 精细家具建模（经典铁艺上下铺 + 书桌 + 瓷砖洗手台 + 阳台推拉窗）
+  // 铁艺上下铺（西墙 x=-3.45, z=5.4）
+  for (const px of [-4.25, -2.65]) {
+    for (const pz of [3.55, 7.25]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.2, 0.08), darkMetalMat);
+      post.position.set(px, 1.1, pz);
+      group.add(post);
+    }
+  }
+  for (const by of [0.55, 1.68]) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.12, 3.75), darkMetalMat);
+    frame.position.set(-3.45, by, 5.4);
+    group.add(frame);
+    const mattress = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.14, 3.55), ceramicMat);
+    mattress.position.set(-3.45, by + 0.11, 5.4);
+    group.add(mattress);
+    const quilt = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.16, 2.2), blanketMat);
+    quilt.position.set(-3.45, by + 0.16, 5.85);
+    group.add(quilt);
+  }
+
+  // 书桌（东墙南侧）
+  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.08, 2.4), woodMat);
+  deskTop.position.set(3.68, 0.78, 7.3);
+  group.add(deskTop);
+  const deskLeg = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.76, 2.25), darkMetalMat);
+  deskLeg.position.set(3.68, 0.38, 7.3);
+  group.add(deskLeg);
+
+  // 洗手台（东墙北侧 x=3.75, z=4.0）
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.85, 1.7), ceramicMat);
+  counter.position.set(3.78, 0.425, 4.0);
+  group.add(counter);
+  const basin = new THREE.Mesh(
+    new THREE.BoxGeometry(0.75, 0.14, 0.95),
+    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.2, metalness: 0.3 })
+  );
+  basin.position.set(3.7, 0.86, 4.0);
+  group.add(basin);
+  const faucet = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.32, 8), darkMetalMat);
+  faucet.position.set(4.15, 1.02, 4.0);
+  group.add(faucet);
+
+  // 南侧阳台矮墙 + 推拉玻璃窗（外面可见深蓝夜空）
+  const railWall = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.05, 0.32), wallMat);
+  railWall.position.set(0, 0.525, 9.8);
+  group.add(railWall);
+
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.26,
+    roughness: 0.1,
+    metalness: 0.5,
+  });
+  const balconyGlassLeft = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.9, 0.06), glassMat);
+  balconyGlassLeft.position.set(-0.69, 2.0, 9.75);
+  group.add(balconyGlassLeft);
+
+  const balconyGlassRight = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.9, 0.06), glassMat);
+  balconyGlassRight.position.set(0.69, 2.0, 9.82);
+  group.add(balconyGlassRight);
+
+  // 窗外夜空背景幕布
+  const nightSky = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 10),
+    new THREE.MeshBasicMaterial({ color: 0x071326, side: THREE.DoubleSide })
+  );
+  nightSky.position.set(0, 3.0, 13.5);
+  group.add(nightSky);
+
+  // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 404 / 405）营造真实高校宿舍走廊沉浸感
+  const fakeDormDoors = [
+    { x: -7.5, z: 2.02, num: '401' },
+    { x: 7.5, z: 2.02, num: '403' },
+    { x: -9.5, z: -2.38, num: '404' },
+    { x: 9.5, z: -2.38, num: '405' },
+  ];
+  for (const fd of fakeDormDoors) {
+    const tex = createDoorSurfaceTexture(fd.num, 'wood');
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 2.2, 0.08),
+      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 })
+    );
+    panel.position.set(fd.x, 1.1, fd.z);
+    group.add(panel);
+  }
+
+  // 5. 高位 + 贴地 0.45m 荧光绿「安全出口 EXIT」指示灯箱（弯腰低姿时的救命指路明灯！）
+  for (const sign of CORRIDOR_EXIT_SIGNS) {
+    const tex = createExitSignTexture(sign.text);
+    const w = sign.lowLevel ? 1.15 : 1.55;
+    const h = sign.lowLevel ? 0.34 : 0.48;
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, 0.08),
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: 0x22c55e,
+        emissiveMap: tex,
+        emissiveIntensity: sign.lowLevel ? 2.1 : 1.9,
+        roughness: 0.2,
+      })
+    );
+    box.position.set(sign.x, sign.y, sign.z);
+    box.rotation.y = sign.rotY;
+    group.add(box);
+  }
+
+  // 6. 走廊顶部消防应急红闪警示灯具
+  for (const sx of [-11, -4, 4, 11]) {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.08, 12), darkMetalMat);
+    base.position.set(sx, CEILING_HEIGHT - 0.05, -0.1);
     group.add(base);
 
-    const glowCage = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.24, 4.48), accentMat);
-    glowCage.position.set(0, 1.48, 0);
-    group.add(glowCage);
-
-    const lowCage = new THREE.Mesh(new THREE.BoxGeometry(2.06, 0.18, 4.48), accentMat);
-    lowCage.position.set(0, 0.36, 0);
-    group.add(lowCage);
-
-    // 顶部悬浮旋转数据核心
-    const spinTarget = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.45, 0),
-      isGc ? sharedAmberMat : sharedVioletMat
-    );
-    spinTarget.position.set(0, 2.05, 0);
-    group.add(spinTarget);
-
-    return { group, spinTarget };
-  }
-
-  if (kind === 'bugdrone') {
-    // 悬浮飘移 Bug 故障无人机（带旋转等离子环 + 预告切线箭头）
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), sharedObsidianMat);
-    core.scale.set(1.15, 0.75, 1.65);
-    core.position.set(0, 1.15, 0);
-    group.add(core);
-
-    const spinTarget = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.08, 8, 16), sharedAmberMat);
-    spinTarget.rotation.x = Math.PI / 2;
-    spinTarget.position.set(0, 1.15, 0);
-    group.add(spinTarget);
-
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.18, 0.12), sharedCrimsonLaserMat);
-    eye.position.set(0, 1.15, 0.92);
-    group.add(eye);
-
-    const blinkMatL = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xffa000,
-      emissiveIntensity: 0,
+    const bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xff1e24,
+      emissiveIntensity: 2.2,
     });
-    const blinkMatR = blinkMatL.clone();
-    const blinkerLeft = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), blinkMatL);
-    blinkerLeft.position.set(-0.78, 1.25, 0.45);
-    group.add(blinkerLeft);
-
-    const blinkerRight = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), blinkMatR);
-    blinkerRight.position.set(0.78, 1.25, 0.45);
-    group.add(blinkerRight);
-
-    const telegraphMat = createTelegraphChevronShader();
-    const telegraphPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 2.2), telegraphMat);
-    telegraphPlane.rotation.x = -Math.PI / 2;
-    telegraphPlane.position.set(0, 0.08, 0.2);
-    telegraphPlane.visible = false;
-    group.add(telegraphPlane);
-
-    return { group, spinTarget, blinkerLeft, blinkerRight, telegraphPlane, telegraphMat };
+    strobeBulbs.push(bulbMat);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), bulbMat);
+    bulb.position.set(sx, CEILING_HEIGHT - 0.14, -0.1);
+    group.add(bulb);
   }
 
-  if (kind === 'glitchcat') {
-    // 躺平死循环全息电猫 while(true) + 发光脉冲环
-    const halo = new THREE.Mesh(
-      new THREE.RingGeometry(0.72, 0.96, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0xfbbf24,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = 0.05;
-    group.add(halo);
+  // 东/西楼梯间安全逃生绿光通道背景
+  const safeGreenMat = new THREE.MeshBasicMaterial({ color: 0x064e3b });
+  for (const sx of [-16.6, 16.6]) {
+    const safeRoom = new THREE.Mesh(new THREE.BoxGeometry(2.0, CEILING_HEIGHT, 4.4), safeGreenMat);
+    safeRoom.position.set(sx, CEILING_HEIGHT * 0.5, -0.1);
+    safeRoom.material.side = THREE.BackSide;
+    group.add(safeRoom);
+  }
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.42, 0.62), sharedCatHoloMat);
-    body.position.set(0, 0.26, 0);
-    group.add(body);
+  return { group, strobeBulbs, balconyGlassLeft, balconyGlassRight };
+}
 
-    const core = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.22, 0.66), sharedCatCoreMat);
-    core.position.set(0, 0.24, 0);
-    group.add(core);
+export interface DoorRig {
+  pivot: THREE.Group;
+  hotGlowRim: THREE.Group;
+  sealTowelMesh: THREE.Mesh;
+}
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.36, 0.38), sharedCatHoloMat);
-    head.position.set(0.46, 0.4, 0);
-    group.add(head);
+export function createDoorMesh(door: DoorState): DoorRig {
+  const pivot = new THREE.Group();
+  const variant =
+    door.role === 'elevator' ? 'elevator' : door.role === 'dorm' ? 'wood' : 'fire_exit';
+  const tex = createDoorSurfaceTexture(door.role === 'dorm' ? '402' : door.label, variant);
 
-    for (const ez of [-0.12, 0.12]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.18, 4), sharedCatHoloMat);
-      ear.position.set(0.5, 0.64, ez);
-      group.add(ear);
+  const panelW = door.width;
+  const panelH = 2.24;
+  const panelGeo = new THREE.BoxGeometry(
+    door.axis === 'x' ? panelW : 0.14,
+    panelH,
+    door.axis === 'x' ? 0.14 : panelW
+  );
+  const panelMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.65 });
+  const panel = new THREE.Mesh(panelGeo, panelMat);
+
+  // 合页定位在门一侧边缘，推门时绕门轴真实旋转打开！
+  if (door.axis === 'x') {
+    pivot.position.set(door.x - panelW * 0.5, 0, door.z);
+    panel.position.set(panelW * 0.5, panelH * 0.5, 0);
+  } else {
+    pivot.position.set(door.x, 0, door.z - panelW * 0.5);
+    panel.position.set(0, panelH * 0.5, panelW * 0.5);
+  }
+  pivot.add(panel);
+
+  // 门把手（银色金属）
+  const handle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.06, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 })
+  );
+  if (door.axis === 'x') {
+    handle.position.set(panelW - 0.22, 1.05, 0);
+  } else {
+    handle.position.set(0, 1.05, panelW - 0.22);
+  }
+  pivot.add(handle);
+
+  // 高温警示火光门缝灯带（门框两侧与底缝透出炽热红橙火光，绝无对角网格线！）
+  const hotGlowRim = new THREE.Group();
+  const emberMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b0a,
+    transparent: true,
+    opacity: 0.85,
+  });
+  const botCrack = new THREE.Mesh(
+    new THREE.BoxGeometry(door.axis === 'x' ? panelW : 0.18, 0.06, door.axis === 'x' ? 0.18 : panelW),
+    emberMat
+  );
+  botCrack.position.set(panel.position.x, 0.04, panel.position.z);
+  hotGlowRim.add(botCrack);
+  for (const offset of [0.02, panelW - 0.02]) {
+    const sideCrack = new THREE.Mesh(new THREE.BoxGeometry(0.05, panelH, 0.18), emberMat);
+    if (door.axis === 'x') {
+      sideCrack.position.set(offset, panelH * 0.5, 0);
+    } else {
+      sideCrack.position.set(0, panelH * 0.5, offset);
+      sideCrack.rotation.y = Math.PI / 2;
     }
-
-    const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.56, 8), sharedCatHoloMat);
-    tail.rotation.z = 0.6;
-    tail.position.set(-0.56, 0.46, 0);
-    group.add(tail);
-
-    return { group, spinTarget: tail };
+    hotGlowRim.add(sideCrack);
   }
+  hotGlowRim.visible = false;
+  pivot.add(hotGlowRim);
 
-  if (kind === 'laserbar') {
-    // 语法报错低空红色激光栏（可跳跃飞跃或超频粉碎！）
-    for (const sx of [-0.88, 0.88]) {
-      const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.82, 8), sharedChromeMat);
-      emitter.position.set(sx, 0.41, 0);
-      group.add(emitter);
-    }
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.18, 0.18), sharedCrimsonLaserMat);
-    beam.position.set(0, 0.62, 0);
-    group.add(beam);
-    const lowerBeam = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.1, 0.1), sharedCrimsonLaserMat);
-    lowerBeam.position.set(0, 0.3, 0);
-    group.add(lowerBeam);
-    return { group };
-  }
-
-  if (kind === 'lagstrip') {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.22, 0.92), sharedAmberMat);
-    strip.position.y = 0.11;
-    group.add(strip);
-    for (let sx = -1.0; sx <= 1.0; sx += 0.5) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.95), sharedObsidianMat);
-      bar.position.set(sx, 0.11, 0);
-      group.add(bar);
-    }
-    return { group };
-  }
-
-  if (kind === 'heatzone') {
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(1.38, 20),
-      new THREE.MeshStandardMaterial({
-        color: 0xf97316,
-        emissive: 0xea580c,
-        emissiveIntensity: 1.5,
-        transparent: true,
-        opacity: 0.72,
-      })
-    );
-    disc.rotation.x = -Math.PI / 2;
-    disc.scale.set(0.95, 1.45, 1);
-    disc.position.y = 0.04;
-    group.add(disc);
-    return { group };
-  }
-
-  if (kind === 'ddos') {
-    // 慢速飘浮 DDoS 碎片方阵（可起跳越过）
-    const cluster = new THREE.Group();
-    cluster.position.y = 0.46;
-    const offsets = [
-      [-0.42, 0.0, -0.25],
-      [0.42, 0.08, 0.18],
-      [0.0, 0.24, -0.05],
-    ];
-    for (const [ox, oy, oz] of offsets) {
-      const cube = new THREE.Mesh(
-        new THREE.BoxGeometry(0.52, 0.52, 0.52),
-        entity.colorIndex % 2 === 0 ? sharedCrimsonLaserMat : sharedVioletMat
-      );
-      cube.position.set(ox, oy, oz);
-      cube.rotation.set(ox, oy, oz);
-      cluster.add(cube);
-    }
-    group.add(cluster);
-    return { group, spinTarget: cluster };
-  }
-
-  // 能量补给品：液冷算力晶体 (`crystal`) 与 ROOT 超级权限密钥 (`rootkey`)
-  const isCrystal = kind === 'crystal';
-  const beamColor = isCrystal ? 0x22d3ee : 0x76b900;
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.16, 0.44, 5.8, 12, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: beamColor,
-      transparent: true,
-      opacity: 0.26,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+  // 场景 3 封堵门缝用的折叠湿毛巾长条
+  const sealTowelMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(door.axis === 'x' ? panelW : 0.28, 0.16, door.axis === 'x' ? 0.28 : panelW),
+    new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.45,
+      roughness: 0.8,
     })
   );
-  beam.position.y = 2.9;
-  group.add(beam);
+  sealTowelMesh.position.set(panel.position.x, 0.08, panel.position.z);
+  sealTowelMesh.visible = false;
+  pivot.add(sealTowelMesh);
 
-  const spinTarget = new THREE.Group();
-  spinTarget.position.y = 1.1;
-  group.add(spinTarget);
+  return { pivot, hotGlowRim, sealTowelMesh };
+}
 
-  if (isCrystal) {
-    const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.48, 0),
+export interface FireRig {
+  group: THREE.Group;
+  shaderMat: THREE.ShaderMaterial;
+  light: THREE.PointLight;
+}
+
+export function createFireMesh(fire: FireState): FireRig {
+  const group = new THREE.Group();
+  group.position.set(fire.x, 0, fire.z);
+
+  // 焦黑起火杂物/电瓶底座
+  const debris = new THREE.Mesh(
+    new THREE.BoxGeometry(1.1, 0.38, 0.72),
+    new THREE.MeshStandardMaterial({
+      color: 0x18181b,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.85,
+      roughness: 0.9,
+    })
+  );
+  debris.position.y = 0.19;
+  group.add(debris);
+
+  // 3 片交叉 3D 体积火焰面片（任何角度看都饱满熊熊燃烧！）
+  const shaderMat = createVolumetricFireShader();
+  const planeGeo = new THREE.PlaneGeometry(fire.radius * 1.45, 2.25);
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.Mesh(planeGeo, shaderMat);
+    p.position.y = 1.1;
+    p.rotation.y = (i * Math.PI) / 3;
+    group.add(p);
+  }
+
+  const light = new THREE.PointLight(0xff6b1a, 5.5, 11, 1.6);
+  light.position.set(0, 1.35, 0);
+  group.add(light);
+
+  return { group, shaderMat, light };
+}
+
+export interface InteractableRig {
+  group: THREE.Group;
+  beaconRing: THREE.Mesh;
+  removableMesh?: THREE.Object3D;
+}
+
+export function createInteractableMesh(it: InteractableState): InteractableRig {
+  const group = new THREE.Group();
+  group.position.set(it.x, 0, it.z);
+
+  const ringColor =
+    it.kind === 'sink_towel'
+      ? 0x38bdf8
+      : it.kind === 'extinguisher'
+        ? 0xf59e0b
+        : it.kind === 'alarm_box'
+          ? 0xef4444
+          : 0x22c55e;
+
+  // 地面柔和引导脉冲环（方便玩家在浓烟中第一时间辨识消防设施位置！）
+  const beaconRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.56, 20),
+    new THREE.MeshBasicMaterial({
+      color: ringColor,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    })
+  );
+  beaconRing.rotation.x = -Math.PI / 2;
+  beaconRing.position.y = 0.04;
+  group.add(beaconRing);
+
+  let removableMesh: THREE.Object3D | undefined;
+
+  if (it.kind === 'sink_towel') {
+    const towel = new THREE.Mesh(
+      new THREE.BoxGeometry(0.36, 0.08, 0.48),
       new THREE.MeshStandardMaterial({
-        color: 0x67e8f9,
-        emissive: 0x06b6d4,
-        emissiveIntensity: 1.9,
-        roughness: 0.1,
+        color: 0xe0f2fe,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.55,
+        roughness: 0.8,
+      })
+    );
+    towel.position.set(0.45, 0.92, 0);
+    group.add(towel);
+    removableMesh = towel;
+  } else if (it.kind === 'extinguisher') {
+    // 红色干粉灭火器钢瓶 + 消防箱标识牌
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.82, 0.4),
+      new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('干粉灭火器', '#991b1b', '#fef08a') })
+    );
+    sign.position.set(0, 1.55, -0.2);
+    group.add(sign);
+
+    const extGroup = new THREE.Group();
+    const cyl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 0.62, 14),
+      new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        emissive: 0x7f1d1d,
+        emissiveIntensity: 0.45,
+        roughness: 0.3,
         metalness: 0.4,
       })
     );
-    gem.scale.set(0.82, 1.35, 0.82);
-    spinTarget.add(gem);
+    cyl.position.y = 0.34;
+    extGroup.add(cyl);
 
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.62, 0.04, 8, 20),
-      new THREE.MeshBasicMaterial({ color: 0x76b900 })
+    const nozzle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.06, 0.18, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b })
     );
-    ring.rotation.x = Math.PI / 3;
-    spinTarget.add(ring);
-  } else {
-    const shieldCore = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.46, 0),
+    nozzle.position.y = 0.72;
+    extGroup.add(nozzle);
+
+    group.add(extGroup);
+    removableMesh = extGroup;
+  } else if (it.kind === 'alarm_box') {
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.32, 0.12),
       new THREE.MeshStandardMaterial({
-        color: 0x76b900,
-        emissive: 0x4ade80,
-        emissiveIntensity: 1.9,
-        roughness: 0.15,
+        color: 0xdc2626,
+        emissive: 0xef4444,
+        emissiveIntensity: 0.9,
       })
     );
-    spinTarget.add(shieldCore);
+    box.position.set(0, 1.35, -0.1);
+    group.add(box);
 
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.68, 0.055, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.75, 0.36),
+      new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('火警报警', '#b91c1c', '#ffffff') })
     );
-    spinTarget.add(halo);
+    sign.position.set(0, 1.75, -0.12);
+    group.add(sign);
+  } else if (it.kind === 'balcony_window') {
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.1, 0.42),
+      new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('阳台上风口', '#065f46', '#a7f3d0') })
+    );
+    sign.position.set(0, 2.38, 0.15);
+    sign.rotation.y = Math.PI;
+    group.add(sign);
   }
 
-  return { group, spinTarget };
+  return { group, beaconRing, removableMesh };
 }
 
-export interface SignalGantryRig {
-  group: THREE.Group;
-  redMat: THREE.MeshStandardMaterial;
-  yellowMat: THREE.MeshStandardMaterial;
-  greenMat: THREE.MeshStandardMaterial;
-  redBlockers: THREE.Group;
-  gapMarker: THREE.Mesh;
+export interface FirstPersonHandsRig {
+  root: THREE.Group;
+  wetTowelGroup: THREE.Group;
+  extinguisherGroup: THREE.Group;
+  actionHandGroup: THREE.Group;
+  actionHandMat: THREE.MeshStandardMaterial;
 }
 
 /**
- * 赛博 API 限流安全闸门龙门架（200 OK / 429 WARN / 503 BLOCK）：
- * 503 红灯时降下全息红色激光封锁网，唯独在代理后门通道亮起青色脉冲穿越门！
+ * 第一人称双手装备：
+ * - 左手：折叠浸湿毛巾（进浓烟时自动贴近口鼻）
+ * - 右手：3D 红色干粉灭火器（对准火源喷射干粉）
+ * - 前伸手背：按 T 试门温时向前伸出，凉门亮青色、滚烫火门闪灼橙！
  */
-export function createRateLimitGateMesh(openLaneOnRed: number): SignalGantryRig {
-  const group = new THREE.Group();
+export function createFirstPersonHandsRig(): FirstPersonHandsRig {
+  const root = new THREE.Group();
 
-  const postGeo = new THREE.BoxGeometry(0.52, 7.8, 0.52);
-  for (const sx of [-6.95, 6.95]) {
-    const post = new THREE.Mesh(postGeo, sharedChromeMat);
-    post.position.set(sx, 3.9, 0);
-    group.add(post);
-  }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(14.5, 0.65, 0.65), sharedChromeMat);
-  beam.position.set(0, 7.45, 0);
-  group.add(beam);
-
-  const redMat = new THREE.MeshStandardMaterial({
-    color: 0x450a0a,
-    emissive: 0xff1e42,
-    emissiveIntensity: 0.1,
-  });
-  const yellowMat = new THREE.MeshStandardMaterial({
-    color: 0x451a03,
-    emissive: 0xffb703,
-    emissiveIntensity: 0.1,
-  });
-  const greenMat = new THREE.MeshStandardMaterial({
-    color: 0x052e16,
-    emissive: 0x76b900,
-    emissiveIntensity: 2.6,
-  });
-
-  const pod = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.35, 0.8), sharedObsidianMat);
-  pod.position.set(0, 7.45, 0.35);
-  group.add(pod);
-
-  const rOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), redMat);
-  rOrb.position.set(-1.55, 7.45, 0.8);
-  group.add(rOrb);
-
-  const yOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), yellowMat);
-  yOrb.position.set(0, 7.45, 0.8);
-  group.add(yOrb);
-
-  const gOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), greenMat);
-  gOrb.position.set(1.55, 7.45, 0.8);
-  group.add(gOrb);
-
-  // 503 红灯激光封锁墙（空出代理后门通道）
-  const redBlockers = new THREE.Group();
-  for (let lane = 0; lane < 4; lane++) {
-    if (lane === openLaneOnRed) continue;
-    const lx = LANE_CENTERS[lane];
-    for (const ly of [0.65, 1.45, 2.25]) {
-      const laser = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.14, 0.14), sharedCrimsonLaserMat);
-      laser.position.set(lx, ly, 0);
-      redBlockers.add(laser);
-    }
-  }
-  redBlockers.visible = false;
-  group.add(redBlockers);
-
-  // 青色代理后门通道全息门框
-  const gapMarker = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.7, 6.4),
-    new THREE.MeshBasicMaterial({
-      color: 0x22d3ee,
-      transparent: true,
-      opacity: 0.42,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
+  // 左手湿毛巾
+  const wetTowelGroup = new THREE.Group();
+  wetTowelGroup.position.set(-0.42, -0.44, -0.68);
+  const towel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.16, 0.14),
+    new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.35,
+      roughness: 0.85,
     })
   );
-  gapMarker.rotation.x = -Math.PI / 2;
-  gapMarker.position.set(LANE_CENTERS[openLaneOnRed], 0.06, 0);
-  gapMarker.visible = false;
-  group.add(gapMarker);
+  towel.rotation.set(0.25, 0.35, -0.2);
+  wetTowelGroup.add(towel);
+  wetTowelGroup.visible = false;
+  root.add(wetTowelGroup);
 
-  return { group, redMat, yellowMat, greenMat, redBlockers, gapMarker };
-}
+  // 右手 3D 干粉灭火器
+  const extinguisherGroup = new THREE.Group();
+  extinguisherGroup.position.set(0.45, -0.44, -0.78);
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.095, 0.095, 0.42, 14),
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.28, metalness: 0.35 })
+  );
+  extinguisherGroup.add(body);
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.04, 0.1, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.2 })
+  );
+  neck.position.y = 0.24;
+  extinguisherGroup.add(neck);
+  const horn = new THREE.Mesh(
+    new THREE.ConeGeometry(0.055, 0.24, 10),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })
+  );
+  horn.rotation.x = -Math.PI / 2;
+  horn.position.set(-0.08, 0.18, -0.2);
+  extinguisherGroup.add(horn);
+  extinguisherGroup.visible = false;
+  root.add(extinguisherGroup);
 
-/**
- * 赛道终点：宏伟发光量子「HTTP 200 OK · OUTPUT PORT」巨型星门！
- */
-export function createOutputPortalMesh(): { group: THREE.Group; spinRing: THREE.Object3D } {
-  const group = new THREE.Group();
-
-  const neonGreenMat = new THREE.MeshStandardMaterial({
-    color: 0x76b900,
-    emissive: 0x76b900,
-    emissiveIntensity: 2.2,
+  // 伸手试门温/封缝/挥手动作手（带手腕衣袖与手指轮廓，更自然真实！）
+  const actionHandGroup = new THREE.Group();
+  actionHandGroup.position.set(0.24, -0.32, -0.68);
+  const actionHandMat = new THREE.MeshStandardMaterial({
+    color: 0xf1c29b,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.15,
+    roughness: 0.65,
   });
-  const neonCyanMat = new THREE.MeshStandardMaterial({
-    color: 0x22d3ee,
-    emissive: 0x22d3ee,
-    emissiveIntensity: 2.0,
-  });
+  const sleeve = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.068, 0.28, 10),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 })
+  );
+  sleeve.rotation.x = Math.PI / 2.2;
+  sleeve.position.set(0.02, -0.08, 0.16);
+  actionHandGroup.add(sleeve);
 
-  // 左右巨型量子门塔
-  for (const sx of [-7.9, 7.9]) {
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.4, 11.2, 2.4), sharedObsidianMat);
-    tower.position.set(sx, 5.6, 0);
-    group.add(tower);
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.036), actionHandMat);
+  palm.rotation.x = -0.3;
+  actionHandGroup.add(palm);
 
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(0.32, 11.2, 2.52), neonGreenMat);
-    trim.position.set(sx - Math.sign(sx) * 1.15, 5.6, 0);
-    group.add(trim);
+  for (let i = 0; i < 4; i++) {
+    const finger = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.075, 0.024), actionHandMat);
+    finger.position.set(-0.04 + i * 0.026, 0.085, -0.02);
+    finger.rotation.x = -0.25;
+    actionHandGroup.add(finger);
   }
+  actionHandGroup.visible = false;
+  root.add(actionHandGroup);
 
-  // 顶部能量主梁
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(19.2, 2.2, 2.8), sharedObsidianMat);
-  beam.position.set(0, 10.6, 0);
-  group.add(beam);
-
-  // 「200 OK · OUTPUT PORT」发光匾额
-  const plaque = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.8, 2.8),
-    new THREE.MeshBasicMaterial({ map: createOutputPortalPlaqueTexture() })
-  );
-  plaque.position.set(0, 10.6, 1.48);
-  group.add(plaque);
-
-  // 中央旋转量子星门光环
-  const spinRing = new THREE.Mesh(new THREE.TorusGeometry(6.6, 0.24, 12, 32), neonCyanMat);
-  spinRing.position.set(0, 5.2, -0.2);
-  group.add(spinRing);
-
-  const banner = new THREE.Mesh(
-    new THREE.PlaneGeometry(13.2, 1.5),
-    new THREE.MeshBasicMaterial({ map: createPortalBannerTexture() })
-  );
-  banner.position.set(0, 7.2, 1.25);
-  group.add(banner);
-
-  return { group, spinRing };
+  return { root, wetTowelGroup, extinguisherGroup, actionHandGroup, actionHandMat };
 }

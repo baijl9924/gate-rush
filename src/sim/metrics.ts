@@ -1,99 +1,107 @@
-import {
-  COMPETITION_HASHTAG,
-  DISPLAY_TOKS_SCALE,
-  RACE_TIME_LIMIT_SEC,
-} from '../config/constants';
-import {
-  BATCH_SPECS,
-  estimateVramUsageGb,
-  PRECISION_SPECS,
-} from '../config/inferenceLab';
-import { getLevelConfig } from '../config/levels';
-import { evaluateTitle } from '../config/titles';
-import { FullReport, MatchMetrics, SimState } from './types';
+import { COMPETITION_HASHTAG } from '../config/constants';
+import { getScenarioConfig } from '../config/scenarios';
+import { evaluateSurvivalTitle } from '../config/titles';
+import { EscapeMetrics, FullEscapeReport, SimState } from './types';
 
-export function formatTimeoutClock(remainingSec: number): string {
-  const s = Math.max(0, Math.min(RACE_TIME_LIMIT_SEC, remainingSec));
+export function formatEscapeClock(remainingSec: number): string {
+  const s = Math.max(0, remainingSec);
   const mins = Math.floor(s / 60);
   const secs = Math.floor(s % 60);
-  const tenths = Math.floor((s * 10) % 10);
-  return `T-${mins}:${String(secs).padStart(2, '0')}.${tenths}`;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function computeMetrics(state: SimState): MatchMetrics {
-  const elapsed = Math.max(0.1, state.elapsedSec);
-  const avgMps = state.player.z / elapsed;
+export function computeMetrics(state: SimState): EscapeMetrics {
+  const crouchRatioPct =
+    state.smokeTicksTotal > 0
+      ? Math.round((state.smokeTicksCrouched / state.smokeTicksTotal) * 100)
+      : state.player.crouching
+        ? 100
+        : 0;
+
+  const dormDoor = state.doors.find((d) => d.role === 'dorm');
+  const doorSealed = Boolean(dormDoor?.sealedWithWetTowel);
+  const alarmPulled = state.decisions.some((d) => d.id === 'manual_alarm');
+  const goodDecisions = state.decisions.filter((d) => d.good).length;
+  const fatalMistakes = state.decisions.filter((d) => d.fatal).length;
+
+  // 科学严谨的 0–100 火场安全规范评分体系
+  let score = state.survived ? 68 : 22;
+  if (state.player.hasWetTowel) score += 8;
+  if (state.doorsTestedCount > 0) score += 8;
+  if (state.hotDoorsAvoided > 0) score += 6;
+  if (crouchRatioPct >= 55) score += 8;
+  else if (crouchRatioPct >= 30) score += 4;
+  if (alarmPulled) score += 4;
+  if (state.firesExtinguished > 0) score += 6;
+  if (doorSealed && state.called119) score += 12;
+
+  score -= state.backdraftTriggered * 28;
+  score -= state.elevatorTrapped * 24;
+  if (state.decisions.some((d) => d.id.startsWith('untested_open_'))) score -= 8;
+  if (state.player.oxygen < 35) score -= 6;
+  const survivalScore = Math.max(0, Math.min(100, Math.round(score)));
 
   return {
-    levelId: state.levelId,
+    scenarioId: state.scenarioId,
     seed: state.seed,
-    inference: { ...state.inference },
-    estimatedVramGb: estimateVramUsageGb(state.inference),
-    finishedOnTime: state.finishedOnTime,
-    distanceMeters: Math.min(state.targetDistance, Math.round(state.player.z)),
-    targetDistance: state.targetDistance,
+    survived: state.survived,
+    failReason: state.failReason,
     elapsedSec: Number(state.elapsedSec.toFixed(1)),
     remainingSec: Number(Math.max(0, state.remainingSec).toFixed(1)),
-    statusCodeText: state.finishedOnTime
-      ? `HTTP 200 OK · ${state.elapsedSec.toFixed(1)}s`
-      : 'HTTP 504 GATEWAY TIMEOUT',
-    score: Math.round(state.score),
-    topTokPerSec: Math.round(state.topSpeedMps * DISPLAY_TOKS_SCALE),
-    avgTokPerSec: Math.round(avgMps * DISPLAY_TOKS_SCALE),
-    nearMisses: state.nearMisses,
-    maxCombo: state.player.maxCombo,
-    glitchCatsVaulted: state.glitchCatsVaulted,
-    obstaclesVaulted: state.obstaclesVaulted,
-    crystalsCollected: state.crystalsCollected,
-    rootKeysCollected: state.rootKeysCollected,
-    speculativeBoosts: state.speculativeBoosts,
-    rateDashes: state.rateDashes,
-    crashes: state.crashes,
-    blockPenalties: state.blockPenalties,
+    survivalScore,
+    finalOxygen: Math.round(state.player.oxygen),
+    finalHealth: Math.round(state.player.health),
+    crouchRatioPct,
+    usedWetTowel: state.player.hasWetTowel,
+    doorsTestedCount: state.doorsTestedCount,
+    hotDoorsAvoided: state.hotDoorsAvoided,
+    backdraftTriggered: state.backdraftTriggered,
+    elevatorTrapped: state.elevatorTrapped,
+    alarmPulled,
+    firesExtinguished: state.firesExtinguished,
+    doorSealed,
+    called119: state.called119,
+    goodDecisions,
+    fatalMistakes,
   };
 }
 
-/**
- * 结合玩家真实选择的量化精度（FP16/INT8/INT4）与 Batch Size，给出有深度的 LLM 推理架构复盘点评！
- */
-export function buildDiagnosis(m: MatchMetrics): string {
-  const pLabel = PRECISION_SPECS[m.inference.precision].label;
-  const bLabel = BATCH_SPECS[m.inference.batchSize].label;
-  const cfgTag = `${pLabel} + ${bLabel}（估算显存 ${m.estimatedVramGb}GB）`;
-
-  if (m.finishedOnTime && m.crashes === 0 && m.nearMisses >= 10) {
-    return `在 ${cfgTag} 下零 OOM 异常跑完，${m.crystalsCollected} 次命中 KV Cache、峰值 ${m.topTokPerSec} TOK/S 优雅返回 200 OK——完美平衡了吞吐与精度！`;
+export function buildCoachingSummary(m: EscapeMetrics): string {
+  if (m.survived && m.fatalMistakes === 0 && m.survivalScore >= 90) {
+    return `耗时 ${m.elapsedSec}s 零致命失误脱险（剩余血氧 ${m.finalOxygen}%）！从测门温、湿毛巾到低姿撤离全部符合国家消防救援规范。`;
   }
-  if (!m.finishedOnTime) {
-    const gap = Math.max(1, m.targetDistance - m.distanceMeters);
-    return `配置 ${cfgTag} 在距端口 ${gap}m 处触发 504 超时！真实部署中可尝试降为 INT4 量化减小显存压力，并多吃 KV Cache 晶体触发投机解码。`;
+  if (m.backdraftTriggered > 0) {
+    return `高危复盘：你未测门温便推开了滚烫火门并触发轰燃！真实火场中请务必先用手背轻触门把与门板，发烫时立刻撤退改道或封门待援。`;
   }
-  if (m.inference.batchSize === 8 && m.crashes >= 2) {
-    return `你挑战了 ${cfgTag} 极限并发：总分被拉高，但触发 ${m.crashes} 次 OOM 显存碰撞——这正是真实 GPU 上“高 Batch 提升吞吐却挤压显存”的经典权衡！`;
+  if (m.elevatorTrapped > 0) {
+    return `高危复盘：你在火场按下了电梯！火灾极易引发断电困梯与电梯井浓烟倒灌，请牢记“顺着贴地绿色安全出口灯走疏散楼梯”。`;
   }
-  if (m.inference.precision === 'int4') {
-    return `凭 INT4 极致压缩体积（仅占 ${m.estimatedVramGb}GB 显存），你轻松钻过 ${m.nearMisses} 次 OOM 窄缝并飙到 ${m.topTokPerSec} TOK/S，亲身验证了 4-bit 量化的性价比！`;
+  if (!m.survived) {
+    return `演练失败原因：${m.failReason ?? '浓烟窒息'}。火场致命第一杀手是有毒热烟——下次进走廊立刻按 C 弯腰低姿，并先浸湿毛巾捂口鼻！`;
   }
-  return `在 ${cfgTag} 下耗时 ${m.elapsedSec}s 稳健返回 200 OK，峰值 ${m.topTokPerSec} TOK/S、KV Cache 命中 ${m.crystalsCollected} 次；试试切换 INT4 或 B=8 做一次 A/B 对比实验！`;
+  if (m.crouchRatioPct < 45 && m.scenarioId !== 'shelter_in_place') {
+    return `虽在 ${m.elapsedSec}s 成功逃生，但浓烟中低姿占比仅 ${m.crouchRatioPct}%！弯腰贴地可让视线避开顶部黑烟并减少 75% 毒气吸入。`;
+  }
+  return `在 ${m.elapsedSec}s 顺利脱险（生存规范分 ${m.survivalScore}/100）。记住每一条演练过的铁律：测温、湿巾、低姿、不坐电梯、封门待援。`;
 }
 
-export function buildFullReport(state: SimState): FullReport {
+export function buildFullReport(state: SimState): FullEscapeReport {
   const metrics = computeMetrics(state);
-  const titleRule = evaluateTitle(metrics);
-  const level = getLevelConfig(state.levelId);
-  const diagnosis = buildDiagnosis(metrics);
+  const titleRule = evaluateSurvivalTitle(metrics);
+  const cfg = getScenarioConfig(state.scenarioId);
+  const coachingSummary = buildCoachingSummary(metrics);
 
-  const pLabel = PRECISION_SPECS[metrics.inference.precision].label;
-  const statusText = metrics.finishedOnTime
-    ? `${metrics.elapsedSec}s 跑通 HTTP 200 OK`
-    : `差 ${Math.max(1, metrics.targetDistance - metrics.distanceMeters)}m 触发 504 超时`;
+  const outcome = metrics.survived
+    ? `${metrics.elapsedSec}s 成功脱险（生存分 ${metrics.survivalScore}/100）`
+    : `演练遇险（${metrics.failReason}）`;
 
-  const shareText = `我在《光速 Token：LLM 推理 3D 游乐场》用【${pLabel} · B=${metrics.inference.batchSize}】跑【${level.name}】，斩获「${titleRule.title}」——${statusText}！峰值 ${metrics.topTokPerSec} TOK/S、KV Cache 命中 ${metrics.crystalsCollected} 次、压测分 ${metrics.score}！ ${COMPETITION_HASHTAG}`;
+  const shareText = `我刚完成了《3 分钟宿舍火场逃生 3D》【${cfg.name}】实景演练：${outcome}，获评「${titleRule.title}」！宿舍起火一定要记牢：先用手背测门温、湿毛巾低姿贴地、严禁坐电梯！你也来测测自己的火场生存率 ${COMPETITION_HASHTAG}`;
 
   return {
     metrics,
     titleRule,
-    diagnosis,
+    decisions: state.decisions,
+    coachingSummary,
     shareText,
   };
 }
