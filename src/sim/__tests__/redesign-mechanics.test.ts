@@ -7,12 +7,11 @@ import {
   RESCUE_WAIT_DURATION_SEC,
   RESCUE_WAIT_VAGUE_SEC,
 } from '../../config/constants';
-import { buildQuizTsvRow, POST_QUIZ, PRE_QUIZ, QUIZ_TSV_HEADER } from '../../config/quiz';
 import { evaluateSurvivalTitle } from '../../config/titles';
 import { createInitialState, EMPTY_INPUT, step } from '../engine';
 import { buildMissedPoints, computeMetrics, computeObjectives, pickCurrentGuidance } from '../metrics';
 
-describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-Seal, 4-Variant Mystery & Quiz', () => {
+describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-Seal, 4-Variant Mystery & Guidance', () => {
   it('allows calling 119 at any moment inside Dorm 402; precise location yields faster rescue and higher score than vague call', () => {
     const s0 = createInitialState('corridor_escape');
     const precise = step(s0, { ...EMPTY_INPUT, call119: 'precise' }, FIXED_DT);
@@ -154,25 +153,6 @@ describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-
     expect(s.latePressureWarned).toBe(true);
     expect(s.events.some((e) => e.type === 'late_pressure')).toBe(true);
     expect(s.player.oxygen).toBeLessThan(80);
-  });
-
-  it('pre and post quizzes cover identical 5 knowledge points and export valid TSV rows', () => {
-    expect(PRE_QUIZ).toHaveLength(5);
-    expect(POST_QUIZ).toHaveLength(5);
-    expect(PRE_QUIZ.map((q) => q.knowledge)).toEqual(POST_QUIZ.map((q) => q.knowledge));
-    for (const q of [...PRE_QUIZ, ...POST_QUIZ]) {
-      expect(q.answer).toBeGreaterThanOrEqual(0);
-      expect(q.answer).toBeLessThan(q.options.length);
-    }
-    const row = buildQuizTsvRow(
-      {
-        pre: { score: 3, correct: [true, true, false, true, false], at: '2026-11-29T00:00:00Z' },
-        post: { score: 5, correct: [true, true, true, true, true], at: '2026-11-29T00:05:00Z' },
-      },
-      { ending: 'HE 01', score: 92, survived: true, retries: 1, called119: true }
-    );
-    expect(row.split('\t')).toHaveLength(QUIZ_TSV_HEADER.split('\t').length);
-    expect(row).toContain('3/5\t5/5');
   });
 
   it('live guidance adapts to corridor position and low O2 instead of getting stuck on skipped indoor roommate step', () => {

@@ -5,9 +5,7 @@ import { CinematicOverlay } from './components/CinematicOverlay';
 import { DeathCard } from './components/DeathCard';
 import { GameHud } from './components/GameHud';
 import { PhoneCallModal } from './components/PhoneCallModal';
-import { QuizModal } from './components/QuizModal';
 import { StartScreen } from './components/StartScreen';
-import { loadQuizRecord, QuizRecord, saveQuizRecord } from './config/quiz';
 import {
   buildPreviewCinematic,
   CinematicSequence,
@@ -16,7 +14,6 @@ import {
   EndingId,
   getIntroCinematic,
   getOutroCaseCinematic,
-  resolveEndingItem,
   SampledCinematicFrame,
   sampleCinematicFrame,
 } from './config/cinematics';
@@ -149,8 +146,6 @@ export default function App() {
   const [judgeMode] = useState(
     () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('judge') === '1'
   );
-  const [quizMode, setQuizMode] = useState<'pre' | 'post' | null>(null);
-  const [quizRecord, setQuizRecord] = useState<QuizRecord>(() => loadQuizRecord());
   const [texturePct, setTexturePct] = useState(0);
   const [hudState, setHudState] = useState<SimState>(() => createInitialState('corridor_escape'));
   const [report, setReport] = useState<FullEscapeReport | null>(null);
@@ -1053,7 +1048,6 @@ export default function App() {
         <StartScreen
           unlockedEndingCount={unlockedEndings.length}
           drillUnlocked={drillUnlocked || judgeMode}
-          preQuizScore={quizRecord.pre ? quizRecord.pre.score : null}
           reduceMotion={reduceMotion}
           onStart={() => {
             cgPreviewReturnRef.current = null;
@@ -1065,7 +1059,6 @@ export default function App() {
             setIsGalleryPreview(false);
             startScenario('mystery_drill');
           }}
-          onOpenPreQuiz={() => setQuizMode('pre')}
           onOpenEndings={() => setEndingGalleryOpen(true)}
           onToggleReduceMotion={() => setReduceMotion((v) => !v)}
         />
@@ -1162,10 +1155,7 @@ export default function App() {
           <ReportModal
             report={report}
             unlockedEndingIds={unlockedEndings}
-            postQuizScore={quizRecord.post ? quizRecord.post.score : null}
-            preQuizScore={quizRecord.pre ? quizRecord.pre.score : null}
             drillUnlocked={drillUnlocked || judgeMode}
-            onOpenPostQuiz={() => setQuizMode('post')}
             onStartDrill={() => {
               cgPreviewReturnRef.current = null;
               setIsGalleryPreview(false);
@@ -1189,42 +1179,6 @@ export default function App() {
           judgeMode={judgeMode}
           onPlayEnding={handlePlayGalleryEnding}
           onClose={() => setEndingGalleryOpen(false)}
-        />
-      )}
-
-      {quizMode && (
-        <QuizModal
-          mode={quizMode}
-          record={quizRecord}
-          run={
-            report
-              ? {
-                  ending: resolveEndingItem(report.metrics).code,
-                  score: report.metrics.survivalScore,
-                  survived: report.metrics.survived,
-                  retries: report.metrics.checkpointRetries,
-                  called119: report.metrics.called119,
-                }
-              : null
-          }
-          onFinish={(result) => {
-            setQuizRecord((prev) => {
-              const next = { ...prev, [quizMode]: result };
-              saveQuizRecord(next);
-              return next;
-            });
-          }}
-          onClose={() => setQuizMode(null)}
-          onStartDrill={
-            quizMode === 'pre'
-              ? () => {
-                  setQuizMode(null);
-                  cgPreviewReturnRef.current = null;
-                  setIsGalleryPreview(false);
-                  startScenario('corridor_escape');
-                }
-              : undefined
-          }
         />
       )}
     </div>

@@ -3,7 +3,7 @@
 ## 1. 赛道与目标
 
 - **赛道**：2026 Qoder × NVIDIA 高校创造力大赛 · Hack4Good 技术向善（防灾应急）。
-- **第一目标用户**：真实在校大学生。3D 画面和过场不是目的，而是让玩家在临场压力下做出选择、记住正确反应并能通过前后测验证「真的学会了」。
+- **第一目标用户**：真实在校大学生。3D 画面和过场不是目的，而是让玩家在临场压力下做出选择、记住正确反应，并通过随机火情盲考检验「真的学会了」。
 - **核心教学立场**：**先报警、再判断**——随时可拨打 119 报清位置；小火可控才断电扑救，火大立即撤离或关门封缝待援；撤离生还（HE 01）与封门待援（HE 02）同等正确，不设高低级。
 
 ## 2. 玩法机制（与官方消防口径逐条对齐）
@@ -16,12 +16,12 @@
 - **退回房间封门待援**：不仅高温门场景支持封门，玩家出走廊后若发现火大或逃生路受阻，也可退回 402 关门、用湿毛巾封门缝、报警并在阳台开窗挥手电示意位置，同样达成生还结局（HE 02）。
 - **犯错后快速复练**：模拟引擎为纯函数，运行期每 4 秒自动保存 `SimState` 快照。死亡时先播 2.8 秒关键镜头，随后弹出「一句话教训」并提供「回到犯错前几秒重试（`R`）」。完整 3D 复盘过场归入「结局图鉴」（未解锁仅展示线索，评委参数 `?judge=1` 可全部直放）。
 - **4 变体随机火情演练**：通关一次后解锁 `mystery_drill`（`east_fire`、`hot_east_detour`、`big_fire_west_clear`、`dorm_shelter`），由 Mulberry32 确定性种子控制，试 402 门前零剧透。
-- **预防复盘与前后测**：结算报告内置「这场火本可避免」4 条宿舍隐患复盘；首页与结算页内置演练前/后 5 题情景小测（同一组 5 个知识点、不同情景），支持一键复制制表符记录行用于同学实测统计。
+- **预防复盘与勘验档案**：结算报告内置「这场火本可避免」4 条宿舍隐患复盘，左侧高清轨迹勘验档案支持点击全屏灯箱放大与一键下载分享。
 
 ## 3. 工程架构
 
-- `src/config/`：物理常量（`constants.ts`）、4F 宿舍平面与场景配置（`scenarios.ts`）、3D 过场与 7 结局目录（`cinematics.ts`）、8 项评定称号（`titles.ts`）、前/后测题库与 TSV 导出（`quiz.ts`）。
-- `src/sim/`：零 DOM / 零 Three.js 的 60Hz 纯函数确定性模拟引擎（`engine.ts`）、2D 圆形滑墙碰撞求解与楼梯海拔（`collision.ts`）、鼠标防跳变滤波（`mouseLook.ts`）、评分与教官复盘生成（`metrics.ts`），配 76 项 Vitest 自动化测试。
+- `src/config/`：物理常量（`constants.ts`）、4F 宿舍平面与场景配置（`scenarios.ts`）、3D 过场与 7 结局目录（`cinematics.ts`）、8 项评定称号（`titles.ts`）。
+- `src/sim/`：零 DOM / 零 Three.js 的 60Hz 纯函数确定性模拟引擎（`engine.ts`）、2D 圆形滑墙碰撞求解与楼梯海拔（`collision.ts`）、鼠标防跳变滤波（`mouseLook.ts`）、评分与动态情景指引（`metrics.ts`），配 76 项 Vitest 自动化测试。
 - `src/render/`：Three.js 3D 宿舍建筑与防穿模独立 Viewmodel 通道（`threeRenderer.ts` / `meshes3d.ts`）、GLSL 体积火焰与 68 朵体积浓烟（`shaders3d.ts`）、1.2 MB WebP PBR 贴图与加载进度回调（`textures3d.ts`）、移动端自动降画质、Canvas 2D 纸质勘验档案生成器（`reportCardCanvas.ts`）。
 - `src/audio/`：25 条中文多角色配音 MP3 + WebAudio 物理声学滤镜（走廊广播、厚木门低通、户外扩音器）与实时合成环境音效（`soundEngine.ts`）。
-- `src/components/`：首页含光敏提示（`StartScreen.tsx`）、极简 HUD（`GameHud.tsx`）、119 报警情景弹窗（`PhoneCallModal.tsx`）、死亡教训回溯卡（`DeathCard.tsx`）、前/后测弹窗（`QuizModal.tsx`）、结局图鉴（`CgGalleryModal.tsx`）、纸质勘验复盘弹窗（`ReportModal.tsx`）。
+- `src/components/`：首页含光敏提示（`StartScreen.tsx`）、默认展开动态指引 HUD（`GameHud.tsx`）、119 报警情景弹窗（`PhoneCallModal.tsx`）、死亡教训回溯卡（`DeathCard.tsx`）、结局图鉴（`CgGalleryModal.tsx`）、可点击放大勘验复盘弹窗（`ReportModal.tsx`）。

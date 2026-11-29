@@ -1,15 +1,13 @@
 import React from 'react';
-import { ClipboardList, Dice5, Eye, Flame, Hand, Lock, Phone, Play, ShieldAlert, Trophy } from 'lucide-react';
+import { Dice5, Eye, Flame, Hand, Lock, Phone, Play, ShieldAlert, Trophy } from 'lucide-react';
 import { ENDING_CATALOG } from '../config/cinematics';
 
 interface StartScreenProps {
   unlockedEndingCount: number;
   drillUnlocked: boolean;
-  preQuizScore: number | null;
   reduceMotion: boolean;
   onStart: () => void;
   onStartDrill: () => void;
-  onOpenPreQuiz: () => void;
   onOpenEndings: () => void;
   onToggleReduceMotion: () => void;
 }
@@ -17,11 +15,9 @@ interface StartScreenProps {
 export const StartScreen: React.FC<StartScreenProps> = ({
   unlockedEndingCount,
   drillUnlocked,
-  preQuizScore,
   reduceMotion,
   onStart,
   onStartDrill,
-  onOpenPreQuiz,
   onOpenEndings,
   onToggleReduceMotion,
 }) => {
@@ -78,21 +74,6 @@ export const StartScreen: React.FC<StartScreenProps> = ({
               </div>
             </div>
           </div>
-
-          {preQuizScore === null ? (
-            <button
-              type="button"
-              onClick={onOpenPreQuiz}
-              className="btn-hardware w-full h-11 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/50 text-amber-100 font-bold text-sm flex items-center justify-center gap-2"
-            >
-              <ClipboardList className="w-4 h-4" />
-              先做 5 道小测（约 1 分钟，测测你现在会不会）
-            </button>
-          ) : (
-            <div className="text-center text-[11px] text-slate-400">
-              演练前小测：{preQuizScore}/5 · 玩完一局后可在复盘页做后测
-            </div>
-          )}
 
           <button
             type="button"

@@ -5,7 +5,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  ClipboardCheck,
   Copy,
   Dice5,
   Download,
@@ -25,10 +24,7 @@ import { FullEscapeReport } from '../sim/types';
 interface ReportModalProps {
   report: FullEscapeReport;
   unlockedEndingIds?: readonly string[];
-  preQuizScore?: number | null;
-  postQuizScore?: number | null;
   drillUnlocked?: boolean;
-  onOpenPostQuiz?: () => void;
   onStartDrill?: () => void;
   onReplay: () => void;
   onReplayCase?: () => void;
@@ -58,10 +54,7 @@ const PREVENTION_ITEMS = [
 export const ReportModal: React.FC<ReportModalProps> = ({
   report,
   unlockedEndingIds = [],
-  preQuizScore = null,
-  postQuizScore = null,
   drillUnlocked = false,
-  onOpenPostQuiz,
   onStartDrill,
   onReplay,
   onReplayCase,
@@ -233,32 +226,6 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                   </div>
                 </div>
               </div>
-
-              {/* 演练后 5 题小测入口（验证学会了没有） */}
-              {onOpenPostQuiz && (
-                <button
-                  type="button"
-                  onClick={onOpenPostQuiz}
-                  className="btn-hardware w-full rounded-xl bg-amber-100 hover:bg-amber-200/80 border border-amber-700/35 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ClipboardCheck className="w-4 h-4 text-amber-800 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-black text-amber-950">
-                        {postQuizScore === null ? '演练后 5 题小测（约 1 分钟，检验掌握情况）' : '查看 / 重做演练后小测'}
-                      </div>
-                      <div className="text-[11px] text-amber-900/80 truncate">
-                        {postQuizScore !== null
-                          ? `前测 ${preQuizScore !== null ? `${preQuizScore}/5` : '未做'} → 后测 ${postQuizScore}/5 · 支持一键复制实测记录`
-                          : preQuizScore !== null
-                            ? `你演练前答对 ${preQuizScore}/5 题，测测演练后提升多少`
-                            : '同样 5 个关键知识点，换情景检验你记住了多少'}
-                      </div>
-                    </div>
-                  </div>
-                  <span className="shrink-0 text-xs font-black text-amber-900">开始 →</span>
-                </button>
-              )}
 
               {/* 教官简评 + 实操可补细节 */}
               <div className="border-l-4 border-[#B91C1C] pl-3.5 space-y-2">
