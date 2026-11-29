@@ -82,7 +82,7 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     sSmoke.survived = false;
     expect(getOutroCaseCinematic(sSmoke, computeMetrics(sSmoke)).id).toBe('outro_fail_smoke');
 
-    // 4. Shelter-in-place success
+    // 4. Shelter-in-place success (outdoor aerial ladder rescue finale + firefighter megaphone voice)
     const sShelterWin = createInitialState('shelter_in_place');
     sShelterWin.finished = true;
     sShelterWin.survived = true;
@@ -91,15 +91,21 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     const shelterOutro = getOutroCaseCinematic(sShelterWin, computeMetrics(sShelterWin));
     expect(shelterOutro.id).toBe('outro_win_shelter');
     expect(shelterOutro.kind).toBe('outro_win');
+    expect(shelterOutro.voiceClip).toBe('firefighter_ladder');
+    expect(shelterOutro.voiceMode).toBe('megaphone');
+    expect(sampleCinematicFrame(shelterOutro, shelterOutro.durationSec).camPos.z).toBeGreaterThan(20);
 
-    // 5. Corridor escape success
+    // 5. Corridor escape success (stairwell burst-out + outdoor campus fire-truck rescue finale)
     const sEscWin = createInitialState('corridor_escape');
     sEscWin.finished = true;
     sEscWin.survived = true;
-    sEscWin.player.x = 15.8;
+    sEscWin.player.x = 20.8;
     const escOutro = getOutroCaseCinematic(sEscWin, computeMetrics(sEscWin));
     expect(escOutro.id).toBe('outro_win_escape');
     expect(escOutro.kind).toBe('outro_win');
+    expect(escOutro.voiceClip).toBe('firefighter_win');
+    expect(escOutro.voiceMode).toBe('megaphone');
+    expect(sampleCinematicFrame(escOutro, escOutro.durationSec).camPos.z).toBeGreaterThan(20);
   });
 
   it('Scenario 1 East corridor fire spans the corridor width so wall-hugging past it unextinguished causes heavy burn damage', () => {

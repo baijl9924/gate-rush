@@ -4,45 +4,79 @@ import { CORRIDOR_EXIT_SIGNS, DORM_FLOOR_WALLS } from '../config/scenarios';
 import { DoorState, FireState, InteractableState } from '../sim/types';
 import { createVolumetricFireShader } from './shaders3d';
 import {
-  createCorridorWallTexture,
   createDoorSurfaceTexture,
   createExitSignTexture,
-  createFloorTileTexture,
   createSignPlaqueTexture,
+  loadRealPbrTextures,
 } from './textures3d';
 
 /**
- * 构建整层 3D 大学宿舍建筑骨架（402 寝室 + 30 米疏散走廊 + 电梯厅 + 东/西楼梯间入口）。
+ * 构建整层 3D 大学宿舍建筑骨架（实拍 CC0 PBR 材质 + 402 寝室 + 30 米走廊 + 真实 3D 混凝土下行安全楼梯间 + 室外夜空 4 号楼砖墙外立面与 3D 消防云梯车！）。
  */
 export function buildDormArchitecture(): {
   group: THREE.Group;
   strobeBulbs: THREE.MeshStandardMaterial[];
   balconyGlassLeft: THREE.Mesh;
   balconyGlassRight: THREE.Mesh;
+  truckRedBeacon: THREE.PointLight;
+  truckBlueBeacon: THREE.PointLight;
 } {
   const group = new THREE.Group();
   const strobeBulbs: THREE.MeshStandardMaterial[] = [];
 
-  const floorTex = createFloorTileTexture();
-  const wallTex = createCorridorWallTexture();
+  const pbr = loadRealPbrTextures();
 
-  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.72, metalness: 0.08 });
-  const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.82 });
-  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x2b313a, roughness: 0.9 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.65 });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c5335, roughness: 0.75 });
+  const floorMat = new THREE.MeshStandardMaterial({
+    map: pbr.floorDiff,
+    normalMap: pbr.floorNor,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.62,
+    metalness: 0.08,
+  });
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: pbr.wallDiff,
+    normalMap: pbr.wallNor,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    color: 0xd6d3cd,
+    roughness: 0.85,
+  });
+  const ceilingMat = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.92 });
+  const darkMetalMat = new THREE.MeshStandardMaterial({
+    map: pbr.metalDiff,
+    normalMap: pbr.metalNor,
+    color: 0x64748b,
+    roughness: 0.42,
+    metalness: 0.65,
+  });
+  const woodMat = new THREE.MeshStandardMaterial({
+    map: pbr.woodDiff,
+    normalMap: pbr.woodNor,
+    roughness: 0.72,
+  });
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: pbr.concreteDiff,
+    normalMap: pbr.concreteNor,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughness: 0.88,
+  });
+  const brickMat = new THREE.MeshStandardMaterial({
+    map: pbr.brickDiff,
+    normalMap: pbr.brickNor,
+    normalScale: new THREE.Vector2(0.9, 0.9),
+    roughness: 0.86,
+  });
   const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25 });
   const blanketMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.85 });
 
-  // 1. 地面与天花板
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(38, 18), floorMat);
+  // 1. 4F 宿舍与主走廊地面与顶棚（严格限定在 Z ∈ [-2.7, 9.9] 室内建筑边界内，绝不穿出室外砖墙外立面！）
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(31.6, 12.6), floorMat);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, 0, 3.2);
+  floor.position.set(0, 0, 3.6);
   group.add(floor);
 
-  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(38, 18), ceilingMat);
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(44.4, 12.6), ceilingMat);
   ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.set(0, CEILING_HEIGHT, 3.2);
+  ceiling.position.set(0, CEILING_HEIGHT, 3.6);
   group.add(ceiling);
 
   // 2. 建筑墙体（跳过家具碰撞体与阳台玻璃栏杆，下面单独精细建模）
@@ -131,14 +165,6 @@ export function buildDormArchitecture(): {
   const balconyGlassRight = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.9, 0.06), glassMat);
   balconyGlassRight.position.set(0.69, 2.0, 9.82);
   group.add(balconyGlassRight);
-
-  // 窗外夜空背景幕布
-  const nightSky = new THREE.Mesh(
-    new THREE.PlaneGeometry(14, 10),
-    new THREE.MeshBasicMaterial({ color: 0x071326, side: THREE.DoubleSide })
-  );
-  nightSky.position.set(0, 3.0, 13.5);
-  group.add(nightSky);
 
   // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 404 / 405）+ 真实中国高校宿舍楼生活道具（宿管公告栏、走廊饮水机、消火栓柜、踢脚线）
   const fakeDormDoors = [
@@ -236,16 +262,339 @@ export function buildDormArchitecture(): {
     group.add(bulb);
   }
 
-  // 东/西楼梯间安全逃生绿光通道背景
-  const safeGreenMat = new THREE.MeshBasicMaterial({ color: 0x064e3b });
-  for (const sx of [-16.6, 16.6]) {
-    const safeRoom = new THREE.Mesh(new THREE.BoxGeometry(2.0, CEILING_HEIGHT, 4.4), safeGreenMat);
-    safeRoom.position.set(sx, CEILING_HEIGHT * 0.5, -0.1);
-    safeRoom.material.side = THREE.BackSide;
-    group.add(safeRoom);
+  // 6.5 真实 3D 混凝土防烟楼梯间下行台阶（东/西双侧：4F 平台 -> 12 级下行混凝土阶梯 -> 1F 绿色推杆逃生门！）
+  const nosingMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xca8a04,
+    emissiveIntensity: 0.35,
+    roughness: 0.5,
+  });
+  const pushDoorMat = new THREE.MeshStandardMaterial({
+    color: 0x15803d,
+    emissive: 0x166534,
+    emissiveIntensity: 0.4,
+    roughness: 0.45,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.88, roughness: 0.2 });
+
+  for (const dir of [-1, 1]) {
+    // 4F 入口楼梯平台 (|x| 15.2..16.1)
+    const topLanding = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 4.6), concreteMat);
+    topLanding.position.set(dir * 15.65, -0.1, -0.1);
+    group.add(topLanding);
+
+    // 12 级真实混凝土下行阶梯（带醒目黄色防滑条）
+    const stepsCount = 12;
+    for (let i = 0; i < stepsCount; i++) {
+      const sx = dir * (16.2 + i * 0.36);
+      const sy = -((i + 1) / stepsCount) * 2.55;
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.24, 4.4), concreteMat);
+      tread.position.set(sx, sy - 0.12, -0.1);
+      group.add(tread);
+
+      const nosing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 4.3), nosingMat);
+      nosing.position.set(sx - dir * 0.17, sy + 0.015, -0.1);
+      group.add(nosing);
+    }
+
+    // 1F 底层出口平台 (|x| 20.3..22.0, y = -2.55)
+    const botLanding = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.2, 4.6), concreteMat);
+    botLanding.position.set(dir * 21.1, -2.65, -0.1);
+    group.add(botLanding);
+
+    // 楼梯间深延侧墙 + 端头实体混凝土背墙（一直延伸到 1F 地面以下，绝无视觉缝隙！）
+    for (const wz of [-2.45, 2.25]) {
+      const sw = new THREE.Mesh(new THREE.BoxGeometry(6.9, 6.2, 0.24), concreteMat);
+      sw.position.set(dir * 18.6, 0.25, wz);
+      group.add(sw);
+    }
+    const endWall = new THREE.Mesh(new THREE.BoxGeometry(0.28, 6.4, 4.9), concreteMat);
+    endWall.position.set(dir * 21.85, 0.25, -0.1);
+    group.add(endWall);
+
+    // 双侧金属扶手
+    for (const rz of [-2.05, 1.85]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.07, 0.07), darkMetalMat);
+      rail.position.set(dir * 18.2, -0.32, rz);
+      rail.rotation.z = dir * -0.52;
+      group.add(rail);
+    }
+
+    // 1F 街头推杆安全逃生门（金属门框 + 安全玻璃视窗 + 银色推杆 + 发光顶标）
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.52, 2.34), darkMetalMat);
+    doorFrame.position.set(dir * 21.68, -1.32, -0.1);
+    group.add(doorFrame);
+    const pushDoor = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 2.1), pushDoorMat);
+    pushDoor.position.set(dir * 21.62, -1.38, -0.1);
+    group.add(pushDoor);
+    const doorGlass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.72, 0.32),
+      new THREE.MeshStandardMaterial({ color: 0xbae6fd, emissive: 0x0284c7, emissiveIntensity: 0.4, roughness: 0.15 })
+    );
+    doorGlass.position.set(dir * 21.6, -0.82, -0.1);
+    group.add(doorGlass);
+    const pushBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 1.5), chromeMat);
+    pushBar.position.set(dir * 21.5, -1.48, -0.1);
+    group.add(pushBar);
+
+    const stairSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.5, 0.45),
+      new THREE.MeshBasicMaterial({ map: createExitSignTexture('1F 推杆逃生门 ↓') })
+    );
+    stairSign.position.set(dir * 21.5, 0.18, -0.1);
+    stairSign.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+    group.add(stairSign);
+
+    // 暖白防烟楼梯顶灯（让 12 级混凝土阶梯与黄色防滑条立体分明！）+ 门顶柔绿光
+    const stairWarmLight = new THREE.PointLight(0xfff3d6, 3.8, 12, 1.35);
+    stairWarmLight.position.set(dir * 18.2, 1.5, -0.1);
+    group.add(stairWarmLight);
+    const stairLight = new THREE.PointLight(0x4ade80, 2.4, 7, 1.6);
+    stairLight.position.set(dir * 20.6, -0.1, -0.1);
+    group.add(stairLight);
   }
 
-  return { group, strobeBulbs, balconyGlassLeft, balconyGlassRight };
+  // 7. 室外夜空校园广场 + 4 号宿舍楼砖墙外立面 + 3D 消防云梯车（专供获救/云梯大结局 3D 动画！）
+  const outdoorGroup = new THREE.Group();
+  const quadGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(56, 36),
+    new THREE.MeshStandardMaterial({ map: pbr.concreteDiff, color: 0x334155, roughness: 0.92 })
+  );
+  quadGround.rotation.x = -Math.PI / 2;
+  quadGround.position.set(0, -2.55, 22);
+  outdoorGroup.add(quadGround);
+
+  // 4 号宿舍楼外部红砖立面（南面，留出 402 阳台窗口 X ∈ [-1.45, 1.45], Y ∈ [1.0, 2.9]）
+  const facadeLeft = new THREE.Mesh(new THREE.BoxGeometry(14, 10.5, 0.35), brickMat);
+  facadeLeft.position.set(-8.5, 2.4, 10.15);
+  outdoorGroup.add(facadeLeft);
+  const facadeRight = new THREE.Mesh(new THREE.BoxGeometry(14, 10.5, 0.35), brickMat);
+  facadeRight.position.set(8.5, 2.4, 10.15);
+  outdoorGroup.add(facadeRight);
+  const facadeLow = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.55, 0.35), brickMat);
+  facadeLow.position.set(0, -0.78, 10.15);
+  outdoorGroup.add(facadeLow);
+  const facadeTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.7, 0.35), brickMat);
+  facadeTop.position.set(0, 5.3, 10.15);
+  outdoorGroup.add(facadeTop);
+
+  // 楼顶发光标识牌「4号学生宿舍楼」
+  const dormSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.8, 1.05),
+    new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('4号学生宿舍楼', '#7f1d1d', '#fef08a') })
+  );
+  dormSign.position.set(0, 6.5, 10.38);
+  outdoorGroup.add(dormSign);
+
+  // 4 号宿舍楼外立面各层宿舍暖光窗户网格（1F–4F，营造真实凌晨高校宿舍建筑立体感！）
+  const litWinMat = new THREE.MeshStandardMaterial({
+    color: 0xfef3c7,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.95,
+    roughness: 0.2,
+  });
+  const darkWinMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.15,
+    metalness: 0.65,
+  });
+  for (const wy of [-0.9, 1.85, 4.45]) {
+    for (const wx of [-11.8, -7.8, -4.4, 4.4, 7.8, 11.8]) {
+      const lit = Math.abs(Math.sin(wx * 1.7 + wy * 2.3)) > 0.38;
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.25, 0.08), lit ? litWinMat : darkWinMat);
+      win.position.set(wx, wy, 10.35);
+      outdoorGroup.add(win);
+    }
+  }
+
+  // 1F 地面疏散出口门廊 + 绿色「安全出口」室外灯牌
+  const groundExitFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 2.5, 0.45),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+  );
+  groundExitFrame.position.set(-4.4, -1.3, 10.4);
+  outdoorGroup.add(groundExitFrame);
+  const groundExitSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.6, 0.44),
+    new THREE.MeshBasicMaterial({ map: createExitSignTexture('4号楼 1F 安全出口') })
+  );
+  groundExitSign.position.set(-4.4, 0.2, 10.42);
+  outdoorGroup.add(groundExitSign);
+
+  // 室外夜空繁星点点
+  const starGeo = new THREE.BufferGeometry();
+  const starPositions: number[] = [];
+  for (let i = 0; i < 120; i++) {
+    const angle = (i / 120) * Math.PI * 2;
+    const rad = 22 + (i % 7) * 2.4;
+    starPositions.push(Math.cos(angle) * rad, 8 + (i % 11) * 1.6, 16 + Math.sin(angle) * 14);
+  }
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+  const starField = new THREE.Points(
+    starGeo,
+    new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.22, transparent: true, opacity: 0.8 })
+  );
+  outdoorGroup.add(starField);
+
+  // 3D 红色重型消防云梯车（停在 4 号楼外广场 x=2.4, z=17.4, y=-2.55）
+  const truckGroup = new THREE.Group();
+  truckGroup.position.set(2.4, -2.55, 17.4);
+  const truckRed = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.35 });
+  const truckStripe = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 0.35 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.75, 2.35), truckRed);
+  chassis.position.set(0, 1.32, 0);
+  truckGroup.add(chassis);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.15, 2.32), truckRed);
+  cab.position.set(-2.5, 1.55, 0);
+  truckGroup.add(cab);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(6.85, 0.22, 2.38), truckStripe);
+  stripe.position.set(0, 1.25, 0);
+  truckGroup.add(stripe);
+  const windshield = new THREE.Mesh(
+    new THREE.BoxGeometry(0.12, 0.85, 2.0),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.1, metalness: 0.7 })
+  );
+  windshield.position.set(-3.6, 1.9, 0);
+  truckGroup.add(windshield);
+
+  // 车头镀铬进气格栅 + 发光双前大灯 + 车身银灰器材卷帘门 + 驾驶室侧窗
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 1.35), chromeMat);
+  grille.position.set(-3.62, 1.05, 0);
+  truckGroup.add(grille);
+  const headLightMat = new THREE.MeshStandardMaterial({
+    color: 0xfef9c3,
+    emissive: 0xfef08a,
+    emissiveIntensity: 3.2,
+  });
+  for (const hz of [-0.85, 0.85]) {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.24, 0.34), headLightMat);
+    hl.position.set(-3.62, 1.02, hz);
+    truckGroup.add(hl);
+  }
+  const shutterMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.72, roughness: 0.32 });
+  for (const sx of [-0.5, 1.2, 2.6]) {
+    const shutter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 2.4), shutterMat);
+    shutter.position.set(sx, 1.48, 0);
+    truckGroup.add(shutter);
+  }
+  const sideWin = new THREE.Mesh(
+    new THREE.BoxGeometry(1.3, 0.72, 2.38),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.12, metalness: 0.75 })
+  );
+  sideWin.position.set(-2.5, 1.95, 0);
+  truckGroup.add(sideWin);
+
+  for (const wx of [-2.4, 0.8, 2.4]) {
+    for (const wz of [-1.18, 1.18]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.32, 14), tireMat);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.set(wx, 0.52, wz);
+      truckGroup.add(wheel);
+    }
+  }
+
+  // 伸向 402 阳台的银色钢架消防救援云梯！
+  const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.22, 9.2), chromeMat);
+  ladder.position.set(-1.6, 3.6, -3.5);
+  ladder.rotation.x = 0.44;
+  ladder.rotation.y = 0.24;
+  truckGroup.add(ladder);
+
+  // 消防车顶红蓝爆闪警灯光源
+  const truckRedBeacon = new THREE.PointLight(0xef4444, 6.5, 22, 1.4);
+  truckRedBeacon.position.set(-2.5, 3.0, -0.65);
+  truckGroup.add(truckRedBeacon);
+  const truckBlueBeacon = new THREE.PointLight(0x38bdf8, 6.5, 22, 1.4);
+  truckBlueBeacon.position.set(-2.5, 3.0, 0.65);
+  truckGroup.add(truckBlueBeacon);
+
+  const beaconBarRed = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.24, 0.8),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 3.0 })
+  );
+  beaconBarRed.position.set(-2.5, 2.75, -0.55);
+  truckGroup.add(beaconBarRed);
+  const beaconBarBlue = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.24, 0.8),
+    new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x38bdf8, emissiveIntensity: 3.0 })
+  );
+  beaconBarBlue.position.set(-2.5, 2.75, 0.55);
+  truckGroup.add(beaconBarBlue);
+
+  outdoorGroup.add(truckGroup);
+
+  // 两名穿深蓝反光条消防战斗服 + 消防头盔护目镜的立体消防员（带双腿、双臂与手提强光灯！）
+  const suitMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.82 });
+  const hiVisMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xca8a04,
+    emissiveIntensity: 0.55,
+    roughness: 0.45,
+  });
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+  const skinFfMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65 });
+  const helmetMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.25, metalness: 0.2 });
+
+  for (const fx of [-2.55, -0.65]) {
+    const ff = new THREE.Group();
+    ff.position.set(fx, -2.55, 14.5);
+    // 双腿与胶靴
+    for (const lx of [-0.11, 0.11]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.16), suitMat);
+      leg.position.set(lx, 0.42, 0);
+      ff.add(leg);
+      const legStripe = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.08, 0.17), hiVisMat);
+      legStripe.position.set(lx, 0.26, 0);
+      ff.add(legStripe);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.22), bootMat);
+      boot.position.set(lx, 0.07, 0.03);
+      ff.add(boot);
+    }
+    // 躯干战斗服 + 荧光反光横带
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.64, 0.24), suitMat);
+    torso.position.y = 1.08;
+    ff.add(torso);
+    for (const sy of [0.92, 1.18]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.08, 0.26), hiVisMat);
+      band.position.y = sy;
+      ff.add(band);
+    }
+    // 双臂（右臂微抬招手/持强光灯）
+    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.13), suitMat);
+    leftArm.position.set(-0.27, 1.08, 0.04);
+    leftArm.rotation.z = 0.18;
+    ff.add(leftArm);
+    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.52, 0.13), suitMat);
+    rightArm.position.set(0.28, 1.24, 0.14);
+    rightArm.rotation.x = -0.65;
+    rightArm.rotation.z = -0.28;
+    ff.add(rightArm);
+    // 头部 + 带帽檐消防盔
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), skinFfMat);
+    head.position.set(0, 1.54, 0);
+    ff.add(head);
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), helmetMat);
+    helm.position.set(0, 1.56, 0);
+    ff.add(helm);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.2, 0.035, 12), helmetMat);
+    brim.position.set(0, 1.55, -0.02);
+    ff.add(brim);
+    outdoorGroup.add(ff);
+  }
+
+  // 校园路灯暖光 + 广场高杆补光（让夜晚红砖 4 号楼与消防云梯车层次分明！）
+  const streetLamp = new THREE.PointLight(0xfde68a, 5.8, 30, 1.25);
+  streetLamp.position.set(-6.5, 3.8, 18.5);
+  outdoorGroup.add(streetLamp);
+  const quadFlood = new THREE.PointLight(0xe0f2fe, 5.2, 34, 1.2);
+  quadFlood.position.set(5.5, 4.8, 22.0);
+  outdoorGroup.add(quadFlood);
+
+  group.add(outdoorGroup);
+
+  return { group, strobeBulbs, balconyGlassLeft, balconyGlassRight, truckRedBeacon, truckBlueBeacon };
 }
 
 export interface DoorRig {
@@ -627,15 +976,15 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
     group.add(bucketGroup);
     removableMesh = bucketGroup;
   } else if (it.kind === 'neighbor_403') {
-    // 403 寝室拍门求救提示牌（面对走廊北向）
+    // 403 寝室拍门求救提示牌（挂在 403 门板中部 y=1.18，绝不遮挡上方 403 蓝色门牌！）
     const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.95, 0.36),
+      new THREE.PlaneGeometry(0.92, 0.34),
       new THREE.MeshBasicMaterial({
         map: createSignPlaqueTexture('403 拍门求救', '#9a3412', '#fef08a'),
         side: THREE.DoubleSide,
       })
     );
-    sign.position.set(0, 1.62, 0.04);
+    sign.position.set(0, 1.18, -0.05);
     sign.rotation.y = Math.PI;
     group.add(sign);
     removableMesh = sign;

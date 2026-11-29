@@ -86,40 +86,53 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             </p>
           </div>
 
-          {/* 右侧：真人教官复盘 + 与轨迹图编号①②③对应的简洁时间轴（绝不重复贴 AI 废话！） */}
+          {/* 右侧：真实消防出动实景档案图 + 真人教官复盘 + 与轨迹图编号①②③对应的简洁时间轴 */}
           <div className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
-            <div className="space-y-4">
-              {/* 顶部结果行 */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-300">
-                <div>
-                  <div className="text-[11px] font-mono font-bold text-stone-500 uppercase tracking-wider">
-                    {cfg.name} · 演练记录
+            <div className="space-y-3.5">
+              {/* 真实消防救援现场实拍纪实横幅（CC Wikimedia Commons 实景素材，彻底摆脱扁平 AI 感！） */}
+              <div className="relative h-24 sm:h-28 rounded-xl overflow-hidden border border-stone-400/50 shadow-sm">
+                <img
+                  src={`${import.meta.env.BASE_URL}images/fire_rescue_real.jpg`}
+                  alt="消防救援现场实景档案"
+                  className="w-full h-full object-cover object-center"
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#1C1917]/90 via-[#1C1917]/65 to-[#1C1917]/20" />
+                <div className="absolute inset-0 p-3.5 flex items-end justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-mono font-bold text-stone-300 uppercase tracking-wider">
+                      {cfg.name} · 实景勘验记录
+                    </div>
+                    <div className="flex items-baseline gap-2.5 mt-0.5">
+                      <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow">
+                        {metrics.survived ? `平安脱险 · ${metrics.elapsedSec}s` : `演练遇险 · ${metrics.elapsedSec}s`}
+                      </h2>
+                      <span
+                        className={`font-mono font-black text-lg ${
+                          metrics.survived ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {metrics.survivalScore}
+                        <span className="text-xs text-stone-300 font-bold">/100</span>
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-baseline gap-3 mt-0.5">
-                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-[#18181B]">
-                      {metrics.survived ? `平安脱险 · ${metrics.elapsedSec}s` : `演练遇险 · ${metrics.elapsedSec}s`}
-                    </h2>
-                    <span
-                      className={`font-mono font-black text-xl ${
-                        metrics.survived ? 'text-[#15803D]' : 'text-[#B91C1C]'
-                      }`}
-                    >
-                      {metrics.survivalScore}
-                      <span className="text-xs text-stone-500 font-bold">/100</span>
+
+                  <div className="flex flex-col items-end gap-1.5">
+                    {onReplayCase && (
+                      <button
+                        type="button"
+                        onClick={onReplayCase}
+                        className="btn-hardware px-3 py-1.5 rounded-lg bg-[#F5F0E6]/95 hover:bg-white text-[#1C1917] font-bold text-xs inline-flex items-center gap-1.5 shadow"
+                      >
+                        <Film className="w-3.5 h-3.5 text-[#B91C1C]" />
+                        重看大结局 3D 动画
+                      </button>
+                    )}
+                    <span className="text-[9px] font-mono text-stone-300/80">
+                      实景消防档案图 · CC Wikimedia
                     </span>
                   </div>
                 </div>
-
-                {onReplayCase && (
-                  <button
-                    type="button"
-                    onClick={onReplayCase}
-                    className="btn-hardware px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-stone-800 text-[#F5F0E6] font-bold text-xs inline-flex items-center gap-1.5 shadow"
-                  >
-                    <Film className="w-3.5 h-3.5 text-amber-400" />
-                    重看案例 3D 动画
-                  </button>
-                )}
               </div>
 
               {/* 教官简评 + 实操可补细节 */}

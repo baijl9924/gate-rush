@@ -136,8 +136,8 @@ describe('Survival Scoring, Titles, Scenarios Integrity, Objectives & Mystery Dr
     s.player = { ...s.player, x: 13.9, z: -0.1, yaw: -Math.PI / 2, crouching: true, hasWetTowel: true };
     s = step(s, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
-    for (let i = 0; i < 120; i++) {
-      s = step(s, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
+    for (let i = 0; i < 240; i++) {
+      s = step(s, { ...EMPTY_INPUT, forward: 1, sprintHeld: true }, FIXED_DT);
       if (s.finished) break;
     }
     const report = buildFullReport(s);

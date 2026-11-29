@@ -162,26 +162,56 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   ctx.lineWidth = 1.8;
   ctx.strokeRect(mapBoxX, mapBoxY, mapBoxW, mapBoxH);
 
-  // 坐标映射：X ∈ [-16.5, 16.5], Z ∈ [-4.2, 10.6]
-  const toMapX = (wx: number) => mapBoxX + 26 + ((wx + 16.5) / 33) * (mapBoxW - 52);
+  // 坐标映射：X ∈ [-22.4, 22.4]（完整容纳 4F 主走廊与东/西双侧 4F→1F 下行防烟楼梯间！）, Z ∈ [-4.2, 10.6]
+  const toMapX = (wx: number) => mapBoxX + 20 + ((Math.max(-21.8, Math.min(21.8, wx)) + 22.4) / 44.8) * (mapBoxW - 40);
   const toMapY = (wz: number) => mapBoxY + 22 + ((wz + 4.2) / 14.8) * (mapBoxH - 54);
 
-  // 绘制建筑主走廊与 402 房间
+  // 绘制建筑主走廊、402 宿舍与东/西双侧下行防烟楼梯间（带台阶刻度线！）
   ctx.fillStyle = '#FBF8F2';
   ctx.fillRect(toMapX(-15.2), toMapY(-2.4), toMapX(15.2) - toMapX(-15.2), toMapY(2.2) - toMapY(-2.4));
   ctx.fillRect(toMapX(-4.5), toMapY(2.2), toMapX(4.5) - toMapX(-4.5), toMapY(9.8) - toMapY(2.2));
 
+  // 东/西双侧 4F→1F 防烟楼梯间
+  ctx.fillStyle = '#E6EFE8';
+  ctx.fillRect(toMapX(-21.6), toMapY(-2.4), toMapX(-15.2) - toMapX(-21.6), toMapY(2.2) - toMapY(-2.4));
+  ctx.fillRect(toMapX(15.2), toMapY(-2.4), toMapX(21.6) - toMapX(15.2), toMapY(2.2) - toMapY(-2.4));
+
+  ctx.strokeStyle = '#6B7280';
+  ctx.lineWidth = 1.1;
+  for (let s = 1; s <= 6; s++) {
+    const sxE = toMapX(15.6 + s * 0.9);
+    ctx.beginPath();
+    ctx.moveTo(sxE, toMapY(-2.2));
+    ctx.lineTo(sxE, toMapY(2.0));
+    ctx.stroke();
+
+    const sxW = toMapX(-15.6 - s * 0.9);
+    ctx.beginPath();
+    ctx.moveTo(sxW, toMapY(-2.2));
+    ctx.lineTo(sxW, toMapY(2.0));
+    ctx.stroke();
+  }
+
   ctx.strokeStyle = '#292524';
   ctx.lineWidth = 2.4;
-  ctx.strokeRect(toMapX(-15.2), toMapY(-2.4), toMapX(15.2) - toMapX(-15.2), toMapY(2.2) - toMapY(-2.4));
+  ctx.strokeRect(toMapX(-21.6), toMapY(-2.4), toMapX(21.6) - toMapX(-21.6), toMapY(2.2) - toMapY(-2.4));
   ctx.strokeRect(toMapX(-4.5), toMapY(2.2), toMapX(4.5) - toMapX(-4.5), toMapY(9.8) - toMapY(2.2));
+  // 东/西 4F 安全门分界虚线
+  ctx.strokeStyle = '#15803D';
+  ctx.lineWidth = 2;
+  for (const dx of [-15.2, 15.2]) {
+    ctx.beginPath();
+    ctx.moveTo(toMapX(dx), toMapY(-2.4));
+    ctx.lineTo(toMapX(dx), toMapY(2.2));
+    ctx.stroke();
+  }
 
   // 电梯禁区
   ctx.fillStyle = 'rgba(185, 28, 28, 0.16)';
-  ctx.fillRect(toMapX(-1.3), toMapY(-3.9), toMapX(1.3) - toMapX(-1.3), toMapY(-2.4) - toMapY(-3.9));
+  ctx.fillRect(toMapX(-1.5), toMapY(-3.9), toMapX(1.5) - toMapX(-1.5), toMapY(-2.4) - toMapY(-3.9));
   ctx.strokeStyle = '#B91C1C';
   ctx.lineWidth = 1.5;
-  ctx.strokeRect(toMapX(-1.3), toMapY(-3.9), toMapX(1.3) - toMapX(-1.3), toMapY(-2.4) - toMapY(-3.9));
+  ctx.strokeRect(toMapX(-1.5), toMapY(-3.9), toMapX(1.5) - toMapX(-1.5), toMapY(-2.4) - toMapY(-3.9));
 
   ctx.fillStyle = '#B91C1C';
   ctx.font = 'bold 13px "PingFang SC", sans-serif';
@@ -190,11 +220,15 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
 
   // 标注房间与楼梯间
   ctx.fillStyle = '#78716C';
-  ctx.font = 'bold 15px "PingFang SC", sans-serif';
+  ctx.font = 'bold 14px "PingFang SC", sans-serif';
   ctx.fillText('402 宿舍', toMapX(0), toMapY(8.4));
   ctx.fillText('403 室', toMapX(7.5), toMapY(3.3));
-  ctx.fillText('西楼梯 EXIT', toMapX(-13.4), toMapY(-0.1));
-  ctx.fillText('东楼梯 EXIT', toMapX(13.4), toMapY(-0.1));
+  ctx.fillStyle = '#166534';
+  ctx.font = 'bold 12px "PingFang SC", sans-serif';
+  ctx.fillText('西楼梯', toMapX(-18.4), toMapY(-0.5));
+  ctx.fillText('4F→1F', toMapX(-18.4), toMapY(0.8));
+  ctx.fillText('东楼梯', toMapX(18.4), toMapY(-0.5));
+  ctx.fillText('4F→1F', toMapX(18.4), toMapY(0.8));
 
   // 绘制玩家真实轨迹折线（低姿绿线 / 室内蓝线 / 站立吸烟红线！）
   if (telemetry.length >= 2) {

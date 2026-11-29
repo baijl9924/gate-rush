@@ -5,7 +5,8 @@ export interface PlayerState {
   z: number;
   yaw: number; // 0 = 面向北 (-Z), +PI/2 = 面向西 (-X), -PI/2 = 面向东 (+X)
   pitch: number; // 仰俯角（弧度）
-  eyeY: number; // 当前真实摄像机眼高（在 0.78m 低姿 与 1.62m 直立间平滑过渡）
+  floorY: number; // 当前所处地面/楼梯阶梯海拔高度（4F=0 -> 1F=-2.55m）
+  eyeY: number; // 当前相对地面眼高（在 0.78m 低姿 与 1.62m 直立间平滑过渡）
   crouching: boolean;
   sprinting: boolean;
   movingSpeed: number;
@@ -154,7 +155,11 @@ export interface EscapeInput {
 export type SimEventType =
   | 'wet_towel'
   | 'wake_roommate'
+  | 'roommate_crouch_cue'
+  | 'roommate_breaker_cue'
+  | 'neighbor_plea'
   | 'neighbor_warned'
+  | 'stairwell_enter'
   | 'breaker_cut'
   | 'water_shock'
   | 'ceiling_warn'
@@ -256,6 +261,10 @@ export interface SimState {
   alarmActive: boolean;
   roommateWoken: boolean;
   neighborWarned: boolean;
+  neighborPleaPlayed: boolean;
+  roommateCrouchVoiced: boolean;
+  roommateBreakerVoiced: boolean;
+  enteredStairwell: boolean;
   waterShocked: number;
   closedDoorBehind: boolean;
   balconyWindowOpen: boolean;

@@ -37,7 +37,7 @@ import {
   WET_TOWEL_SMOKE_REDUCTION,
 } from '../config/constants';
 import { DoorSpec, FireSpec, getScenarioConfig, InteractableSpec, ScenarioId } from '../config/scenarios';
-import { resolvePlayerMovement } from './collision';
+import { getFloorElevation, resolvePlayerMovement } from './collision';
 import { nextRandomInt, normalizeSeed } from './prng';
 import {
   AimedFireInfo,
@@ -180,6 +180,10 @@ export function createInitialState(
     alarmActive: true,
     roommateWoken: false,
     neighborWarned: false,
+    neighborPleaPlayed: false,
+    roommateCrouchVoiced: false,
+    roommateBreakerVoiced: false,
+    enteredStairwell: false,
     waterShocked: 0,
     closedDoorBehind: false,
     balconyWindowOpen: false,
@@ -195,6 +199,7 @@ export function createInitialState(
       z: cfg.spawn.z,
       yaw: cfg.spawn.yaw,
       pitch: 0,
+      floorY: 0,
       eyeY: STAND_EYE_Y,
       crouching: false,
       sprinting: false,
@@ -530,35 +535,98 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       p.x + moveX * maxSpd * dt,
       p.z + moveZ * maxSpd * dt,
       PLAYER_RADIUS,
-      state.doors
+      state.doors,
+      undefined,
+      { fires: state.fires, interactables: state.interactables }
     );
     p.x = resolved.x;
     p.z = resolved.z;
   }
+  p.floorY = getFloorElevation(p.x);
 
-  // 2.5 活体 3D 室友 AI 跟随与临场语音提示！
+  // 2.4 靠近 403 拍门处时自动触发真实隔门求救人声（只播一次，强临场代入感！）
+  if (
+    !state.neighborPleaPlayed &&
+    !state.neighborWarned &&
+    state.interactables.some((it) => it.kind === 'neighbor_403' && !it.used) &&
+    p.z < 2.0 &&
+    p.x > 2.8 &&
+    p.x < 10.5
+  ) {
+    state.neighborPleaPlayed = true;
+    events.push({ type: 'neighbor_plea', x: 7.5, y: 1.4, z: 1.9, label: '403 隔门呼救！' });
+  }
+
+  // 2.5 活体 3D 室友 AI 跟随（带严格防穿身分离距 >= 0.92m）与情感角色语音！
   if (state.companion.active) {
     const c = state.companion;
     const dx = p.x - c.x;
     const dz = p.z - c.z;
     const dist = Math.hypot(dx, dz);
     c.crouching = p.crouching || c.z < 2.2;
-    if (dist > 1.55) {
-      const spd = Math.min(3.5, dist * 2.0);
+    if (dist > 1.65) {
+      const spd = Math.min(3.6, dist * 2.05);
       const nx = c.x + (dx / dist) * spd * dt;
       const nz = c.z + (dz / dist) * spd * dt;
-      const res = resolvePlayerMovement(nx, nz, PLAYER_RADIUS, state.doors);
+      const res = resolvePlayerMovement(nx, nz, PLAYER_RADIUS, state.doors, undefined, {
+        fires: state.fires,
+        interactables: state.interactables,
+      });
       c.x = res.x;
       c.z = res.z;
       c.yaw = Math.atan2(-(p.x - c.x), -(p.z - c.z));
+    } else if (dist < 0.92) {
+      // 双向角色碰撞分离：优先让室友侧让；若室友抵住床铺/墙壁，则反向推回玩家，100% 杜绝穿身穿模！
+      const nxDir = dist > 0.001 ? dx / dist : 1;
+      const nzDir = dist > 0.001 ? dz / dist : 0;
+      const push = 0.92 - dist;
+      const cRes = resolvePlayerMovement(
+        c.x - nxDir * push,
+        c.z - nzDir * push,
+        PLAYER_RADIUS,
+        state.doors,
+        undefined,
+        { fires: state.fires, interactables: state.interactables }
+      );
+      c.x = cRes.x;
+      c.z = cRes.z;
+
+      const dx2 = p.x - c.x;
+      const dz2 = p.z - c.z;
+      const dist2 = Math.hypot(dx2, dz2);
+      if (dist2 < 0.9) {
+        const pDirX = dist2 > 0.001 ? dx2 / dist2 : nxDir;
+        const pDirZ = dist2 > 0.001 ? dz2 / dist2 : nzDir;
+        const pPush = 0.9 - dist2;
+        const pRes = resolvePlayerMovement(
+          p.x + pDirX * pPush,
+          p.z + pDirZ * pPush,
+          PLAYER_RADIUS,
+          state.doors,
+          undefined,
+          { fires: state.fires, interactables: state.interactables }
+        );
+        p.x = pRes.x;
+        p.z = pRes.z;
+      }
     }
-    // 临场语音提醒（自然短句，绝不刷屏）
-    if (p.inSmoke && !p.crouching && state.tick % 90 === 0) {
-      pushCompanionCallout(state, '室友：“烟压下来了！快按 C 弯腰低姿！”', 3.0);
-    } else if (!state.breakerCut && p.z < 2.0 && p.x > 2.2 && p.x < 7.5 && state.fires.some((f) => f.electrical && f.intensity > 0.2)) {
-      pushCompanionCallout(state, '室友：“那是带电电瓶火！先去北墙拉总闸，千万别泼水！”', 3.4);
+    if (p.inSmoke && !p.crouching && !state.roommateCrouchVoiced) {
+      state.roommateCrouchVoiced = true;
+      pushCompanionCallout(state, '室友：“咳咳！上面全是黑烟，快按 C 弯腰贴地走！”', 3.4);
+      events.push({ type: 'roommate_crouch_cue', x: c.x, y: 1.1, z: c.z, label: '室友催促弯腰' });
+    } else if (
+      !state.breakerCut &&
+      !state.roommateBreakerVoiced &&
+      p.z < 2.0 &&
+      p.x > 2.2 &&
+      p.x < 7.5 &&
+      state.fires.some((f) => f.electrical && f.intensity > 0.2)
+    ) {
+      state.roommateBreakerVoiced = true;
+      pushCompanionCallout(state, '室友：“那是带电电瓶火！千万别泼水，先去北墙拉总闸！”', 3.8);
+      events.push({ type: 'roommate_breaker_cue', x: c.x, y: 1.1, z: c.z, label: '室友提醒断闸防触电' });
     } else if (!state.neighborWarned && p.z < 2.0 && p.x > 4.2 && p.x < 8.5) {
-      pushCompanionCallout(state, '室友：“听见没？403 里面在拍门求救！”', 3.2);
+      pushCompanionCallout(state, '室友：“听见没？403 里面在拍门求救！”', 3.0);
     }
   }
 
@@ -804,21 +872,34 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     }
   }
 
-  // 8. 疏散逃生成功判定
-  if (state.activeWinGoal === 'reach_exit' && (p.x >= 15.55 || p.x <= -15.55)) {
-    state.finished = true;
-    state.survived = true;
-    if (state.smokeTicksTotal > 60 && state.smokeTicksCrouched / state.smokeTicksTotal >= 0.55) {
-      recordDecision(state, {
-        id: 'good_low_crawl',
-        good: true,
-        title: '浓烟段坚持弯腰低姿撤离',
-        detail: '保持 0.78m 贴地视线穿行浓烟，避开了顶棚高浓度一氧化碳层。',
-      });
+  // 8. 疏散逃生两阶段判定：跨入 4F 防烟楼梯间 → 沿 3D 混凝土阶梯下行冲破 1F 推杆逃生门！
+  if (state.activeWinGoal === 'reach_exit') {
+    if (!state.enteredStairwell && Math.abs(p.x) >= 15.65) {
+      state.enteredStairwell = true;
+      pushToast(
+        state,
+        '已进入防烟疏散楼梯间！快步下楼！',
+        'emerald',
+        '顺阶梯直行冲破 1F 绿色推杆逃生门即可撤至室外安全区！',
+        3.6
+      );
+      events.push({ type: 'stairwell_enter', x: p.x, y: p.eyeY, z: p.z, label: '进入防烟楼梯间' });
     }
-    appendTelemetryPoint(state);
-    events.push({ type: 'escape_win', x: p.x, y: p.eyeY, z: p.z, label: '成功进入安全疏散楼梯！' });
-    return state;
+    if (Math.abs(p.x) >= 20.65) {
+      state.finished = true;
+      state.survived = true;
+      if (state.smokeTicksTotal > 60 && state.smokeTicksCrouched / state.smokeTicksTotal >= 0.55) {
+        recordDecision(state, {
+          id: 'good_low_crawl',
+          good: true,
+          title: '浓烟段坚持弯腰低姿撤离',
+          detail: '保持 0.78m 贴地视线穿行浓烟，避开了顶棚高浓度一氧化碳层。',
+        });
+      }
+      appendTelemetryPoint(state);
+      events.push({ type: 'escape_win', x: p.x, y: p.floorY + p.eyeY, z: p.z, label: '冲出 1F 安全出口！' });
+      return state;
+    }
   }
 
   // 9. 失败判定

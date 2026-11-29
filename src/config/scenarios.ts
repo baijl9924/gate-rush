@@ -107,9 +107,16 @@ export const DORM_FLOOR_WALLS: readonly WallRect[] = [
   { id: 'east_top', minX: 15.2, maxX: 15.6, minZ: -2.8, maxZ: -1.0 },
   { id: 'east_bot', minX: 15.2, maxX: 15.6, minZ: 0.8, maxZ: 2.4 },
 
-  // 东/西楼梯间外部封底（穿过安全门触发胜利）
-  { id: 'west_stair_back', minX: -17.6, maxX: -17.2, minZ: -2.8, maxZ: 2.4 },
-  { id: 'east_stair_back', minX: 17.2, maxX: 17.6, minZ: -2.8, maxZ: 2.4 },
+  // 东/西 3D 混凝土防烟楼梯间（从 4F x=±15.2 向下直通 1F 推杆逃生门 x=±21.8！）
+  { id: 'west_stair_n', minX: -22.2, maxX: -15.2, minZ: -2.8, maxZ: -2.4 },
+  { id: 'west_stair_s', minX: -22.2, maxX: -15.2, minZ: 2.0, maxZ: 2.4 },
+  { id: 'west_stair_back', minX: -22.2, maxX: -21.8, minZ: -2.8, maxZ: 2.4 },
+  { id: 'east_stair_n', minX: 15.2, maxX: 22.2, minZ: -2.8, maxZ: -2.4 },
+  { id: 'east_stair_s', minX: 15.2, maxX: 22.2, minZ: 2.0, maxZ: 2.4 },
+  { id: 'east_stair_back', minX: 21.8, maxX: 22.2, minZ: -2.8, maxZ: 2.4 },
+
+  // 走廊饮水机实体碰撞体（彻底防穿模！）
+  { id: 'corridor_dispenser', minX: -12.9, maxX: -12.1, minZ: -2.4, maxZ: -1.72, height: 1.4, kind: 'furniture' },
 
   // 402 宿舍房间三面实体墙
   { id: 'dorm402_west', minX: -4.8, maxX: -4.4, minZ: 2.0, maxZ: 10.0 },

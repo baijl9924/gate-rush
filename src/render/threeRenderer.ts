@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CEILING_HEIGHT } from '../config/constants';
 import { CinematicSfxCue, SampledCinematicFrame, Vec3 } from '../config/cinematics';
+import { getFloorElevation } from '../sim/collision';
 import { SimState } from '../sim/types';
 import { GameFeelController, ParticleBurstSystem } from './gameFeel';
 import {
@@ -35,6 +36,8 @@ export class ThreeEscapeRenderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly viewmodelScene: THREE.Scene;
+  private readonly viewmodelCamera: THREE.PerspectiveCamera;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
 
@@ -45,6 +48,8 @@ export class ThreeEscapeRenderer {
   private readonly strobeLights: THREE.PointLight[] = [];
   private readonly strobeBulbs: THREE.MeshStandardMaterial[];
   private readonly rescueLight: THREE.PointLight;
+  private readonly truckRedBeacon: THREE.PointLight;
+  private readonly truckBlueBeacon: THREE.PointLight;
   private readonly balconyGlassLeft: THREE.Mesh;
   private readonly balconyGlassRight: THREE.Mesh;
 
@@ -89,8 +94,16 @@ export class ThreeEscapeRenderer {
     this.scene.background = new THREE.Color(0x0b1018);
     this.scene.fog = new THREE.FogExp2(0x161a20, 0.042);
 
-    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.1, 80);
+    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 95);
     this.scene.add(this.camera);
+
+    // AAA FPS 独立 Viewmodel 通道：专门渲染第一人称双手/湿巾/灭火器，清除深度后叠加渲染，100% 杜绝双手或灭火器穿墙/穿门！
+    this.viewmodelScene = new THREE.Scene();
+    this.viewmodelCamera = new THREE.PerspectiveCamera(68, width / height, 0.05, 10);
+    const vmHemi = new THREE.HemisphereLight(0xffe9d2, 0x334155, 1.35);
+    const vmKey = new THREE.DirectionalLight(0xffddb0, 0.85);
+    vmKey.position.set(1.5, 2.0, 2.0);
+    this.viewmodelScene.add(vmHemi, vmKey, this.viewmodelCamera);
 
     // 基础夜间室内补光（跳闸断电时会骤暗，突出安全出口绿光、火光与手机手电筒！）
     this.hemiLight = new THREE.HemisphereLight(0x8ba3c4, 0x262c36, 0.82);
@@ -130,12 +143,14 @@ export class ThreeEscapeRenderer {
     this.rescueLight.position.set(0, 2.4, 11.4);
     this.scene.add(this.rescueLight);
 
-    // 构建 3D 宿舍楼层建筑
+    // 构建 3D 宿舍楼层建筑 + 下行楼梯间 + 室外消防云梯车场景
     const arch = buildDormArchitecture();
     this.scene.add(arch.group);
     this.strobeBulbs = arch.strobeBulbs;
     this.balconyGlassLeft = arch.balconyGlassLeft;
     this.balconyGlassRight = arch.balconyGlassRight;
+    this.truckRedBeacon = arch.truckRedBeacon;
+    this.truckBlueBeacon = arch.truckBlueBeacon;
 
     // 真实分层下沉的天花板翻滚浓烟层（严格限定在走廊 Z ∈ [-2.35, +2.15] 内，绝不穿出 402 隔墙！）
     this.smokeCeilingMat = createSmokeCeilingShader();
@@ -147,9 +162,9 @@ export class ThreeEscapeRenderer {
     this.smokeCeilingMesh.position.set(0, 2.4, -0.1);
     this.scene.add(this.smokeCeilingMesh);
 
-    // 第一人称双手装备（挂在相机下）
+    // 第一人称双手装备挂载在独立 Viewmodel 相机下（绝不穿模进墙壁/门板！）
     this.hands = createFirstPersonHandsRig();
-    this.camera.add(this.hands.root);
+    this.viewmodelCamera.add(this.hands.root);
 
     // 叫醒后真正弯腰跟随撤离的 3D 室友 + 走廊受热坠落灯罩危险区
     this.companionRig = createCompanionMesh();
@@ -308,9 +323,16 @@ export class ThreeEscapeRenderer {
     const powerOutEff = !previewMode && (cinematic ? cinematic.forcePowerOut : state.powerOut);
     const flashlightEff = !previewMode && (cinematic ? cinematic.forceFlashlight : p.flashlightOn);
     const rescueEff = !previewMode && (cinematic ? cinematic.forceRescueLights : state.called119);
+    const isOutdoorShot = Boolean(cinematic && cinematic.camPos.z > 10.3);
+
+    // 室内保持浓烟空间雾效；切到室外夜间操场获救大结局时平滑拉远能见度并亮起夜空月光！
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      const targetDensity = isOutdoorShot ? 0.013 : 0.042;
+      this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 6);
+    }
 
     // 1. 跳闸断电动态光影切换 + 手机手电光束 + 走廊应急红闪灯柔和交替脉动（< 1.4Hz）
-    const targetHemi = powerOutEff ? 0.24 : 0.82;
+    const targetHemi = isOutdoorShot ? 1.15 : powerOutEff ? 0.24 : 0.82;
     const targetDorm = powerOutEff ? 0.32 : 2.2;
     this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 6);
     this.dormLamp.intensity += (targetDorm - this.dormLamp.intensity) * Math.min(1, dt * 6);
@@ -328,10 +350,12 @@ export class ThreeEscapeRenderer {
       m.emissiveIntensity = state.alarmActive ? 0.8 + strobeWave * 2.6 : 0.5;
     }
 
-    // 阳台窗外红蓝消防车警灯映照室内（119 救援或成功案例动画！）
+    // 阳台窗外红蓝消防车警灯 + 室外消防云梯车顶红蓝爆闪！
+    const flashAlt = Math.sin(this.elapsedVisual * 9) > 0;
+    this.truckRedBeacon.intensity = flashAlt ? 9.0 : 1.0;
+    this.truckBlueBeacon.intensity = flashAlt ? 1.0 : 9.0;
     if (rescueEff) {
-      const alt = Math.sin(this.elapsedVisual * 8) > 0;
-      this.rescueLight.color.setHex(alt ? 0xef4444 : 0x38bdf8);
+      this.rescueLight.color.setHex(flashAlt ? 0xef4444 : 0x38bdf8);
       this.rescueLight.intensity = 4.6;
     } else {
       this.rescueLight.intensity = 0;
@@ -378,14 +402,23 @@ export class ThreeEscapeRenderer {
       }
     }
 
-    // 3.5 更新活体跟随 3D 室友位置/弯腰姿态 + 走廊坠落灯罩预警与落火
-    this.companionRig.group.visible = !previewMode && state.companion.active;
+    // 3.5 更新活体跟随 3D 室友位置（随楼梯间海拔平滑下行；室外大结局时在消防员身旁安全会合！）
+    this.companionRig.group.visible =
+      !previewMode && (state.companion.active || (isOutdoorShot && state.roommateWoken));
     if (this.companionRig.group.visible) {
-      this.companionRig.group.position.set(state.companion.x, 0, state.companion.z);
-      this.companionRig.group.rotation.y = state.companion.yaw;
-      const targetScaleY = state.companion.crouching ? 0.64 : 1.0;
-      this.companionRig.bodyGroup.scale.y += (targetScaleY - this.companionRig.bodyGroup.scale.y) * Math.min(1, dt * 8);
-      this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.elapsedVisual * 7)) * 0.04;
+      if (isOutdoorShot) {
+        this.companionRig.group.position.set(-1.6, -2.55, 14.9);
+        this.companionRig.group.rotation.y = 0.25;
+        this.companionRig.bodyGroup.scale.y = 1.0;
+        this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.elapsedVisual * 4)) * 0.02;
+      } else {
+        const compY = getFloorElevation(state.companion.x);
+        this.companionRig.group.position.set(state.companion.x, compY, state.companion.z);
+        this.companionRig.group.rotation.y = state.companion.yaw;
+        const targetScaleY = state.companion.crouching ? 0.64 : 1.0;
+        this.companionRig.bodyGroup.scale.y += (targetScaleY - this.companionRig.bodyGroup.scale.y) * Math.min(1, dt * 8);
+        this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.elapsedVisual * 7)) * 0.04;
+      }
     }
 
     const hz = state.fallingHazard;
@@ -473,7 +506,11 @@ export class ThreeEscapeRenderer {
       }
       const bobY = p.movingSpeed > 0.2 && !this.reduceMotion ? Math.sin(this.bobClock) * 0.032 : 0;
 
-      this.camera.position.set(p.x + shake.offsetX, p.eyeY + bobY + shake.offsetY, p.z + shake.offsetZ);
+      this.camera.position.set(
+        p.x + shake.offsetX,
+        p.floorY + p.eyeY + bobY + shake.offsetY,
+        p.z + shake.offsetZ
+      );
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.set(p.pitch, p.yaw, 0);
 
@@ -511,6 +548,14 @@ export class ThreeEscapeRenderer {
     } else {
       this.composer.render();
     }
+
+    // 独立清深度渲染第一人称双手/湿巾/灭火器，彻底杜绝穿墙穿门！
+    if (this.hands.root.visible) {
+      this.renderer.autoClear = false;
+      this.renderer.clearDepth();
+      this.renderer.render(this.viewmodelScene, this.viewmodelCamera);
+      this.renderer.autoClear = true;
+    }
   }
 
   private handleResize(): void {
@@ -519,6 +564,8 @@ export class ThreeEscapeRenderer {
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.viewmodelCamera.aspect = w / h;
+    this.viewmodelCamera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.bloomPass.resolution.set(w, h);

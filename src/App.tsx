@@ -97,7 +97,7 @@ export default function App() {
 
   const beginCinematic = useCallback(
     (seq: CinematicSequence, targetMode: 'intro' | 'outro') => {
-      soundEngine.cancelPA();
+      soundEngine.stopVoice();
       cinematicSeqRef.current = seq;
       cinematicElapsedRef.current = 0;
       cinematicLastBeatRef.current = -1;
@@ -118,7 +118,7 @@ export default function App() {
   );
 
   const skipCinematic = useCallback(() => {
-    soundEngine.cancelPA();
+    soundEngine.stopVoice();
     const mode = screenRef.current;
     if (mode === 'intro') {
       cinematicSeqRef.current = null;
@@ -176,15 +176,15 @@ export default function App() {
             }
           }
 
-          // 触发楼道应急中文广播语音（每场播一次，静音/跳过自动中止）
+          // 触发真实神经网络情感中文角色配音 + 物理空间声学滤镜（每场播一次，静音/跳过自动中止）
           if (
-            seq.paVoiceText &&
-            seq.paVoiceAtSec !== undefined &&
+            seq.voiceClip &&
+            seq.voiceAtSec !== undefined &&
             !cinematicPaSpokenRef.current &&
-            frame.elapsedSec >= seq.paVoiceAtSec
+            frame.elapsedSec >= seq.voiceAtSec
           ) {
             cinematicPaSpokenRef.current = true;
-            soundEngine.speakEmergencyPA(seq.paVoiceText);
+            soundEngine.playVoice(seq.voiceClip, seq.voiceMode ?? 'intercom', 0.96, true);
           }
 
           soundEngine.syncAmbience({
@@ -399,10 +399,11 @@ export default function App() {
       const code = e.code;
       const mode = screenRef.current;
 
-      // 开场导入或案例复盘动画中：按 Space / Enter / Escape 一键跳过！
+      // 开场导入或大结局动画中：按 Space / Enter / Escape 一键跳过！（大结局前 1.1s 锁死键盘防误触跳过）
       if ((mode === 'intro' || mode === 'outro') && !e.repeat) {
         if (code === 'Space' || code === 'Enter' || code === 'Escape') {
           e.preventDefault();
+          if (mode === 'outro' && cinematicElapsedRef.current < 1.1) return;
           skipCinematic();
           return;
         }
@@ -657,6 +658,18 @@ function dispatchEscapeSounds(state: SimState): void {
         break;
       case 'wake_roommate':
         soundEngine.playWakeRoommate();
+        break;
+      case 'neighbor_plea':
+        soundEngine.playNeighborHelpPlea();
+        break;
+      case 'roommate_crouch_cue':
+        soundEngine.playVoice('roommate_crouch', 'direct', 0.96, false);
+        break;
+      case 'roommate_breaker_cue':
+        soundEngine.playVoice('roommate_breaker', 'direct', 0.96, false);
+        break;
+      case 'stairwell_enter':
+        soundEngine.playDoorOpen();
         break;
       case 'neighbor_warned':
         soundEngine.playNeighborKnock();

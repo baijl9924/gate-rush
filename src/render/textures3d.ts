@@ -1,5 +1,53 @@
 import * as THREE from 'three';
 
+export interface PbrMaterialMaps {
+  floorDiff: THREE.Texture;
+  floorNor: THREE.Texture;
+  wallDiff: THREE.Texture;
+  wallNor: THREE.Texture;
+  woodDiff: THREE.Texture;
+  woodNor: THREE.Texture;
+  metalDiff: THREE.Texture;
+  metalNor: THREE.Texture;
+  concreteDiff: THREE.Texture;
+  concreteNor: THREE.Texture;
+  brickDiff: THREE.Texture;
+  brickNor: THREE.Texture;
+}
+
+/**
+ * 加载 Poly Haven CC0 实拍 1K PBR 漫反射 + 法线贴图，让地砖、墙漆、木门、金属、楼梯混凝土与外墙红砖呈现真实质感！
+ */
+export function loadRealPbrTextures(): PbrMaterialMaps {
+  const loader = new THREE.TextureLoader();
+  const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(/\/$/, '');
+
+  const loadTex = (file: string, rx: number, ry: number, isColor: boolean): THREE.Texture => {
+    const tex = loader.load(`${base}/textures/${file}`);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(rx, ry);
+    tex.anisotropy = 4;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+
+  return {
+    floorDiff: loadTex('floor_diff.jpg', 14, 7, true),
+    floorNor: loadTex('floor_nor.jpg', 14, 7, false),
+    wallDiff: loadTex('wall_diff.jpg', 6, 1.5, true),
+    wallNor: loadTex('wall_nor.jpg', 6, 1.5, false),
+    woodDiff: loadTex('wood_diff.jpg', 1, 1.5, true),
+    woodNor: loadTex('wood_nor.jpg', 1, 1.5, false),
+    metalDiff: loadTex('metal_diff.jpg', 1.2, 1.8, true),
+    metalNor: loadTex('metal_nor.jpg', 1.2, 1.8, false),
+    concreteDiff: loadTex('concrete_diff.jpg', 4, 2, true),
+    concreteNor: loadTex('concrete_nor.jpg', 4, 2, false),
+    brickDiff: loadTex('brick_diff.jpg', 7, 4, true),
+    brickNor: loadTex('brick_nor.jpg', 7, 4, false),
+  };
+}
+
 /**
  * 程序化生成 3D 大学宿舍楼高清建筑贴图（零外部图片依赖）：
  * - 走廊瓷砖地面、经典宿舍墙裙墙面

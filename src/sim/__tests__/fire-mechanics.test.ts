@@ -216,30 +216,62 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s.survived).toBe(true);
   });
 
-  it('Scenario 1 (East Exit) & Scenario 2 (West Exit) reachability wins cleanly', () => {
-    // 场景 1 走东安全出口 (15.2, -0.1)
+  it('Scenario 1 (East Exit) & Scenario 2 (West Exit) descend full 3D concrete stairwell to 1F and win cleanly', () => {
+    // 场景 1 走东安全出口 (15.2, -0.1) -> 沿 3D 下行混凝土楼梯冲至 1F 推杆门 (|x| >= 20.65, floorY = -2.55)
     let s1 = createInitialState('corridor_escape');
     s1.player = { ...s1.player, x: 13.9, z: -0.1, yaw: -Math.PI / 2, crouching: true };
     s1 = step(s1, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     s1 = step(s1, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
-    for (let i = 0; i < 120; i++) {
-      s1 = step(s1, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
+    for (let i = 0; i < 240; i++) {
+      s1 = step(s1, { ...EMPTY_INPUT, forward: 1, sprintHeld: true }, FIXED_DT);
       if (s1.finished) break;
     }
+    expect(s1.enteredStairwell).toBe(true);
+    expect(s1.player.floorY).toBeLessThanOrEqual(-2.4);
     expect(s1.finished).toBe(true);
     expect(s1.survived).toBe(true);
 
-    // 场景 2 走西安全出口 (-15.2, -0.1)
+    // 场景 2 走西安全出口 (-15.2, -0.1) -> 沿 3D 下行混凝土楼梯冲至 1F 推杆门
     let s2 = createInitialState('hot_door_detour');
     s2.player = { ...s2.player, x: -13.9, z: -0.1, yaw: Math.PI / 2, crouching: true };
     s2 = step(s2, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     s2 = step(s2, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
-    for (let i = 0; i < 120; i++) {
-      s2 = step(s2, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
+    for (let i = 0; i < 240; i++) {
+      s2 = step(s2, { ...EMPTY_INPUT, forward: 1, sprintHeld: true }, FIXED_DT);
       if (s2.finished) break;
     }
+    expect(s2.enteredStairwell).toBe(true);
+    expect(s2.player.floorY).toBeLessThanOrEqual(-2.4);
     expect(s2.finished).toBe(true);
     expect(s2.survived).toBe(true);
+  });
+
+  it('anti-clipping colliders prevent walking through corridor dispenser, clutter barricade, e-bike core, or companion', () => {
+    // 1. 西侧被纸箱杂物封死处 (-14.55, -0.1) 无法穿模穿过
+    let s = createInitialState('corridor_escape');
+    s.player = { ...s.player, x: -13.4, z: -0.1, yaw: Math.PI / 2 };
+    for (let i = 0; i < 60; i++) {
+      s = step(s, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
+    }
+    expect(s.player.x).toBeGreaterThan(-14.15);
+
+    // 2. 走廊北墙饮水机 (-12.5, -2.05) 实体碰撞箱不穿模
+    let sDisp = createInitialState('corridor_escape');
+    sDisp.player = { ...sDisp.player, x: -12.5, z: -1.1, yaw: 0 };
+    for (let i = 0; i < 60; i++) {
+      sDisp = step(sDisp, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
+    }
+    expect(sDisp.player.z).toBeGreaterThan(-1.65);
+
+    // 3. 叫醒 402 室友后朝室友直走，角色间距保持安全距离不穿模
+    let sComp = createInitialState('corridor_escape');
+    sComp.player = { ...sComp.player, x: -1.0, z: 5.4, yaw: Math.PI / 2 };
+    sComp = step(sComp, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    for (let i = 0; i < 40; i++) {
+      sComp = step(sComp, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
+    }
+    const dist = Math.hypot(sComp.player.x - sComp.companion.x, sComp.player.z - sComp.companion.z);
+    expect(dist).toBeGreaterThanOrEqual(0.85);
   });
 
   it('waking Dorm 402 roommate activates living 3D companion following behind the player', () => {

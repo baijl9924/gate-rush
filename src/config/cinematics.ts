@@ -1,3 +1,4 @@
+import { VoiceAcousticMode, VoiceClipId } from '../audio/soundEngine';
 import { ScenarioId } from './scenarios';
 import { EscapeMetrics, SimState } from '../sim/types';
 
@@ -86,9 +87,10 @@ export interface CinematicSequence {
   phoneClock?: string;
   phoneDate?: string;
   phoneMessages?: PhoneChatMessage[];
-  /** 可选中文应急语音广播文本 */
-  paVoiceText?: string;
-  paVoiceAtSec?: number;
+  /** 真实神经网络情感中文角色配音片段 + 物理空间声学滤镜（走廊广播 / 消防扩音喇叭 / 教官直录） */
+  voiceClip?: VoiceClipId;
+  voiceMode?: VoiceAcousticMode;
+  voiceAtSec?: number;
   beats: CinematicBeat[];
 }
 
@@ -182,8 +184,9 @@ export function getIntroCinematic(scenarioId: ScenarioId): CinematicSequence {
       durationSec: 11.4,
       phoneClock: '02:14',
       phoneDate: '11月29日 星期日',
-      paVoiceText: '紧急通知，四号楼四层走廊发生火情，请立即湿毛巾弯腰撤离，严禁乘坐电梯！',
-      paVoiceAtSec: 5.1,
+      voiceClip: 'pa_corridor',
+      voiceMode: 'intercom',
+      voiceAtSec: 5.1,
       phoneMessages: [
         {
           atSec: 4.4,
@@ -331,8 +334,9 @@ export function getIntroCinematic(scenarioId: ScenarioId): CinematicSequence {
       durationSec: 11.4,
       phoneClock: '03:39',
       phoneDate: '11月29日 星期日',
-      paVoiceText: '注意，四层东侧楼梯间已起火，线路即将断电，请务必手背测门温，改走西侧楼梯！',
-      paVoiceAtSec: 5.1,
+      voiceClip: 'pa_hot_door',
+      voiceMode: 'intercom',
+      voiceAtSec: 5.1,
       phoneMessages: [
         {
           atSec: 4.4,
@@ -474,8 +478,9 @@ export function getIntroCinematic(scenarioId: ScenarioId): CinematicSequence {
       durationSec: 11.4,
       phoneClock: '04:09',
       phoneDate: '11月29日 星期日',
-      paVoiceText: '紧急警示，四零二门外火势猛烈，切勿盲目推门硬冲，请湿布封堵门缝退守阳台拨打一一九！',
-      paVoiceAtSec: 5.1,
+      voiceClip: 'pa_shelter',
+      voiceMode: 'intercom',
+      voiceAtSec: 5.1,
       phoneMessages: [
         {
           atSec: 4.4,
@@ -619,8 +624,9 @@ export function getIntroCinematic(scenarioId: ScenarioId): CinematicSequence {
     durationSec: 10.6,
     phoneClock: '02:47',
     phoneDate: '11月29日 星期日',
-    paVoiceText: '紧急火警，四号宿舍楼四层突发火情，请先测试房门温度再决定撤离或固守待援！',
-    paVoiceAtSec: 3.4,
+    voiceClip: 'pa_mystery',
+    voiceMode: 'intercom',
+    voiceAtSec: 3.4,
     phoneMessages: [
       {
         atSec: 2.3,
@@ -730,7 +736,9 @@ export function getIntroCinematic(scenarioId: ScenarioId): CinematicSequence {
 }
 
 /**
- * 演练结束后的 6 秒真实校园火灾案例 3D 对照复盘动画（成功与失败均有对应真实案例！）
+ * 演练结束后的 3D 大结局电影动画：
+ * - 成功脱险 / 云梯获救：真实室外夜空校园广场 + 红砖 4 号宿舍楼外立面 + 红蓝爆闪 3D 消防云梯车 + 消防员扩音器配音迎候！
+ * - 演练遇险：对应真实火灾警示 3D 复盘 + 沉稳教官中文配音复盘！
  */
 export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): CinematicSequence {
   if (!metrics.survived && metrics.backdraftTriggered > 0) {
@@ -739,11 +747,14 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
       kind: 'outro_fail',
       badge: '真实校园火灾警示复盘 · 轰燃',
       title: '为何盲推高温门会在 0.5 秒内致命？',
-      durationSec: 6.2,
+      durationSec: 7.0,
+      voiceClip: 'fail_debrief_warn',
+      voiceMode: 'direct',
+      voiceAtSec: 0.9,
       beats: [
         {
           startSec: 0,
-          endSec: 3.0,
+          endSec: 3.3,
           visualMode: 'case_replay',
           clockLabel: '案例回放 · 盲推火门',
           headline: '门后高温缺氧积聚大量可燃烟气——未试门温一把拉开，冷空气瞬间灌入！',
@@ -759,8 +770,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           sparkPos: { x: 0, y: 1.2, z: 2.2 },
         },
         {
-          startSec: 3.0,
-          endSec: 6.2,
+          startSec: 3.3,
+          endSec: 7.0,
           visualMode: 'case_replay',
           clockLabel: '保命铁律 · 手背试温',
           headline: '推任何紧闭房门前，务必先用手背轻触门把与门板——烫手绝不开门！',
@@ -783,11 +794,14 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
       kind: 'outro_fail',
       badge: '真实校园火灾警示复盘 · 电梯陷阱',
       title: '火场中电梯井为何被称为“夺命烟囱”？',
-      durationSec: 6.2,
+      durationSec: 7.0,
+      voiceClip: 'fail_debrief_warn',
+      voiceMode: 'direct',
+      voiceAtSec: 0.9,
       beats: [
         {
           startSec: 0,
-          endSec: 3.1,
+          endSec: 3.4,
           visualMode: 'case_replay',
           clockLabel: '案例回放 · 误乘电梯',
           headline: '火灾随时引发配电跳闸困梯，且电梯井高速抽吸浓烟产生剧烈“烟囱效应”！',
@@ -805,8 +819,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           sfx: 'elevator',
         },
         {
-          startSec: 3.1,
-          endSec: 6.2,
+          startSec: 3.4,
+          endSec: 7.0,
           visualMode: 'case_replay',
           clockLabel: '保命铁律 · 走防烟楼梯',
           headline: '哪怕电梯仍亮着灯也绝不按下！顺贴地荧光绿「安全出口」走疏散楼梯！',
@@ -829,11 +843,14 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
       kind: 'outro_fail',
       badge: '真实校园火灾警示复盘 · 浓烟窒息',
       title: '直立 1.62m vs 低姿 0.78m：差这 80 厘米就是生死线',
-      durationSec: 6.2,
+      durationSec: 7.0,
+      voiceClip: 'fail_debrief_warn',
+      voiceMode: 'direct',
+      voiceAtSec: 0.9,
       beats: [
         {
           startSec: 0,
-          endSec: 3.0,
+          endSec: 3.3,
           visualMode: 'case_replay',
           clockLabel: '直立 1.62m · 毒烟吞没',
           headline: '高温有毒浓烟积聚在楼道上方，直立奔跑吸入 CO 不到 2 分钟即失去行动能力！',
@@ -850,8 +867,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           sfx: 'cough',
         },
         {
-          startSec: 3.0,
-          endSec: 6.2,
+          startSec: 3.3,
+          endSec: 7.0,
           visualMode: 'case_replay',
           clockLabel: '弯腰 0.78m · 清净生路',
           headline: '按 C 弯腰低姿贴地并捂湿毛巾——毒烟吸入骤降 75%，贴地绿灯瞬间清晰！',
@@ -873,39 +890,57 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
     return {
       id: 'outro_win_shelter',
       kind: 'outro_win',
-      badge: '真实高校成功案例对照 · 固守待援',
-      title: '你的冷静抉择，重现了高校宿舍“零伤亡获救教科书”',
-      durationSec: 6.0,
+      badge: '室外实景大结局 · 119 消防云梯获救',
+      title: '冷静封门固守阳台，消防云梯精准抵达 402！',
+      durationSec: 8.4,
+      voiceClip: 'firefighter_ladder',
+      voiceMode: 'megaphone',
+      voiceAtSec: 1.8,
       beats: [
         {
           startSec: 0,
-          endSec: 3.0,
+          endSec: 2.4,
           visualMode: 'case_replay',
-          clockLabel: '成功复盘 · 封门阻烟',
-          headline: '面对门外 96°C 烈火果断放弃强冲，浸湿毛巾严密封堵门缝锁住清净空气！',
-          factTag: '真实高校成功案例：某高校宿舍凌晨浓烟封门，4 名同学湿被封缝拒不开门',
-          camFrom: { x: 0, y: 0.95, z: 4.5 },
-          camTo: { x: 0, y: 1.15, z: 5.8 },
-          lookFrom: { x: 0, y: 0.45, z: 2.2 },
-          lookTo: { x: 0, y: 1.3, z: 9.8 },
+          clockLabel: '04:12 · 402 阳台挥灯接应',
+          headline: '湿布死守 96°C 火门后，窗外红蓝警灯由远及近，重型消防云梯车已抵达楼下！',
+          factTag: '真实消防战例：门外烈火封门时，湿布堵缝 + 阳台挥灯求救是最高生还率方案',
+          camFrom: { x: 0, y: 1.35, z: 6.2 },
+          camTo: { x: 0, y: 1.62, z: 9.4 },
+          lookFrom: { x: 1.2, y: 0.2, z: 16.5 },
+          lookTo: { x: 2.0, y: -0.4, z: 17.4 },
           smokeYFrom: 2.35,
           smokeYTo: 2.35,
           forceRescueLights: true,
           sfx: 'siren',
         },
         {
-          startSec: 3.0,
-          endSec: 6.0,
+          startSec: 2.4,
+          endSec: 5.6,
           visualMode: 'case_replay',
-          clockLabel: '成功复盘 · 119 云梯定位',
-          headline: '在南阳台上风口拨打 119 报清门牌并挥灯引梯，12 分钟全员平安获救！',
-          factTag: `本次规范分 ${metrics.survivalScore}/100 · 即将生成纸质轨迹勘验档案`,
-          camFrom: { x: 0, y: 1.25, z: 6.5 },
-          camTo: { x: 0, y: 1.48, z: 8.6 },
-          lookFrom: { x: 0, y: 1.55, z: 11.5 },
-          lookTo: { x: 0, y: 1.7, z: 12.0 },
+          clockLabel: '04:15 · 搭乘液压云梯缓降',
+          headline: '消防员展开银色钢架云梯直抵 402 窗台，护送你与室友沿云梯平稳降至安全地面！',
+          factTag: '请保持冷静紧握云梯护栏，已完全脱离 4F 浓烟危险区',
+          camFrom: { x: 0.15, y: 1.85, z: 10.6 },
+          camTo: { x: 0.85, y: -0.55, z: 15.6 },
+          lookFrom: { x: 2.2, y: -0.6, z: 17.4 },
+          lookTo: { x: -1.2, y: -1.0, z: 14.6 },
           forceRescueLights: true,
+          chokeExposure: 0,
           sfx: 'win_chime',
+        },
+        {
+          startSec: 5.6,
+          endSec: 8.4,
+          visualMode: 'case_replay',
+          clockLabel: '04:17 · 校园广场全员脱险',
+          headline: '双脚踏上夜空下的校园广场，红砖 4 号楼外全员零伤亡安全会合！',
+          factTag: `本次规范分 ${metrics.survivalScore}/100 · 即将展开你的纸质勘验档案`,
+          camFrom: { x: -4.2, y: -0.5, z: 22.8 },
+          camTo: { x: 4.2, y: 1.4, z: 23.6 },
+          lookFrom: { x: 0.4, y: 1.2, z: 12.6 },
+          lookTo: { x: 0.4, y: 1.8, z: 12.2 },
+          forceRescueLights: true,
+          chokeExposure: 0,
         },
       ],
     };
@@ -915,45 +950,63 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
   return {
     id: 'outro_win_escape',
     kind: 'outro_win',
-    badge: '真实高校成功案例对照 · 规范疏散',
-    title: '你的逃生路线，重现了高校宿舍“2 分钟全层零伤亡脱险”',
-    durationSec: 6.0,
+    badge: '室外实景大结局 · 全员平安脱险',
+    title: '冲出 1F 推杆安全门，夜空下消防车已在广场接应！',
+    durationSec: 8.4,
+    voiceClip: 'firefighter_win',
+    voiceMode: 'megaphone',
+    voiceAtSec: 2.3,
     beats: [
       {
         startSec: 0,
-        endSec: 3.0,
+        endSec: 2.3,
         visualMode: 'case_replay',
-        clockLabel: '成功复盘 · 低姿穿烟突围',
+        clockLabel: '4F → 1F · 冲出推杆逃生门',
         headline: metrics.roommateWoken
-          ? '第一时间叫醒熟睡室友、手背测温低姿撤离，完美避开电梯与浓烟杀手！'
-          : '冷静手背测温、弯腰低姿沿贴地绿灯撤离，成功避开浓烟与火场陷阱！',
-        factTag: '真实高校成功案例：某高校男生宿舍违规电瓶起火，学生规范自救 2 分钟全层平安撤离',
-        camFrom: { x: exitRight ? 2.5 : -2.5, y: 0.82, z: -0.15 },
-        camTo: { x: exitRight ? 10.5 : -10.5, y: 0.82, z: -0.1 },
-        lookFrom: { x: exitRight ? 15.2 : -15.2, y: 1.0, z: -0.1 },
-        lookTo: { x: exitRight ? 15.2 : -15.2, y: 1.0, z: -0.1 },
-        smokeYFrom: 1.65,
-        smokeYTo: 1.65,
-        chokeExposure: 0.08,
-        sfx: 'win_chime',
-      },
-      {
-        startSec: 3.0,
-        endSec: 6.0,
-        visualMode: 'case_replay',
-        clockLabel: '成功复盘 · 跨入防烟楼梯',
-        headline:
-          metrics.firesExtinguished > 0
-            ? '先断总闸或用干粉压灭阻路电瓶火，为整层同学抢出宝贵通道！'
-            : '安全踏入绿色疏散楼梯间，即将打开你的 4F 真实轨迹勘验档案！',
-        factTag: `本次耗时 ${metrics.elapsedSec}s · 规范分 ${metrics.survivalScore}/100 · 即将生成轨迹档案`,
-        camFrom: { x: exitRight ? 10.5 : -10.5, y: 0.88, z: -0.1 },
-        camTo: { x: exitRight ? 15.4 : -15.4, y: 1.25, z: -0.1 },
-        lookFrom: { x: exitRight ? 17.0 : -17.0, y: 1.2, z: -0.1 },
-        lookTo: { x: exitRight ? 17.0 : -17.0, y: 1.2, z: -0.1 },
+          ? '带着室友一路沿 3D 防烟混凝土楼梯奔至 1F，奋力推开绿色推杆逃生门！'
+          : '顺贴地绿灯沿 3D 防烟混凝土楼梯一口气冲至 1F，奋力撞开推杆安全门！',
+        factTag: '真实消防规范：防烟楼梯间严禁堆杂物，推杆门一撞即开直通室外安全区',
+        camFrom: { x: exitRight ? 16.5 : -16.5, y: -0.25, z: -0.1 },
+        camTo: { x: exitRight ? 21.1 : -21.1, y: -1.55, z: -0.1 },
+        lookFrom: { x: exitRight ? 21.65 : -21.65, y: -1.35, z: -0.1 },
+        lookTo: { x: exitRight ? 21.65 : -21.65, y: -1.35, z: -0.1 },
         smokeYFrom: 1.85,
         smokeYTo: 1.85,
         chokeExposure: 0.04,
+        sfx: 'siren',
+      },
+      {
+        startSec: 2.3,
+        endSec: 5.5,
+        visualMode: 'case_replay',
+        clockLabel: '室外广场 · 消防车红蓝警灯接应',
+        headline: metrics.firesExtinguished > 0
+          ? '扑灭初期火源并全层规范撤离！夜空下重型消防云梯车已到位展开水带扑救！'
+          : '新鲜夜风扑面而来！消防员在 4 号宿舍楼外挥手接应，成功避开全部火场杀手！',
+        factTag: metrics.roommateWoken
+          ? '你第一时间叫醒的 402 室友已随你在楼下安全会合！'
+          : '下次演练记得顺手摇醒下铺熟睡室友，挽救同伴生命！',
+        camFrom: { x: -5.6, y: -0.7, z: 23.4 },
+        camTo: { x: 1.6, y: 0.4, z: 24.0 },
+        lookFrom: { x: 0.8, y: 0.6, z: 13.8 },
+        lookTo: { x: 0.6, y: 1.1, z: 13.0 },
+        forceRescueLights: true,
+        chokeExposure: 0,
+        sfx: 'win_chime',
+      },
+      {
+        startSec: 5.5,
+        endSec: 8.4,
+        visualMode: 'case_replay',
+        clockLabel: '演练圆满完成 · 生成勘验档案',
+        headline: `全程仅耗时 ${metrics.elapsedSec} 秒平安撤至室外安全区！规范评估得分 ${metrics.survivalScore}/100`,
+        factTag: '即将展开本次《4F 宿舍火场演练勘验档案》与实测路线平面图',
+        camFrom: { x: 1.6, y: 0.4, z: 24.0 },
+        camTo: { x: 6.6, y: 2.3, z: 22.8 },
+        lookFrom: { x: 0.6, y: 1.1, z: 13.0 },
+        lookTo: { x: 0.2, y: 1.8, z: 12.2 },
+        forceRescueLights: true,
+        chokeExposure: 0,
       },
     ],
   };
