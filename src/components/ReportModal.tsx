@@ -3,11 +3,16 @@ import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardCheck,
   Copy,
+  Dice5,
   Download,
   Film,
   Home,
   RotateCcw,
+  ShieldCheck,
   Trophy,
 } from 'lucide-react';
 import { ENDING_CATALOG, resolveEndingItem } from '../config/cinematics';
@@ -18,21 +23,51 @@ import { FullEscapeReport } from '../sim/types';
 interface ReportModalProps {
   report: FullEscapeReport;
   unlockedEndingIds?: readonly string[];
+  preQuizScore?: number | null;
+  postQuizScore?: number | null;
+  drillUnlocked?: boolean;
+  onOpenPostQuiz?: () => void;
+  onStartDrill?: () => void;
   onReplay: () => void;
   onReplayCase?: () => void;
   onOpenEndings?: () => void;
   onBackHome: () => void;
 }
 
+const PREVENTION_ITEMS = [
+  {
+    title: '电瓶车严禁进楼、飞线充电',
+    desc: '本局起火的直接原因。教育部《教育系统重大事故隐患判定指南》明确将其列为重大隐患；据公开报道，90% 电动车火灾伤亡发生在门厅、过道和楼梯间。',
+  },
+  {
+    title: '绝不在楼梯间与安全出口堆放杂物',
+    desc: '本局西侧楼梯门被纸箱堵死，直接断掉一条逃生路。平时看到楼道堆物应及时向宿管或保卫处反映。',
+  },
+  {
+    title: '排查宿舍违规大功率电器与劣质排插',
+    desc: '据国家消防救援局公布，2024 年全国高校火灾中宿舍占 46.9%，电气故障占 54.8%。人走断电、不用三无电器。',
+  },
+  {
+    title: '两条生路同等正确，核心是先判断',
+    desc: '「小火快跑、浓烟关门」：火小可控才断电扑救，路径畅通尽快下楼；一旦门烫或浓烟封路，立刻退回房间关门封缝、报警、阳台示意待援。',
+  },
+] as const;
+
 export const ReportModal: React.FC<ReportModalProps> = ({
   report,
   unlockedEndingIds = [],
+  preQuizScore = null,
+  postQuizScore = null,
+  drillUnlocked = false,
+  onOpenPostQuiz,
+  onStartDrill,
   onReplay,
   onReplayCase,
   onOpenEndings,
   onBackHome,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [preventionOpen, setPreventionOpen] = useState(true);
 
   const posterDataUrl = useMemo(() => renderEscapeReportDataUrl(report), [report]);
   const { metrics, decisions, missedPoints, coachingSummary } = report;
@@ -47,8 +82,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
     const locked = ENDING_CATALOG.filter((e) => !unlockedSet.has(e.id));
     if (locked.length === 0) return null;
     if (metrics.survived) {
-      const hiddenWin = locked.find((e) => e.id === 'outro_win_shelter');
-      if (hiddenWin) return hiddenWin;
+      const otherWin = locked.find((e) => e.category === 'win');
+      if (otherWin) return otherWin;
     } else {
       const mainWin = locked.find((e) => e.id === 'outro_win_escape');
       if (mainWin) return mainWin;
@@ -87,27 +122,26 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   return (
     <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-md overflow-y-auto p-3 sm:p-6 flex items-center justify-center">
       <div className="w-full max-w-5xl rounded-2xl bg-[#F5F0E6] text-[#1C1917] border border-stone-400/50 shadow-[0_28px_80px_rgba(0,0,0,0.8)] overflow-hidden my-auto">
-        {/* 顶部勘验档案双道红黑装订条 */}
         <div className="h-2 bg-[#B91C1C]" />
         <div className="h-0.5 bg-[#1C1917]" />
 
         <div className="grid grid-cols-1 md:grid-cols-12">
-          {/* 左侧：纸质勘验复盘档案图（含你的真实 4F 轨迹平面图 + O2 血氧曲线 + 朱红印章） */}
+          {/* 左侧：纸质勘验复盘档案图 */}
           <div className="md:col-span-5 bg-[#E7DFD1] p-4 sm:p-5 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-300">
             <img
               src={posterDataUrl}
               alt="4F 宿舍火场演练勘验档案"
               className="w-full max-w-[345px] rounded-md shadow-[0_12px_32px_rgba(28,25,23,0.28)] border border-stone-400/60"
             />
-            <p className="mt-2.5 text-[11px] text-stone-600 font-medium">
-              电脑点击下载高清档案图 · 手机长按上方档案直接转发室友对比轨迹
+            <p className="mt-2.5 text-[11px] text-stone-600 font-medium text-center">
+              电脑点击下载高清档案图 · 手机长按上方档案保存或转发室友对比轨迹
             </p>
           </div>
 
-          {/* 右侧：真实消防出动实景档案图 + 真人教官复盘 + 与轨迹图编号①②③对应的简洁时间轴 */}
-          <div className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
-            <div className="space-y-3.5">
-              {/* 真实消防救援现场实拍纪实横幅（CC Wikimedia Commons 实景素材，彻底摆脱扁平 AI 感！） */}
+          {/* 右侧：复盘、预防隐患、演练后小测、行动按钮 */}
+          <div className="md:col-span-7 p-4 sm:p-5 flex flex-col justify-between gap-3">
+            <div className="space-y-3">
+              {/* 纪实横幅 */}
               <div className="relative h-24 sm:h-28 rounded-xl overflow-hidden border border-stone-400/50 shadow-sm">
                 <img
                   src={`${import.meta.env.BASE_URL}images/fire_rescue_real.jpg`}
@@ -127,9 +161,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                       >
                         {achievedEnding.code} · {achievedEnding.tag}
                       </span>
-                      <span className="text-stone-300 uppercase tracking-wider">
-                        {cfg.name} · 勘验档案
-                      </span>
+                      <span className="text-stone-300 uppercase tracking-wider">{cfg.name}</span>
                     </div>
                     <div className="flex items-baseline gap-2.5 mt-0.5">
                       <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow">
@@ -165,22 +197,46 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                           className="btn-hardware px-2.5 py-1.5 rounded-lg bg-[#1C1917]/90 hover:bg-stone-900 border border-amber-400/50 text-amber-200 font-bold text-xs inline-flex items-center gap-1 shadow"
                         >
                           <Trophy className="w-3.5 h-3.5 text-amber-300" />
-                          结局图鉴 ({unlockedEndingCount}/{ENDING_CATALOG.length})
+                          图鉴 ({unlockedEndingCount}/{ENDING_CATALOG.length})
                         </button>
                       )}
                     </div>
                     <span className="text-[9px] font-mono text-stone-300/80">
-                      实景消防档案图 · CC Wikimedia
+                      消防救援实景 · Wikimedia Commons
                     </span>
                   </div>
                 </div>
               </div>
 
+              {/* 演练后 5 题小测入口（验证学会了没有） */}
+              {onOpenPostQuiz && (
+                <button
+                  type="button"
+                  onClick={onOpenPostQuiz}
+                  className="btn-hardware w-full rounded-xl bg-amber-100 hover:bg-amber-200/80 border border-amber-700/35 px-3.5 py-2.5 flex items-center justify-between gap-2 text-left"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ClipboardCheck className="w-4 h-4 text-amber-800 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-amber-950">
+                        {postQuizScore === null ? '演练后 5 题小测（约 1 分钟，检验掌握情况）' : '查看 / 重做演练后小测'}
+                      </div>
+                      <div className="text-[11px] text-amber-900/80 truncate">
+                        {postQuizScore !== null
+                          ? `前测 ${preQuizScore !== null ? `${preQuizScore}/5` : '未做'} → 后测 ${postQuizScore}/5 · 支持一键复制实测记录`
+                          : preQuizScore !== null
+                            ? `你演练前答对 ${preQuizScore}/5 题，测测演练后提升多少`
+                            : '同样 5 个关键知识点，换情景检验你记住了多少'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-xs font-black text-amber-900">开始 →</span>
+                </button>
+              )}
+
               {/* 教官简评 + 实操可补细节 */}
               <div className="border-l-4 border-[#B91C1C] pl-3.5 space-y-2">
-                <p className="text-sm font-semibold text-stone-800 leading-relaxed">
-                  {coachingSummary}
-                </p>
+                <p className="text-sm font-semibold text-stone-800 leading-relaxed">{coachingSummary}</p>
                 {missedPoints.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 pt-0.5">
                     {missedPoints.map((mp) => (
@@ -196,21 +252,24 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 )}
               </div>
 
-              {/* 编号动作时间轴（与左侧轨迹图 ①②③ 坐标针一一对应，干练不啰嗦） */}
-              <div className="space-y-1.5">
+              {/* 编号动作时间轴 */}
+              <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs font-bold text-stone-600">
                   <span>关键动作时间轴（对应左侧平面图编号）</span>
-                  <span className="font-mono text-[11px] text-stone-500">共 {decisions.length} 项</span>
+                  <span className="font-mono text-[11px] text-stone-500">
+                    共 {decisions.length} 项
+                    {metrics.checkpointRetries > 0 ? ` · 回溯 ${metrics.checkpointRetries} 次` : ''}
+                  </span>
                 </div>
 
-                <div className="max-h-[215px] overflow-y-auto divide-y divide-stone-300/70 border border-stone-300 rounded-lg bg-[#FBF8F2] px-3">
+                <div className="max-h-[155px] overflow-y-auto divide-y divide-stone-300/70 border border-stone-300 rounded-lg bg-[#FBF8F2] px-3">
                   {decisions.length === 0 ? (
-                    <div className="py-4 text-xs text-stone-500">
-                      未记录到消防设施交互。记住进走廊前先浸湿毛巾、按 T 试门温、按 C 弯腰低姿。
+                    <div className="py-3 text-xs text-stone-500">
+                      未记录到消防设施交互。记住进走廊前先报警（G）、浸湿毛巾、按 T 试门把手、按 C 弯腰低姿。
                     </div>
                   ) : (
                     decisions.map((d, idx) => (
-                      <div key={d.id} className="py-2 flex items-start gap-2.5 text-xs">
+                      <div key={d.id} className="py-1.5 flex items-start gap-2 text-xs">
                         <span
                           className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center font-mono font-bold text-[10px] text-white mt-0.5 ${
                             d.good ? 'bg-[#15803D]' : 'bg-[#B91C1C]'
@@ -227,24 +286,47 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                               {d.timeSec.toFixed(1)}s
                             </span>
                           </div>
-                          {!d.good && (
-                            <div className="text-[11px] text-red-900/80 mt-0.5">{d.detail}</div>
-                          )}
+                          {!d.good && <div className="text-[11px] text-red-900/80 mt-0.5">{d.detail}</div>}
                         </div>
                       </div>
                     ))
                   )}
                 </div>
               </div>
+
+              {/* 「这场火本可避免」预防复盘 */}
+              <div className="rounded-xl bg-[#ECE5D8] border border-stone-300/90 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setPreventionOpen((v) => !v)}
+                  className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-black text-stone-800 hover:bg-stone-300/40"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-800" />
+                    这场火本可避免 · 宿舍防火与双生路复盘
+                  </span>
+                  {preventionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+                {preventionOpen && (
+                  <div className="px-3.5 pb-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    {PREVENTION_ITEMS.map((item) => (
+                      <div key={item.title} className="rounded-lg bg-[#FBF8F2] border border-stone-300/80 p-2">
+                        <div className="font-black text-stone-900">{item.title}</div>
+                        <div className="text-stone-600 mt-0.5 leading-snug">{item.desc}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* 火场 7 大结局探索进度条 + 下一条隐藏/警示结局探索线索 */}
-            <div className="rounded-xl bg-[#ECE5D8] border border-stone-300/90 px-3.5 py-2.5 space-y-2">
+            {/* 7 大结局探索进度条 */}
+            <div className="rounded-xl bg-[#ECE5D8] border border-stone-300/90 px-3.5 py-2 space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-black text-stone-800">
                   <Trophy className="w-3.5 h-3.5 text-amber-700" />
                   <span>
-                    火场多结局收集：{unlockedEndingCount} / {ENDING_CATALOG.length}
+                    火场结局收集：{unlockedEndingCount} / {ENDING_CATALOG.length}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1">
@@ -274,7 +356,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <div className="flex items-center justify-between gap-2 text-[11px] text-stone-700 leading-snug">
                   <span className="truncate">
                     <strong className="text-[#991B1B]">
-                      待解锁线索（{nextUndiscovered.code} {nextUndiscovered.tag}）：
+                      下一条线索（{nextUndiscovered.code} {nextUndiscovered.tag}）：
                     </strong>
                     {nextUndiscovered.triggerHint}
                   </span>
@@ -290,18 +372,18 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 </div>
               ) : (
                 <div className="text-[11px] font-bold text-emerald-800">
-                  🏆 已集齐全部 7/7 火场实景结局！你已掌握高校宿舍火灾全场景自救铁律。
+                  已达成全部 7/7 火场结局。建议进入「随机火情演练」测试临场判断。
                 </div>
               )}
             </div>
 
             {/* 底部行动按钮组 */}
-            <div className="space-y-2 pt-1">
+            <div className="space-y-2 pt-0.5">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="btn-hardware h-11 rounded-xl bg-[#B91C1C] hover:bg-red-800 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow"
+                  className="btn-hardware h-10 rounded-xl bg-[#B91C1C] hover:bg-red-800 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow"
                 >
                   <Download className="w-4 h-4" />
                   保存勘验档案 PNG
@@ -309,22 +391,32 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCopyShare}
-                  className="btn-hardware h-11 rounded-xl bg-[#1C1917] hover:bg-stone-800 text-[#F5F0E6] font-bold text-sm flex items-center justify-center gap-1.5"
+                  className="btn-hardware h-10 rounded-xl bg-[#1C1917] hover:bg-stone-800 text-[#F5F0E6] font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5"
                 >
                   {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                   {copied ? '已复制分享文案' : '复制分享给室友'}
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`grid gap-2 ${drillUnlocked && onStartDrill ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 <button
                   type="button"
                   onClick={onReplay}
                   className="btn-hardware h-10 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs flex items-center justify-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  {metrics.survived ? '再练一次（冲击满分）' : '立即重练（规避致命失误）'}
+                  再练一次
                 </button>
+                {drillUnlocked && onStartDrill && (
+                  <button
+                    type="button"
+                    onClick={onStartDrill}
+                    className="btn-hardware h-10 rounded-xl bg-violet-800 hover:bg-violet-900 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <Dice5 className="w-3.5 h-3.5" />
+                    随机火情演练
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onBackHome}

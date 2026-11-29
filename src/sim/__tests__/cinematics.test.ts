@@ -115,15 +115,23 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     expect(sHot404.backdraftTriggered).toBe(1);
     expect(getOutroCaseCinematic(sHot404, computeMetrics(sHot404)).id).toBe('outro_fail_backdraft');
 
-    // (b) Wetting towel + closing Door 402 + sliding balcony window open + calling 119 triggers the hidden aerial-ladder rescue CG!
+    // (b) Wetting towel + opening balcony window + calling 119 + sealing Door 402 -> aerial-ladder rescue CG!
     let sBalc = createInitialState('corridor_escape');
     sBalc.player = { ...sBalc.player, hasWetTowel: true, x: 0, z: 8.2, yaw: Math.PI };
     sBalc = step(sBalc, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(sBalc.balconyWindowOpen).toBe(true);
     expect(sBalc.called119).toBe(false);
     sBalc = step(sBalc, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(sBalc.events.some((e) => e.type === 'phone_prompt')).toBe(true);
+    sBalc = step(sBalc, { ...EMPTY_INPUT, call119: 'precise' }, FIXED_DT);
     expect(sBalc.called119).toBe(true);
+    // 回 402 门前用湿毛巾封堵门缝
+    sBalc.player = { ...sBalc.player, x: 0, z: 3.4, yaw: 0 };
+    sBalc = step(sBalc, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(sBalc.doors[0].sealedWithWetTowel).toBe(true);
     expect(sBalc.activeWinGoal).toBe('shelter_rescue');
+    // 回到阳台等待救援抵达
+    sBalc.player = { ...sBalc.player, x: 0, z: 8.2, yaw: Math.PI };
     for (let i = 0; i < 60 * 15; i++) {
       sBalc = step(sBalc, EMPTY_INPUT, FIXED_DT);
       if (sBalc.finished) break;

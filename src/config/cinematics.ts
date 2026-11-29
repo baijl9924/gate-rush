@@ -449,7 +449,7 @@ export function getIntroCinematic(scenarioId: ScenarioId): CinematicSequence {
           endSec: 8.8,
           visualMode: 'wakeup_phone',
           clockLabel: '03:39',
-          headline: '东侧楼梯门已被烈火引燃至 92°C！推门前务必先测温！',
+          headline: '东侧楼梯门已经烫手，门后有大火！开门前务必先试门把手！',
           factTag: '',
           camFrom: { x: -0.95, y: 0.98, z: 6.85 },
           camTo: { x: -0.55, y: 1.24, z: 7.0 },
@@ -832,8 +832,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           endSec: 12.8,
           visualMode: 'case_replay',
           clockLabel: '教官专项剖析 · 手背试温防轰燃',
-          headline: '推任何紧闭房门前，先用「手背」轻触金属门把与门板——发烫绝不开门！',
-          factTag: '铁律记忆：手背遇烫会本能缩回（避免掌心抓握痉挛），遇烫门立刻改道或封门待援',
+          headline: '开任何紧闭的门之前，先用手背碰一下门把手和门的上部——烫手就绝不开门！',
+          factTag: '用手背而不是手心：遇烫会本能缩回、不易烫伤抓握的手掌；门烫就改道或关门待援',
           camFrom: { x: -2.6, y: 1.48, z: 0.45 },
           camTo: { x: -5.5, y: 1.28, z: -0.9 },
           lookFrom: { x: -5.5, y: 1.18, z: -2.36 },
@@ -911,9 +911,9 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           startSec: 4.1,
           endSec: 13.8,
           visualMode: 'case_replay',
-          clockLabel: '教官专项剖析 · 先断电再干粉灭火',
-          headline: '正确处置：先拉北墙「⚡配电总闸」切断电源，再取红色干粉灭火器对准火焰根部扫射！',
-          factTag: '铁律记忆：电气初火「一断电、二干粉、三贴地撤」，切忌图快端水盆泼火',
+          clockLabel: '教官专项剖析 · 先断电再处置',
+          headline: '正确处置：火还小时先拉「⚡配电总闸」断电，再用灭火器对准火焰根部；火势变大就立即撤离、报警。',
+          factTag: '应急管理部：电器起火先切断电源，不可直接泼水；断电后锂电池可大量用水降温，火大不要恋战',
           camFrom: { x: 6.2, y: 1.48, z: -0.3 },
           camTo: { x: 4.4, y: 1.25, z: 0.35 },
           lookFrom: { x: 6.3, y: 1.42, z: -2.28 },
@@ -1072,8 +1072,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           startSec: 4.1,
           endSec: 13.6,
           visualMode: 'case_replay',
-          clockLabel: '教官专项剖析 · 断电 2 米外干粉压根',
-          headline: '面对初期阻路明火：先拉总闸断电，站在 2 米安全距离外持干粉对准火根扫射！',
+          clockLabel: '教官专项剖析 · 小火可扑，大火快逃',
+          headline: '火在可控范围内才扑救：断电后站在 2 米外对准火根喷射；火势变大，立即改道或退回房间关门待援。',
           factTag: '铁律记忆：小火快灭、大火快跑；若走廊已被大火封死，果断退回 402 湿巾封门待援',
           camFrom: { x: 4.5, y: 1.3, z: -0.8 },
           camTo: { x: 6.6, y: 1.15, z: -0.15 },
@@ -1132,7 +1132,7 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           visualMode: 'case_replay',
           clockLabel: '失力侧倒 · 意识坠入黑暗',
           headline: '你重重摔倒在冰冷的走廊瓷砖上，绿色的安全出口近在咫尺，眼皮却沉重地彻底合上…',
-          factTag: '真实消防数据：全国建筑火灾 80% 以上遇难者死于浓烟缺氧昏迷，而非直接烧伤',
+          factTag: '国家消防救援局：火场浓烟含有毒气体，吸入一口往往就会丧失行动能力——弯腰低姿、湿毛巾捂口鼻',
           camFrom: { x: px + fwdX * 0.45, y: Math.max(0.65, py - 0.58), z: pz + fwdZ * 0.45 },
           camTo: { x: px + fwdX * 0.65, y: 0.22, z: pz + fwdZ * 0.65 },
           lookFrom: { x: lookAheadX, y: 0.65, z: lookAheadZ },
@@ -1171,7 +1171,7 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
   }
 
   // =========================================================================
-  // HE 02 · 隐藏结局：402 阳台湿布封门 + 119 液压云梯缓降获救（零遮挡侧外景全景英雄机位 + 专属云梯救援点评！）
+  // HE 02 · 生还结局（封门待援）：402 关门封缝 + 报警 + 阳台示意，119 云梯救援
   // =========================================================================
   if (metrics.activeWinGoal === 'shelter_rescue') {
     return {
@@ -1179,8 +1179,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
       kind: 'outro_win',
       endingCode: 'HE 02',
       fxTheme: 'rescue_ladder',
-      badge: 'HE 02 · 隐藏结局 · 冷静待援',
-      title: '湿布封门固守 402 阳台，重型消防云梯精准展开施救！',
+      badge: 'HE 02 · 生还结局 · 封门待援',
+      title: '关门封缝、报警、阳台示意——消防云梯抵达 402 阳台',
       durationSec: 13.2,
       voiceClip: 'ending_he02_ladder',
       voiceMode: 'megaphone',
@@ -1191,8 +1191,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           endSec: 2.6,
           visualMode: 'case_replay',
           clockLabel: '04:12 · 402 严密封门 · 南阳台挥灯引梯',
-          headline: '湿毛巾严密封死 402 房门阻断毒烟后，南阳台外红蓝爆闪警灯划破夜空，重型消防云梯车已抵楼下！',
-          factTag: '真实消防战例：外廊火势封路时绝不盲闯，退守独立房间湿布堵缝 + 窗口求救生还率最高',
+          headline: '湿毛巾封住 402 门缝挡住烟气，阳台外红蓝警灯亮起，消防云梯车已到楼下。',
+          factTag: '门外火大无法撤离时：关紧房门、湿物堵缝，到阳台或窗口呼救，夜间用手电示意（江苏消防等官方提示）',
           camFrom: { x: -0.6, y: 1.38, z: 5.4 },
           camTo: { x: 0.2, y: 1.56, z: 8.85 },
           lookFrom: { x: 0.0, y: 1.25, z: 9.8 },
@@ -1222,8 +1222,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           endSec: 13.2,
           visualMode: 'case_replay',
           clockLabel: '04:18 · 4 号宿舍楼外全员零伤亡会合',
-          headline: '双脚踏上夜空下的校园广场，红砖 4 号楼外消防员与室友平安相聚——解锁隐藏结局！',
-          factTag: `固守待援教科书示范 · 牢记「小火快跑、浓烟关门、阳台挥灯拨打 119」`,
+          headline: '双脚踏上楼下广场，消防员与室友平安会合。路被封住时，留在关好门的房间等待救援同样是正确答案。',
+          factTag: `牢记「小火快跑、浓烟关门」，被困时到阳台呼救，切勿跳楼`,
           camFrom: { x: -4.8, y: -0.25, z: 22.8 },
           camTo: { x: 4.8, y: 1.55, z: 23.8 },
           lookFrom: { x: 0.6, y: 0.85, z: 13.4 },
@@ -1236,7 +1236,7 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
   }
 
   // =========================================================================
-  // HE 01 · 真结局：冲破 1F 推杆安全门 · 夜空消防云梯车广场接应（俯冲推杆门 + 广场全员欢聚 + 专属逃生点赞！）
+  // HE 01 · 生还结局（及时撤离）：冲破 1F 推杆安全门 · 楼下广场消防车接应
   // =========================================================================
   const exitRight = state.player.x >= 0;
   return {
@@ -1244,7 +1244,7 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
     kind: 'outro_win',
     endingCode: 'HE 01',
     fxTheme: 'rescue_escape',
-    badge: 'HE 01 · 真结局 · 逃出生天',
+    badge: 'HE 01 · 生还结局 · 及时撤离',
     title: '冲破 1F 推杆安全门，夜空下重型消防车已在广场接应！',
     durationSec: 12.6,
     voiceClip: 'ending_he01_escape',
@@ -1275,8 +1275,8 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
         visualMode: 'case_replay',
         clockLabel: '校园广场 · 消防云梯车红蓝警灯接应',
         headline: metrics.firesExtinguished > 0
-          ? '断电灭火并全程低姿撤离！夜空下重型消防车已抵 4 号楼外，消防员挥手迎接！'
-          : '新鲜夜风扑面而来！消防员在 4 号宿舍楼外广场挥手接应，成功避开全部火场陷阱！',
+          ? '趁火小断电扑灭、全程低姿撤离！消防车已到 4 号楼外，消防员挥手迎接。'
+          : '新鲜夜风扑面而来！消防员在 4 号宿舍楼外广场接应，你避开了全部火场陷阱。',
         factTag: metrics.roommateWoken
           ? '你第一时间叫醒的 402 室友已随你在楼下安全警戒线外平安会合！'
           : '小提示：下次演练别忘了顺手摇醒下铺室友，一同带离火场！',
@@ -1294,7 +1294,9 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
         visualMode: 'case_replay',
         clockLabel: '全员平安脱险 · 教科书级火场自救',
         headline: `全程仅耗时 ${metrics.elapsedSec} 秒安全撤出 4 号宿舍楼！规范评分 ${metrics.survivalScore}/100`,
-        factTag: '真结局达成：叫醒同伴 · 湿巾低姿 · 手背试温 · 先断电再干粉 · 防烟楼梯撤离',
+        factTag: metrics.called119
+          ? '生还要点：先报警 · 叫醒同伴 · 试门把手 · 低姿避烟 · 不坐电梯 · 走防烟楼梯'
+          : '下次别忘了：发现火情第一时间拨打 119，讲清楼栋、楼层、房号',
         camFrom: { x: 1.8, y: 0.35, z: 24.0 },
         camTo: { x: 6.8, y: 2.45, z: 22.8 },
         lookFrom: { x: 0.6, y: 1.05, z: 13.0 },
@@ -1334,18 +1336,18 @@ export const ENDING_CATALOG: readonly EndingCatalogItem[] = [
     id: 'outro_win_escape',
     code: 'HE 01',
     category: 'win',
-    tag: '真结局 · 逃出生天',
-    title: '冲破 1F 推杆门 · 消防云梯车广场接应',
-    triggerHint: '叫醒室友湿巾护口、拉总闸干粉灭火，沿东侧 3D 防烟楼梯冲破 1F 推杆门',
+    tag: '生还结局 · 及时撤离',
+    title: '冲破 1F 推杆门 · 楼下广场消防车接应',
+    triggerHint: '报警、叫醒室友、试门把手；趁火小断电扑灭（或从畅通的楼梯）低姿撤到 1F',
     durationLabel: '12.6s',
   },
   {
     id: 'outro_win_shelter',
     code: 'HE 02',
     category: 'win',
-    tag: '隐藏结局 · 冷静待援',
-    title: '402 阳台固守待援 · 搭乘 119 液压云梯缓降',
-    triggerHint: '浸湿毛巾 + 紧闭 402 房门 → 去南阳台开窗拨打 119 并挥手引导云梯',
+    tag: '生还结局 · 封门待援',
+    title: '402 关门封缝 · 阳台示意等到 119 云梯',
+    triggerHint: '路被封死时退回 402：关门、湿毛巾封门缝、报警，到阳台挥手电示意位置',
     durationLabel: '13.2s',
   },
   {
@@ -1362,8 +1364,8 @@ export const ENDING_CATALOG: readonly EndingCatalogItem[] = [
     code: 'BE 02',
     category: 'fail',
     tag: '盲门轰燃结局',
-    title: '盲推 94°C 404 起火门 · 600°C 轰燃掀翻昏迷',
-    triggerHint: '走到西走廊北墙「404 起火寝室门」，未手背试温直接推门',
+    title: '没试门就推开发烫的 404 起火门 · 火焰扑面',
+    triggerHint: '走到西走廊北墙「404 起火寝室门」，没试门把手直接推门',
     durationLabel: '12.8s',
   },
   {
@@ -1390,7 +1392,7 @@ export const ENDING_CATALOG: readonly EndingCatalogItem[] = [
     category: 'fail',
     tag: '热浪灼伤结局',
     title: '强冲未扑灭明火 · 500°C 热浪灼伤倒地昏迷',
-    triggerHint: '未用干粉灭火器灭火直接硬闯东走廊电瓶明火',
+    triggerHint: '在火势还没扑灭时，直接硬闯东走廊燃烧的电瓶车',
     durationLabel: '13.6s',
   },
 ];
@@ -1451,7 +1453,12 @@ export function buildPreviewCinematic(
     alarmPulled: true,
     firesExtinguished: 1,
     doorSealed: false,
-    called119: false,
+    called119: true,
+    call119Quality: 'precise',
+    call119AtSec: 12.4,
+    futileFirefight: false,
+    fireOutOfControl: false,
+    checkpointRetries: 0,
     goodDecisions: 7,
     fatalMistakes: 0,
   };

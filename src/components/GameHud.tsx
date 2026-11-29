@@ -16,6 +16,7 @@ import {
   Heart,
   Home,
   Pause,
+  Phone,
   Play,
   RotateCcw,
   Users,
@@ -47,6 +48,7 @@ interface GameHudProps {
   onActionTestDoor: () => void;
   onActionSpray: (held: boolean) => void;
   onTouchMove: (forward: number, strafe: number) => void;
+  onOpenPhone: () => void;
 }
 
 /**
@@ -232,6 +234,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onActionTestDoor,
   onActionSpray,
   onTouchMove,
+  onOpenPhone,
 }) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
 
@@ -268,28 +271,50 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* 顶部三锚点极简 HUD：左（体征+单行目标）· 中（轻浮提示）· 右（紧凑疏散图） */}
       <div className="flex items-start justify-between gap-3">
         {/* 左上：极简无赘框体征条 + 单行当前目标 */}
-        <div className="flex flex-col gap-2 w-[224px] sm:w-[252px]">
+        <div className="flex flex-col gap-2 w-[256px] sm:w-[272px]">
           <div data-hud-toolbar="true" className="pointer-events-auto flex items-center gap-1.5">
             <button
               type="button"
               onClick={onTogglePause}
               aria-label="暂停演练"
-              className="btn-hardware w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
+              className="btn-hardware shrink-0 w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
             >
               {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
 
-            <div className="flex items-center gap-1.5 px-2.5 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md text-white tabular-nums">
-              <Clock className="w-3.5 h-3.5 text-amber-400" />
-              <span className="font-mono font-black text-sm">{formatEscapeClock(state.remainingSec)}</span>
-              {state.powerOut && <ZapOff className="w-3.5 h-3.5 text-rose-400 ml-0.5" />}
+            <div
+              className="shrink-0 flex items-center gap-1.5 px-2.5 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md text-white tabular-nums whitespace-nowrap"
+              title="已用时"
+            >
+              <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="font-mono font-black text-sm">{formatEscapeClock(state.elapsedSec)}</span>
+              {state.powerOut && <ZapOff className="w-3.5 h-3.5 text-rose-400 ml-0.5 shrink-0" />}
             </div>
+
+            <button
+              type="button"
+              onClick={onOpenPhone}
+              disabled={state.called119}
+              aria-label={state.called119 ? '已拨打 119' : '拨打 119'}
+              className={`btn-hardware shrink-0 whitespace-nowrap h-9 px-2.5 rounded-lg border backdrop-blur-md flex items-center gap-1 text-xs font-black ${
+                state.called119
+                  ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-300'
+                  : 'bg-red-600/90 border-red-300/70 text-white animate-pulse-soft'
+              }`}
+            >
+              <Phone className="w-3.5 h-3.5 shrink-0" />
+              {state.called119 ? '已报警' : (
+                <>
+                  119<span className="hidden md:inline font-mono text-[10px] opacity-80 ml-0.5">G</span>
+                </>
+              )}
+            </button>
 
             <button
               type="button"
               onClick={onToggleMute}
               aria-label={muted ? '开启声音' : '静音'}
-              className="btn-hardware w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
+              className="btn-hardware shrink-0 w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
             >
               {muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
             </button>
@@ -404,11 +429,13 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* 顶部中央：轻量化单行应急提示 & 119 救援倒计时 */}
-        <div className="hidden sm:flex flex-col items-center gap-1.5 max-w-sm">
+        {/* 顶部中央：轻量化单行应急提示 & 119 救援倒计时（移动端与窄屏同样可见，固定在体征条下方居中） */}
+        <div className="fixed top-[118px] left-1/2 -translate-x-1/2 w-[calc(100%-24px)] max-w-xs sm:static sm:translate-x-0 sm:w-auto sm:max-w-sm flex flex-col items-center gap-1.5">
           {state.called119 && state.activeWinGoal === 'shelter_rescue' && (
-            <div className="px-3.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/75 text-emerald-200 font-bold text-xs shadow-lg animate-pulse">
-              🚒 119 云梯抵达：{Math.ceil(state.rescueTimerSec)}s（按 F 挥手加速）
+            <div className="px-3.5 py-1 rounded-full bg-emerald-950/85 border border-emerald-400/75 text-emerald-200 font-bold text-xs shadow-lg">
+              {state.balconyWindowOpen
+                ? `🚒 救援预计 ${Math.ceil(state.rescueTimerSec)}s 抵达（在阳台按 F 挥手电示意）`
+                : '🚒 已报警 · 推开阳台窗呼救，让消防员看到你'}
             </div>
           )}
 
@@ -457,17 +484,19 @@ export const GameHud: React.FC<GameHudProps> = ({
               </span>
             </div>
             <span className="text-[11px] font-bold text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
-              {state.aimedFire.sprayingHit
+              {state.aimedFire.outOfControl
+                ? '✕ 火势已失控，灭火器没用了——改道撤离或退回 402 关门待援'
+                : state.aimedFire.sprayingHit
                 ? '✓ 压制火源根部中… 持续喷射别中断'
                 : p.hasExtinguisher
                   ? state.aimedFire.inRange
                     ? state.aimedFire.electricalLive
-                      ? '⚡ 带电火源！先拉总闸断电再持续干粉压制'
-                      : '已进入射程 · 对准火焰根部持续喷射灭火'
+                      ? '⚡ 带电火源！最好先拉总闸断电再喷射'
+                      : '已进入射程 · 对准火焰根部持续喷射'
                     : '靠近至 5m 内对准火焰根部灭火'
                   : state.aimedFire.electricalLive
-                    ? '⚡ 带电电瓶起火！先拉北墙总闸 + 取干粉灭火器（严禁泼水）'
-                    : '先取用走廊干粉灭火器'}
+                    ? '⚡ 带电电瓶起火！严禁泼水 · 火小可先拉总闸再用灭火器 · 火大就撤'
+                    : '火小可用走廊灭火器扑救 · 没把握就撤'}
             </span>
           </div>
         )}
@@ -587,7 +616,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             <strong className="text-white">WASD</strong> 走 · <strong className="text-white">Shift</strong> 跑 ·{' '}
             <strong className="text-emerald-300">C</strong> 低姿 · <strong className="text-yellow-200">L</strong> 手电 ·{' '}
             <strong className="text-amber-300">T</strong> 试温 · <strong className="text-sky-300">F</strong> 交互 ·{' '}
-            <strong className="text-orange-300">Space</strong> 灭火 · <strong className="text-slate-200">Tab</strong> 清单
+            <strong className="text-orange-300">Space</strong> 灭火 · <strong className="text-red-300">G</strong> 119 ·{' '}
+            <strong className="text-slate-200">Tab</strong> 清单
           </span>
         </div>
 

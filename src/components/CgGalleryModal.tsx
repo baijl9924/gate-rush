@@ -1,20 +1,23 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Play, ShieldCheck, Trophy, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Lock, Play, ShieldCheck, Trophy, X } from 'lucide-react';
 import { ENDING_CATALOG, EndingCatalogItem, EndingId } from '../config/cinematics';
 
 interface CgGalleryModalProps {
   unlockedIds: readonly string[];
+  /** 评委模式（URL ?judge=1）：所有结局可直接放映 */
+  judgeMode?: boolean;
   onPlayEnding: (id: EndingId) => void;
   onClose: () => void;
 }
 
 /**
- * 「火场 7 大结局图鉴」（2 个生还结局 + 5 个致命警示结局；不含必看开场）：
- * - 记录玩家实战达成的结局进度（鼓励多分支探索）
- * - 同时允许评委与观众一键在实时 Three.js WebGL 引擎中直接实景放映任意结局！
+ * 「火场 7 大结局图鉴」（2 个生还结局 + 5 个死亡警示结局）：
+ * - 玩家只能重看自己在演练中达成过的结局，未达成的只显示线索（鼓励亲自去试，而不是看片）
+ * - 评委模式（?judge=1）可直接放映全部结局
  */
 export const CgGalleryModal: React.FC<CgGalleryModalProps> = ({
   unlockedIds,
+  judgeMode = false,
   onPlayEnding,
   onClose,
 }) => {
@@ -62,17 +65,27 @@ export const CgGalleryModal: React.FC<CgGalleryModalProps> = ({
             </div>
           </div>
 
-          <div className="text-sm font-black text-white leading-snug">{item.title}</div>
-          <p className="text-[11px] text-slate-300/90 leading-relaxed">{item.triggerHint}</p>
+          <div className="text-sm font-black text-white leading-snug">
+            {unlocked || judgeMode ? item.title : '？？？（尚未在演练中达成）'}
+          </div>
+          <p className="text-[11px] text-slate-300/90 leading-relaxed">
+            {!unlocked && !judgeMode && <span className="text-amber-300 font-bold">线索：</span>}
+            {item.triggerHint}
+          </p>
         </div>
 
         <button
           type="button"
-          onClick={() => onPlayEnding(item.id)}
-          className="btn-hardware w-full h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+          onClick={() => (unlocked || judgeMode) && onPlayEnding(item.id)}
+          disabled={!unlocked && !judgeMode}
+          className={`btn-hardware w-full h-9 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 ${
+            unlocked || judgeMode
+              ? 'bg-white/10 hover:bg-white/20 text-white'
+              : 'bg-white/[0.03] text-slate-500 cursor-not-allowed'
+          }`}
         >
-          <Play className="w-3.5 h-3.5 fill-white" />
-          <span>{unlocked ? '重映 3D 结局' : '直接 3D 实景放映'}</span>
+          {unlocked || judgeMode ? <Play className="w-3.5 h-3.5 fill-white" /> : <Lock className="w-3.5 h-3.5" />}
+          <span>{unlocked ? '重看 3D 结局' : judgeMode ? '评委模式 · 直接放映' : '在演练中达成后解锁'}</span>
         </button>
       </div>
     );
@@ -91,9 +104,12 @@ export const CgGalleryModal: React.FC<CgGalleryModalProps> = ({
               <span className="px-2 py-0.5 rounded-full bg-white/10 text-emerald-300 text-[11px]">
                 实操已达成 {unlockedCount} / {ENDING_CATALOG.length}
               </span>
+              {judgeMode && (
+                <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-[11px]">评委模式</span>
+              )}
             </div>
             <p className="text-xs text-slate-400 mt-1">
-              共 2 个生还结局 + 5 个致命警示结局，全由实时 3D 引擎现场演算与配音驱动——支持实战探索解锁，也可随时点击直接放映。
+              2 个生还结局 + 5 个死亡警示结局。在演练中达成过的结局可以重看；没达成的只给线索——去演练里亲自试一次。
             </p>
           </div>
           <button

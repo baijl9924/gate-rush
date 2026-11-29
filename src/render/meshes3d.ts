@@ -16,7 +16,7 @@ import {
 /**
  * 构建整层 3D 大学宿舍建筑骨架（实拍 CC0 PBR 材质 + 402 寝室 + 30 米走廊 + 真实 3D 混凝土下行安全楼梯间 + 室外夜空 4 号楼砖墙外立面与 3D 消防云梯车！）。
  */
-export function buildDormArchitecture(): {
+export function buildDormArchitecture(onTextureProgress?: (pct: number) => void): {
   group: THREE.Group;
   strobeBulbs: THREE.MeshStandardMaterial[];
   balconyGlassLeft: THREE.Mesh;
@@ -30,7 +30,7 @@ export function buildDormArchitecture(): {
   const group = new THREE.Group();
   const strobeBulbs: THREE.MeshStandardMaterial[] = [];
 
-  const pbr = loadRealPbrTextures();
+  const pbr = loadRealPbrTextures(onTextureProgress);
 
   const floorMat = new THREE.MeshStandardMaterial({
     map: pbr.floorDiff,

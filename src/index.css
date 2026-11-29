@@ -46,8 +46,32 @@
   animation: pulse-border 1.6s infinite;
 }
 
+@keyframes pulse-red {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(239, 68, 68, 0);
+  }
+}
+
+/* 柔和外圈呼吸（< 1Hz，只改变阴影不闪亮度，光敏安全） */
+.animate-pulse-soft {
+  animation: pulse-red 1.8s infinite;
+}
+
+/* 光敏安全：用户在游戏内开启「减弱闪烁」或系统设置减少动态效果时，关闭所有循环动画 */
+.reduce-motion .animate-pulse,
+.reduce-motion .animate-ping,
+.reduce-motion .animate-pulse-gold,
+.reduce-motion .animate-pulse-soft {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-pulse-gold {
+  .animate-pulse-gold,
+  .animate-pulse-soft {
     animation: none;
   }
 }

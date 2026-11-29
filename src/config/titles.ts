@@ -1,21 +1,22 @@
 import { EscapeMetrics, SurvivalTitle } from '../sim/types';
 
 /**
- * 7 个贴近真实消防演练结果的评定称号与生存科普评价。
+ * 贴近真实消防演练结果的评定称号（按顺序匹配，先命中先得）。
  */
 export const SURVIVAL_TITLES: readonly SurvivalTitle[] = [
   {
     id: 'textbook_commander',
     title: '火场冷静教科书',
-    tagline: '零致命失误！测温、湿巾、低姿、灭火/避险一气呵成，堪比消防示范片！',
+    tagline: '报警、试门、低姿、判断火势一气呵成，零致命失误。',
     badgeColor: '#22C55E',
     accentBg: '#092616',
-    match: (m: EscapeMetrics) => m.survived && m.fatalMistakes === 0 && m.survivalScore >= 90,
+    match: (m: EscapeMetrics) =>
+      m.survived && m.fatalMistakes === 0 && m.called119 && m.survivalScore >= 90,
   },
   {
     id: 'shelter_strategist',
-    title: '固守待援智多星',
-    tagline: '面对滚烫高温门没有盲目硬冲，用湿布封门缝并在阳台上风口精准呼救获救！',
+    title: '封门待援明白人',
+    tagline: '路被封死时没有硬冲：关门封缝、报警，在阳台示意位置等到救援。',
     badgeColor: '#38BDF8',
     accentBg: '#0A2233',
     match: (m: EscapeMetrics) =>
@@ -25,9 +26,18 @@ export const SURVIVAL_TITLES: readonly SurvivalTitle[] = [
       m.called119,
   },
   {
+    id: 'big_fire_runner',
+    title: '大火快逃清醒派',
+    tagline: '火势已经失控，没有恋战，果断改道撤离。',
+    badgeColor: '#A78BFA',
+    accentBg: '#1E1533',
+    match: (m: EscapeMetrics) =>
+      m.survived && m.fireOutOfControl && !m.futileFirefight && m.fatalMistakes === 0,
+  },
+  {
     id: 'extinguisher_hero',
-    title: '干粉灭火先锋',
-    tagline: '沉着拔销对准火源根部扑灭初火，为整层宿舍打开了生路！',
+    title: '小火快灭先锋',
+    tagline: '趁火还小先断电、再用干粉对准根部扑灭，为整层打开了生路。',
     badgeColor: '#F59E0B',
     accentBg: '#2B1B08',
     match: (m: EscapeMetrics) => m.survived && m.firesExtinguished > 0 && m.fatalMistakes === 0,
@@ -35,15 +45,15 @@ export const SURVIVAL_TITLES: readonly SurvivalTitle[] = [
   {
     id: 'narrow_survivor',
     title: '惊险逃生幸存者',
-    tagline: '虽然冲出了火场，但中途有高危动作——请务必看一眼下方的致命复盘！',
+    tagline: '虽然脱险了，但中途有高危动作——请看下方复盘。',
     badgeColor: '#FB923C',
     accentBg: '#2B150A',
     match: (m: EscapeMetrics) => m.survived,
   },
   {
     id: 'backdraft_warning',
-    title: '盲目开门轰燃警示',
-    tagline: '门后已剧烈燃烧！推门前永远先用手背轻触门把测温，这一秒能救命。',
+    title: '盲目开门警示',
+    tagline: '门后已在剧烈燃烧！开门前永远先用手背碰一下门把手，这一秒能救命。',
     badgeColor: '#EF4444',
     accentBg: '#2C0E12',
     match: (m: EscapeMetrics) => !m.survived && m.backdraftTriggered > 0,
@@ -51,15 +61,15 @@ export const SURVIVAL_TITLES: readonly SurvivalTitle[] = [
   {
     id: 'elevator_warning',
     title: '电梯陷阱警示者',
-    tagline: '火场中电梯井就是巨型烟囱且随时断电，宁可慢跑楼梯也绝不按电梯！',
+    tagline: '火灾时电梯随时可能断电，电梯井还会灌入浓烟，必须走疏散楼梯。',
     badgeColor: '#F43F5E',
     accentBg: '#2C0E18',
     match: (m: EscapeMetrics) => !m.survived && m.elevatorTrapped > 0,
   },
   {
     id: 'smoke_inhalation',
-    title: '浓烟直立窒息警示',
-    tagline: '火场 80% 伤亡来自有毒浓烟而非明火！按 C 弯腰低姿贴地是保命第一铁律。',
+    title: '浓烟窒息警示',
+    tagline: '火灾中多数伤亡由有毒烟气造成，而不是明火。弯腰低姿是保命第一步。',
     badgeColor: '#94A3B8',
     accentBg: '#171E2E',
     match: () => true,

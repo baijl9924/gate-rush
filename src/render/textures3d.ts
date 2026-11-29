@@ -16,10 +16,17 @@ export interface PbrMaterialMaps {
 }
 
 /**
- * 加载 Poly Haven CC0 实拍 1K PBR 漫反射 + 法线贴图，让地砖、墙漆、木门、金属、楼梯混凝土与外墙红砖呈现真实质感！
+ * 加载 Poly Haven CC0 实拍 1K PBR 漫反射 + 法线贴图（WebP 压缩，总包体 ~1.2MB），并通过 LoadingManager 回调加载进度。
  */
-export function loadRealPbrTextures(): PbrMaterialMaps {
-  const loader = new THREE.TextureLoader();
+export function loadRealPbrTextures(onProgress?: (pct: number) => void): PbrMaterialMaps {
+  const manager = new THREE.LoadingManager();
+  manager.onProgress = (_url, loaded, total) => {
+    if (total > 0) onProgress?.(Math.min(100, Math.round((loaded / total) * 100)));
+  };
+  manager.onLoad = () => onProgress?.(100);
+  manager.onError = () => onProgress?.(100);
+
+  const loader = new THREE.TextureLoader(manager);
   const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/').replace(/\/$/, '');
 
   const loadTex = (file: string, rx: number, ry: number, isColor: boolean): THREE.Texture => {
@@ -33,18 +40,18 @@ export function loadRealPbrTextures(): PbrMaterialMaps {
   };
 
   return {
-    floorDiff: loadTex('floor_diff.jpg', 14, 7, true),
-    floorNor: loadTex('floor_nor.jpg', 14, 7, false),
-    wallDiff: loadTex('wall_diff.jpg', 6, 1.5, true),
-    wallNor: loadTex('wall_nor.jpg', 6, 1.5, false),
-    woodDiff: loadTex('wood_diff.jpg', 1, 1.5, true),
-    woodNor: loadTex('wood_nor.jpg', 1, 1.5, false),
-    metalDiff: loadTex('metal_diff.jpg', 1.2, 1.8, true),
-    metalNor: loadTex('metal_nor.jpg', 1.2, 1.8, false),
-    concreteDiff: loadTex('concrete_diff.jpg', 4, 2, true),
-    concreteNor: loadTex('concrete_nor.jpg', 4, 2, false),
-    brickDiff: loadTex('brick_diff.jpg', 7, 4, true),
-    brickNor: loadTex('brick_nor.jpg', 7, 4, false),
+    floorDiff: loadTex('floor_diff.webp', 14, 7, true),
+    floorNor: loadTex('floor_nor.webp', 14, 7, false),
+    wallDiff: loadTex('wall_diff.webp', 6, 1.5, true),
+    wallNor: loadTex('wall_nor.webp', 6, 1.5, false),
+    woodDiff: loadTex('wood_diff.webp', 1, 1.5, true),
+    woodNor: loadTex('wood_nor.webp', 1, 1.5, false),
+    metalDiff: loadTex('metal_diff.webp', 1.2, 1.8, true),
+    metalNor: loadTex('metal_nor.webp', 1.2, 1.8, false),
+    concreteDiff: loadTex('concrete_diff.webp', 4, 2, true),
+    concreteNor: loadTex('concrete_nor.webp', 4, 2, false),
+    brickDiff: loadTex('brick_diff.webp', 7, 4, true),
+    brickNor: loadTex('brick_nor.webp', 7, 4, false),
   };
 }
 

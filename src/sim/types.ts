@@ -1,5 +1,14 @@
 import { ScenarioId } from '../config/scenarios';
 
+/**
+ * 随机演练火情变体：
+ * - east_fire：东走廊电瓶小火 + 西梯被杂物堵（小火可断电扑灭，或封门待援）
+ * - hot_east_detour：东梯门发烫 → 改走西梯（西走廊小火可扑灭）
+ * - dorm_shelter：402 门外已全面燃烧 → 封门待援
+ * - big_fire_west_clear：东走廊大火已近失控、西梯畅通 → 不要恋战，直接改道西梯
+ */
+export type MysteryVariant = 'east_fire' | 'hot_east_detour' | 'dorm_shelter' | 'big_fire_west_clear';
+
 export interface PlayerState {
   x: number;
   z: number;
@@ -22,6 +31,8 @@ export interface PlayerState {
   flashlightOn: boolean; // 手机手电筒（跳闸断电自动开启，可按 L 随时开关）
   handActionTimer: number; // 抬手测门温/挥手动画倒计时
   handActionType: 'none' | 'test_cool' | 'test_hot' | 'seal' | 'wave';
+  /** 连续站立吸烟秒数（用于「刚进烟」缓冲：掉氧从 40% 逐步升到峰值） */
+  standSmokeSec: number;
 }
 
 export interface CompanionState {
@@ -80,6 +91,10 @@ export interface FireState {
   intensity: number; // 0..1
   extinguishable: boolean;
   electrical?: boolean; // 是否为带电起火源（未拉电闸前复燃更快且严禁泼水！）
+  /** 不受压制时火势自然增长的目标强度（随时间上升；被喷射压下后会复燃回到该值） */
+  baseline: number;
+  /** 火势已超过可控上限：灭火器无效，只能撤离或封门待援 */
+  outOfControl: boolean;
 }
 
 export interface InteractableState {
@@ -121,6 +136,7 @@ export interface AimedFireInfo {
   inRange: boolean;
   sprayingHit: boolean;
   electricalLive: boolean;
+  outOfControl: boolean;
 }
 
 export interface ObjectiveStep {
@@ -152,7 +168,11 @@ export interface EscapeInput {
   testDoorPressed: boolean;
   flashlightTogglePressed?: boolean;
   sprayHeld: boolean;
+  /** 本帧完成一次 119 报警通话（UI 选择报警内容后传入：precise=报清楼栋房号火情人数） */
+  call119?: Call119Quality | null;
 }
+
+export type Call119Quality = 'precise' | 'vague';
 
 export type SimEventType =
   | 'wet_towel'
@@ -188,6 +208,10 @@ export type SimEventType =
   | 'flashlight_toggle'
   | 'balcony_open'
   | 'window_call_119'
+  | 'call_119'
+  | 'phone_prompt'
+  | 'fire_out_of_control'
+  | 'late_pressure'
   | 'wave_rescue'
   | 'cough'
   | 'burn'
@@ -232,6 +256,14 @@ export interface EscapeMetrics {
   firesExtinguished: number;
   doorSealed: boolean;
   called119: boolean;
+  call119Quality: Call119Quality | null;
+  call119AtSec: number | null;
+  /** 对已失控大火仍持续喷射（恋战） */
+  futileFirefight: boolean;
+  /** 结束时是否有火势已失控 */
+  fireOutOfControl: boolean;
+  /** 本局使用「从犯错前重试」的次数 */
+  checkpointRetries: number;
   goodDecisions: number;
   fatalMistakes: number;
 }
@@ -260,7 +292,7 @@ export interface SimState {
   seed: number;
   rngState: number;
   activeWinGoal: 'reach_exit' | 'shelter_rescue';
-  mysteryVariant: 'east_fire' | 'hot_east_detour' | 'dorm_shelter' | null;
+  mysteryVariant: MysteryVariant | null;
   tick: number;
   elapsedSec: number;
   remainingSec: number;
@@ -283,6 +315,17 @@ export interface SimState {
   closedDoorBehind: boolean;
   balconyWindowOpen: boolean;
   called119: boolean;
+  call119Quality: Call119Quality | null;
+  call119AtSec: number | null;
+  futileSpraySec: number;
+  latePressureWarned: boolean;
+  /** 是否曾走出 402 进入走廊 */
+  leftDormRoom: boolean;
+  /** 出过走廊后又退回 402 并从室内关上门（选择固守待援，可封门缝） */
+  retreatedInside: boolean;
+  /** 「从犯错前重试」次数与每次回溯前犯下的致命错误（跨回溯保留，用于复盘） */
+  checkpointRetries: number;
+  retryLessons: string[];
   rescueTimerSec: number;
   waveCooldownSec: number;
   waveCount: number;

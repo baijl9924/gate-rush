@@ -2,8 +2,12 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { soundEngine } from './audio/soundEngine';
 import { CgGalleryModal } from './components/CgGalleryModal';
 import { CinematicOverlay } from './components/CinematicOverlay';
+import { DeathCard } from './components/DeathCard';
 import { GameHud } from './components/GameHud';
+import { PhoneCallModal } from './components/PhoneCallModal';
+import { QuizModal } from './components/QuizModal';
 import { StartScreen } from './components/StartScreen';
+import { loadQuizRecord, QuizRecord, saveQuizRecord } from './config/quiz';
 import {
   buildPreviewCinematic,
   CinematicSequence,
@@ -12,6 +16,7 @@ import {
   EndingId,
   getIntroCinematic,
   getOutroCaseCinematic,
+  resolveEndingItem,
   SampledCinematicFrame,
   sampleCinematicFrame,
 } from './config/cinematics';
@@ -28,7 +33,7 @@ import {
   POINTER_LOCK_SPIKE_PX,
   sanitizeMouseDelta,
 } from './sim/mouseLook';
-import { EscapeInput, FullEscapeReport, SimState } from './sim/types';
+import { Call119Quality, EscapeInput, FullEscapeReport, SimState } from './sim/types';
 
 const ReportModal = React.lazy(() =>
   import('./components/ReportModal').then((m) => ({ default: m.ReportModal }))
@@ -38,6 +43,72 @@ type ScreenMode = 'home' | 'intro' | 'playing' | 'outro' | 'report';
 
 const INTRO_SCIENCE_LOCK_SEC = 5.2;
 const ENDINGS_STORAGE_KEY = 'smoke_escape_unlocked_endings_v1';
+const DRILL_UNLOCK_KEY = 'smoke_escape_drill_unlocked_v1';
+const REDUCE_MOTION_KEY = 'smoke_escape_reduce_motion_v1';
+/** 死亡过场播放到第几秒时定格并弹出「一句话教训 + 从犯错前重试」 */
+const DEATH_CARD_AT_SEC = 2.8;
+/** 每隔多少秒（模拟时间）自动保存一个回溯点 */
+const CHECKPOINT_INTERVAL_SEC = 4;
+
+interface DeathCardState {
+  title: string;
+  lesson: string;
+  checkpointSec: number | null;
+}
+
+function readFlag(key: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    // 忽略隐私模式存储限制
+  }
+}
+
+/** 选回溯点：致命错误（或倒下）前至少 2.5 秒、且血氧/体力都还充足的最近一个快照 */
+function pickCheckpoint(checkpoints: readonly SimState[], final: SimState): SimState | null {
+  if (checkpoints.length === 0) return null;
+  const fatal = [...final.decisions].reverse().find((d) => d.fatal);
+  const tMistake = fatal ? fatal.timeSec : final.elapsedSec;
+  for (let i = checkpoints.length - 1; i >= 0; i--) {
+    const cp = checkpoints[i];
+    if (cp.elapsedSec <= tMistake - 2.5 && cp.player.oxygen >= 45 && cp.player.health >= 45 && !cp.finished) {
+      return cp;
+    }
+  }
+  return checkpoints[0];
+}
+
+function buildDeathLesson(final: SimState): { title: string; lesson: string } {
+  const fatal = [...final.decisions].reverse().find((d) => d.fatal);
+  if (fatal) return { title: fatal.title.replace(/^致命(失误|误区)：/, ''), lesson: fatal.detail };
+  if (final.decisions.some((d) => d.id === 'futile_firefight')) {
+    return {
+      title: '火势失控后仍在扑救',
+      lesson: '一具灭火器只够扑灭初起小火。火大了要立即改道撤离，或退回房间关门封缝、报警待援。',
+    };
+  }
+  if (final.player.oxygen <= 0) {
+    return {
+      title: '在浓烟中缺氧倒下',
+      lesson: final.player.crouching
+        ? '低姿也挡不住越来越浓的烟。路被封住时别在走廊耗着：退回房间关门封缝，报警后到阳台待援。'
+        : '站着吸烟几口就会失去行动能力。进走廊前先弯腰低姿（C），用湿毛巾捂住口鼻。',
+    };
+  }
+  if (final.player.health <= 0) {
+    return { title: '离明火太近被灼伤', lesson: '不要硬闯火焰。火小可以断电后扑救，火大就改道或退回房间。' };
+  }
+  return { title: final.failReason ?? '演练失败', lesson: '先报警、低姿避烟，路被封住就关门待援。' };
+}
 
 function loadUnlockedEndings(): string[] {
   if (typeof window === 'undefined') return [];
@@ -67,10 +138,20 @@ export default function App() {
   const [muted, setMuted] = useState(false);
   const [voiceRate, setVoiceRate] = useState(1.0);
   const [pointerLocked, setPointerLocked] = useState(false);
-  const [reduceMotion, setReduceMotion] = useState(() =>
-    typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  const [reduceMotion, setReduceMotion] = useState(
+    () =>
+      readFlag(REDUCE_MOTION_KEY) ||
+      (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
   );
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [deathCard, setDeathCard] = useState<DeathCardState | null>(null);
+  const [drillUnlocked, setDrillUnlocked] = useState(() => readFlag(DRILL_UNLOCK_KEY));
+  const [judgeMode] = useState(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('judge') === '1'
+  );
+  const [quizMode, setQuizMode] = useState<'pre' | 'post' | null>(null);
+  const [quizRecord, setQuizRecord] = useState<QuizRecord>(() => loadQuizRecord());
+  const [texturePct, setTexturePct] = useState(0);
   const [hudState, setHudState] = useState<SimState>(() => createInitialState('corridor_escape'));
   const [report, setReport] = useState<FullEscapeReport | null>(null);
 
@@ -93,10 +174,16 @@ export default function App() {
   const cinematicLastMsgCountRef = useRef(0);
   const cinematicPaSpokenRef = useRef(false);
   const outroSeqRef = useRef<CinematicSequence | null>(null);
+  const phoneOpenRef = useRef(false);
+  const checkpointsRef = useRef<SimState[]>([]);
+  const deathCardArmedRef = useRef(false);
+  const deathCardVisibleRef = useRef(false);
+  const finalStateRef = useRef<SimState | null>(null);
 
   screenRef.current = screen;
   pausedRef.current = paused;
   selectedRef.current = selectedScenario;
+  phoneOpenRef.current = phoneOpen;
 
   const keysRef = useRef({
     w: false,
@@ -117,6 +204,7 @@ export default function App() {
     flashlight: false,
     yawDelta: 0,
     pitchDelta: 0,
+    call119: null as Call119Quality | null,
   });
   const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
   const hoverLookRef = useRef({ hasLast: false, lastX: 0, lastY: 0, edgeTurn: 0 });
@@ -183,6 +271,28 @@ export default function App() {
     });
   }, []);
 
+  // ---- 掏手机拨打 119（任何时刻可用，选择报警内容期间演练暂停） ----
+  const openPhoneRef = useRef<() => void>(() => {});
+  const openPhone = useCallback(() => {
+    if (screenRef.current !== 'playing' || pausedRef.current) return;
+    if (simRef.current.called119 || simRef.current.finished || phoneOpenRef.current) return;
+    releasePointerLock();
+    phoneOpenRef.current = true;
+    setPhoneOpen(true);
+  }, [releasePointerLock]);
+  openPhoneRef.current = openPhone;
+
+  const closePhone = useCallback(
+    (quality: Call119Quality | null) => {
+      if (quality) pulseRef.current.call119 = quality;
+      phoneOpenRef.current = false;
+      setPhoneOpen(false);
+      hoverLookRef.current.hasLast = false;
+      requestGamePointerLock();
+    },
+    [requestGamePointerLock]
+  );
+
   const beginCinematic = useCallback(
     (seq: CinematicSequence, targetMode: 'intro' | 'outro', recordUnlock = true) => {
       soundEngine.stopVoice();
@@ -194,6 +304,10 @@ export default function App() {
       cinematicLastBeatRef.current = -1;
       cinematicLastMsgCountRef.current = 0;
       cinematicPaSpokenRef.current = false;
+      // 实战死亡结局：播 2.8 秒关键镜头后定格，弹出一句话教训 + 从犯错前重试
+      deathCardArmedRef.current = recordUnlock && targetMode === 'outro' && seq.kind === 'outro_fail';
+      deathCardVisibleRef.current = false;
+      setDeathCard(null);
       const firstFrame = sampleCinematicFrame(seq, 0);
       setActiveCinematic(seq);
       setCinematicFrame(firstFrame);
@@ -210,6 +324,9 @@ export default function App() {
 
   const skipCinematic = useCallback(() => {
     soundEngine.stopVoice();
+    deathCardArmedRef.current = false;
+    deathCardVisibleRef.current = false;
+    setDeathCard(null);
     const previewReturn = cgPreviewReturnRef.current;
     if (previewReturn) {
       cgPreviewReturnRef.current = null;
@@ -243,7 +360,7 @@ export default function App() {
     const el = mountRef.current;
     if (!el) return;
 
-    const r = new ThreeEscapeRenderer(el);
+    const r = new ThreeEscapeRenderer(el, (pct) => setTexturePct(pct));
     r.setReduceMotion(reduceMotion);
     rendererRef.current = r;
 
@@ -263,7 +380,20 @@ export default function App() {
       if (curScreen === 'intro' || curScreen === 'outro') {
         const seq = cinematicSeqRef.current;
         if (seq) {
-          cinematicElapsedRef.current += rawDt;
+          // 死亡关键镜头定格：到点后停止推进过场并弹出教训卡
+          if (deathCardArmedRef.current && cinematicElapsedRef.current >= DEATH_CARD_AT_SEC) {
+            deathCardArmedRef.current = false;
+            deathCardVisibleRef.current = true;
+            const final = finalStateRef.current;
+            if (final) {
+              const cp = pickCheckpoint(checkpointsRef.current, final);
+              const { title, lesson } = buildDeathLesson(final);
+              setDeathCard({ title, lesson, checkpointSec: cp ? cp.elapsedSec : null });
+            }
+          }
+          if (!deathCardVisibleRef.current) {
+            cinematicElapsedRef.current += rawDt;
+          }
           const frame = sampleCinematicFrame(seq, cinematicElapsedRef.current);
 
           if (frame.beatIndex !== cinematicLastBeatRef.current) {
@@ -342,12 +472,18 @@ export default function App() {
         }
       }
 
-      if (curScreen === 'playing' && !isPaused) {
+      if (curScreen === 'playing' && !isPaused && !phoneOpenRef.current) {
         const timeScale = r.feel.getTimeScale();
         accum += rawDt * timeScale;
 
         while (accum >= FIXED_DT && !simRef.current.finished) {
           accum -= FIXED_DT;
+          // 每 4 秒自动保存一个回溯点（step 是纯函数，直接保存引用即可）
+          const cps = checkpointsRef.current;
+          const lastCp = cps[cps.length - 1];
+          if (!lastCp || simRef.current.elapsedSec - lastCp.elapsedSec >= CHECKPOINT_INTERVAL_SEC) {
+            cps.push(simRef.current);
+          }
           const k = keysRef.current;
           const tm = touchMoveRef.current;
           const edgeYaw =
@@ -365,6 +501,7 @@ export default function App() {
             testDoorPressed: pulseRef.current.testDoor,
             flashlightTogglePressed: pulseRef.current.flashlight,
             sprayHeld: k.spray || touchSprayRef.current,
+            call119: pulseRef.current.call119,
           };
 
           pulseRef.current.crouch = false;
@@ -373,6 +510,7 @@ export default function App() {
           pulseRef.current.flashlight = false;
           pulseRef.current.yawDelta = 0;
           pulseRef.current.pitchDelta = 0;
+          pulseRef.current.call119 = null;
 
           const next = step(simRef.current, input, FIXED_DT);
           simRef.current = next;
@@ -385,10 +523,18 @@ export default function App() {
           if (next.events.length > 0) {
             r.triggerEvents(next);
             dispatchEscapeSounds(next);
+            if (next.events.some((ev) => ev.type === 'phone_prompt')) {
+              openPhoneRef.current();
+            }
           }
 
           if (next.finished) {
             releasePointerLock();
+            finalStateRef.current = next;
+            if (next.survived) {
+              writeFlag(DRILL_UNLOCK_KEY, true);
+              setDrillUnlocked(true);
+            }
             const finalReport = buildFullReport(next);
             const outroSeq = getOutroCaseCinematic(next, finalReport.metrics);
             outroSeqRef.current = outroSeq;
@@ -459,6 +605,8 @@ export default function App() {
 
   useEffect(() => {
     rendererRef.current?.setReduceMotion(reduceMotion);
+    writeFlag(REDUCE_MOTION_KEY, reduceMotion);
+    document.documentElement.classList.toggle('reduce-motion', reduceMotion);
   }, [reduceMotion]);
 
   useEffect(() => {
@@ -494,7 +642,7 @@ export default function App() {
 
     const onPointerMoveWindow = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
-      if (screenRef.current !== 'playing' || pausedRef.current) {
+      if (screenRef.current !== 'playing' || pausedRef.current || phoneOpenRef.current) {
         hoverLookRef.current.hasLast = false;
         hoverLookRef.current.edgeTurn = 0;
         return;
@@ -574,6 +722,10 @@ export default function App() {
       const seed = id === 'mystery_drill' ? generateMysterySeed() : undefined;
       const fresh = createInitialState(id, seed);
       simRef.current = fresh;
+      checkpointsRef.current = [];
+      finalStateRef.current = null;
+      phoneOpenRef.current = false;
+      setPhoneOpen(false);
       rendererRef.current?.feel.reset();
       setSelectedScenario(id);
       setHudState(fresh);
@@ -587,12 +739,58 @@ export default function App() {
     [beginCinematic, releasePointerLock]
   );
 
+  /** 从犯错前的回溯点继续演练（保留「本局回溯次数」与犯过的错误，用于复盘） */
+  const retryFromCheckpoint = useCallback(() => {
+    const final = finalStateRef.current;
+    if (!final) return;
+    const cp = pickCheckpoint(checkpointsRef.current, final);
+    if (!cp) return;
+    soundEngine.stopVoice();
+    const { title } = buildDeathLesson(final);
+    const restored: SimState = {
+      ...cp,
+      checkpointRetries: final.checkpointRetries + 1,
+      retryLessons: [...final.retryLessons, title],
+      events: [],
+      toast: {
+        id: cp.toastSeq + 1,
+        text: `已回到第 ${Math.floor(cp.elapsedSec)} 秒`,
+        subtext: `上次：${title}`,
+        tone: 'cyan',
+        ttl: 4,
+      },
+      toastSeq: cp.toastSeq + 1,
+    };
+    checkpointsRef.current = checkpointsRef.current.filter((c) => c.elapsedSec <= cp.elapsedSec);
+    simRef.current = restored;
+    finalStateRef.current = null;
+    deathCardArmedRef.current = false;
+    deathCardVisibleRef.current = false;
+    setDeathCard(null);
+    cinematicSeqRef.current = null;
+    setActiveCinematic(null);
+    setCinematicFrame(null);
+    setReport(null);
+    setPaused(false);
+    rendererRef.current?.feel.reset();
+    setHudState(restored);
+    hoverLookRef.current.hasLast = false;
+    setScreen('playing');
+    requestGamePointerLock();
+  }, [requestGamePointerLock]);
+
+  /** 关掉教训卡，继续看完整个结局复盘 → 报告 */
+  const continueAfterDeathCard = useCallback(() => {
+    deathCardVisibleRef.current = false;
+    setDeathCard(null);
+  }, []);
+
   const handleReplayCaseAnimation = useCallback(() => {
     if (outroSeqRef.current) {
       soundEngine.unlock();
       cgPreviewReturnRef.current = null;
       setIsGalleryPreview(false);
-      beginCinematic(outroSeqRef.current, 'outro');
+      beginCinematic(outroSeqRef.current, 'outro', false);
     }
   }, [beginCinematic]);
 
@@ -655,6 +853,17 @@ export default function App() {
         }
       }
       if (mode === 'outro' && !e.repeat) {
+        // 死亡教训卡：R = 从犯错前重试；Enter / Space = 继续看完整复盘
+        if (deathCardVisibleRef.current) {
+          if (code === 'KeyR') {
+            e.preventDefault();
+            retryFromCheckpoint();
+          } else if (code === 'Enter' || code === 'Space') {
+            e.preventDefault();
+            continueAfterDeathCard();
+          }
+          return;
+        }
         if (code === 'Space' || code === 'Enter' || code === 'Escape') {
           e.preventDefault();
           if (cinematicElapsedRef.current < 1.1) return;
@@ -664,10 +873,13 @@ export default function App() {
         if (code === 'KeyR' && !cgPreviewReturnRef.current && cinematicElapsedRef.current >= 1.2) {
           e.preventDefault();
           soundEngine.stopVoice();
-          startScenario('corridor_escape');
+          startScenario(selectedRef.current);
           return;
         }
       }
+
+      // 拨打 119 弹窗打开时，键盘只交给弹窗（1/2/3 选择、Esc 挂断）
+      if (phoneOpenRef.current) return;
 
       if (code === 'KeyW' || code === 'ArrowUp') keysRef.current.w = true;
       if (code === 'KeyS' || code === 'ArrowDown') keysRef.current.s = true;
@@ -706,6 +918,8 @@ export default function App() {
           pulseRef.current.testDoor = true;
         } else if (code === 'KeyL') {
           pulseRef.current.flashlight = true;
+        } else if (code === 'KeyG') {
+          openPhone();
         } else if (code === 'KeyP') {
           handleTogglePause();
         } else if (code === 'Escape') {
@@ -756,7 +970,16 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleToggleMute, handleTogglePause, requestGamePointerLock, skipCinematic, startScenario]);
+  }, [
+    continueAfterDeathCard,
+    handleToggleMute,
+    handleTogglePause,
+    openPhone,
+    requestGamePointerLock,
+    retryFromCheckpoint,
+    skipCinematic,
+    startScenario,
+  ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (screen !== 'playing' || paused) return;
@@ -785,7 +1008,13 @@ export default function App() {
 
   const handleBackHome = () => {
     releasePointerLock();
+    soundEngine.stopVoice();
     cinematicSeqRef.current = null;
+    deathCardArmedRef.current = false;
+    deathCardVisibleRef.current = false;
+    phoneOpenRef.current = false;
+    setDeathCard(null);
+    setPhoneOpen(false);
     setActiveCinematic(null);
     setCinematicFrame(null);
     simRef.current = createInitialState(selectedScenario);
@@ -811,15 +1040,34 @@ export default function App() {
         }`}
       />
 
+      {texturePct < 100 && (
+        <div className="pointer-events-none fixed bottom-3 right-3 z-30 flex items-center gap-2 rounded-full bg-slate-950/80 border border-white/15 px-3 py-1.5 text-[11px] font-mono text-slate-300 backdrop-blur-md">
+          <span>加载 3D 场景材质 {texturePct}%</span>
+          <div className="w-16 h-1.5 rounded-full bg-white/15 overflow-hidden">
+            <div className="h-full bg-emerald-400 transition-[width] duration-150" style={{ width: `${texturePct}%` }} />
+          </div>
+        </div>
+      )}
+
       {screen === 'home' && (
         <StartScreen
           unlockedEndingCount={unlockedEndings.length}
+          drillUnlocked={drillUnlocked || judgeMode}
+          preQuizScore={quizRecord.pre ? quizRecord.pre.score : null}
+          reduceMotion={reduceMotion}
           onStart={() => {
             cgPreviewReturnRef.current = null;
             setIsGalleryPreview(false);
             startScenario('corridor_escape');
           }}
+          onStartDrill={() => {
+            cgPreviewReturnRef.current = null;
+            setIsGalleryPreview(false);
+            startScenario('mystery_drill');
+          }}
+          onOpenPreQuiz={() => setQuizMode('pre')}
           onOpenEndings={() => setEndingGalleryOpen(true)}
+          onToggleReduceMotion={() => setReduceMotion((v) => !v)}
         />
       )}
 
@@ -828,6 +1076,7 @@ export default function App() {
           sequence={activeCinematic}
           frame={cinematicFrame}
           previewMode={isGalleryPreview}
+          reduceMotion={reduceMotion}
           skipLockedSec={
             screen === 'intro' && !seenIntrosRef.current.has(selectedScenario)
               ? Math.max(0, Math.ceil(INTRO_SCIENCE_LOCK_SEC - cinematicFrame.elapsedSec))
@@ -837,8 +1086,32 @@ export default function App() {
           onQuickRetry={() => {
             cgPreviewReturnRef.current = null;
             setIsGalleryPreview(false);
-            startScenario('corridor_escape');
+            startScenario(selectedScenario);
           }}
+        />
+      )}
+
+      {screen === 'outro' && deathCard && (
+        <DeathCard
+          title={deathCard.title}
+          lesson={deathCard.lesson}
+          checkpointSec={deathCard.checkpointSec}
+          onRetryCheckpoint={retryFromCheckpoint}
+          onRestart={() => {
+            deathCardVisibleRef.current = false;
+            setDeathCard(null);
+            soundEngine.stopVoice();
+            startScenario(selectedScenario);
+          }}
+          onContinue={continueAfterDeathCard}
+        />
+      )}
+
+      {screen === 'playing' && phoneOpen && (
+        <PhoneCallModal
+          seed={hudState.seed + hudState.checkpointRetries}
+          onChoose={(q) => closePhone(q)}
+          onClose={() => closePhone(null)}
         />
       )}
 
@@ -874,6 +1147,7 @@ export default function App() {
           onTouchMove={(forward, strafe) => {
             touchMoveRef.current = { forward, strafe };
           }}
+          onOpenPhone={openPhone}
         />
       )}
 
@@ -888,10 +1162,19 @@ export default function App() {
           <ReportModal
             report={report}
             unlockedEndingIds={unlockedEndings}
+            postQuizScore={quizRecord.post ? quizRecord.post.score : null}
+            preQuizScore={quizRecord.pre ? quizRecord.pre.score : null}
+            drillUnlocked={drillUnlocked || judgeMode}
+            onOpenPostQuiz={() => setQuizMode('post')}
+            onStartDrill={() => {
+              cgPreviewReturnRef.current = null;
+              setIsGalleryPreview(false);
+              startScenario('mystery_drill');
+            }}
             onReplay={() => {
               cgPreviewReturnRef.current = null;
               setIsGalleryPreview(false);
-              startScenario('corridor_escape');
+              startScenario(selectedScenario);
             }}
             onReplayCase={handleReplayCaseAnimation}
             onOpenEndings={() => setEndingGalleryOpen(true)}
@@ -903,8 +1186,45 @@ export default function App() {
       {endingGalleryOpen && (
         <CgGalleryModal
           unlockedIds={unlockedEndings}
+          judgeMode={judgeMode}
           onPlayEnding={handlePlayGalleryEnding}
           onClose={() => setEndingGalleryOpen(false)}
+        />
+      )}
+
+      {quizMode && (
+        <QuizModal
+          mode={quizMode}
+          record={quizRecord}
+          run={
+            report
+              ? {
+                  ending: resolveEndingItem(report.metrics).code,
+                  score: report.metrics.survivalScore,
+                  survived: report.metrics.survived,
+                  retries: report.metrics.checkpointRetries,
+                  called119: report.metrics.called119,
+                }
+              : null
+          }
+          onFinish={(result) => {
+            setQuizRecord((prev) => {
+              const next = { ...prev, [quizMode]: result };
+              saveQuizRecord(next);
+              return next;
+            });
+          }}
+          onClose={() => setQuizMode(null)}
+          onStartDrill={
+            quizMode === 'pre'
+              ? () => {
+                  setQuizMode(null);
+                  cgPreviewReturnRef.current = null;
+                  setIsGalleryPreview(false);
+                  startScenario('corridor_escape');
+                }
+              : undefined
+          }
         />
       )}
     </div>
@@ -1061,7 +1381,14 @@ function dispatchEscapeSounds(state: SimState): void {
         soundEngine.playWindowSlide();
         break;
       case 'window_call_119':
+      case 'call_119':
         soundEngine.playCall119();
+        break;
+      case 'fire_out_of_control':
+        soundEngine.playIgnitionWhoosh();
+        break;
+      case 'late_pressure':
+        soundEngine.playCough();
         break;
       case 'wave_rescue':
         soundEngine.playWaveHorn();

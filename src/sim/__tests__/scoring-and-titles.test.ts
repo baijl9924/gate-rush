@@ -33,7 +33,12 @@ function baseMetrics(overrides: Partial<EscapeMetrics> = {}): EscapeMetrics {
     alarmPulled: true,
     firesExtinguished: 0,
     doorSealed: false,
-    called119: false,
+    called119: true,
+    call119Quality: 'precise',
+    call119AtSec: 12.0,
+    futileFirefight: false,
+    fireOutOfControl: false,
+    checkpointRetries: 0,
     goodDecisions: 4,
     fatalMistakes: 0,
     ...overrides,
@@ -58,9 +63,9 @@ describe('Survival Scoring, Titles, Scenarios Integrity, Objectives & Mystery Dr
     }
   });
 
-  it('Scenario 4 (mystery_drill) deterministically spans all 3 emergency variants and hides spoilers before testing 402 door', () => {
+  it('Scenario 4 (mystery_drill) deterministically spans all 4 emergency variants and hides spoilers before testing 402 door', () => {
     const seen = new Set<string>();
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 60; seed++) {
       const s = createInitialState('mystery_drill', seed * 7919);
       if (s.mysteryVariant) seen.add(s.mysteryVariant);
       // 同一 seed 严格复现同一局势
@@ -75,6 +80,7 @@ describe('Survival Scoring, Titles, Scenarios Integrity, Objectives & Mystery Dr
     }
     expect(seen.has('east_fire')).toBe(true);
     expect(seen.has('hot_east_detour')).toBe(true);
+    expect(seen.has('big_fire_west_clear')).toBe(true);
     expect(seen.has('dorm_shelter')).toBe(true);
   });
 
@@ -133,6 +139,7 @@ describe('Survival Scoring, Titles, Scenarios Integrity, Objectives & Mystery Dr
     let s = createInitialState('corridor_escape');
     s.roommateWoken = true;
     s.closedDoorBehind = true;
+    s = step(s, { ...EMPTY_INPUT, call119: 'precise' }, FIXED_DT);
     s.player = { ...s.player, x: 13.9, z: -0.1, yaw: -Math.PI / 2, crouching: true, hasWetTowel: true };
     s = step(s, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
@@ -156,6 +163,6 @@ describe('Survival Scoring, Titles, Scenarios Integrity, Objectives & Mystery Dr
     }
     expect(s.finished).toBe(true);
     expect(s.survived).toBe(false);
-    expect(s.failReason).toContain('3 分钟');
+    expect(s.failReason).toContain('火势全面蔓延');
   });
 });

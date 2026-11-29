@@ -238,7 +238,7 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   ctx.strokeRect(toMapX(-7.4), toMapY(-3.75), toMapX(-3.6) - toMapX(-7.4), toMapY(-2.4) - toMapY(-3.75));
   ctx.fillStyle = '#C2410C';
   ctx.font = 'bold 11px "PingFang SC", sans-serif';
-  ctx.fillText('404(94°C)', toMapX(-5.5), toMapY(-2.9));
+  ctx.fillText('404(起火)', toMapX(-5.5), toMapY(-2.9));
 
   // 标注房间与楼梯间
   ctx.fillStyle = '#78716C';
@@ -406,15 +406,23 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   ctx.fillStyle = '#57534E';
   ctx.fillText('--- 浓烟顶棚高度 (m)', chartX + chartW - 18, chartY + 22);
 
-  // 5. 紧凑制表数据栏（印刷级细线表，彻底告别 6 个 AI 发光卡片！）
+  // 5. 紧凑制表数据栏（印刷级细线表，把 119 报警放在首位）
   const tblY = 790;
   const cols = [
+    {
+      k: '119 报警',
+      v: metrics.called119 ? (metrics.call119Quality === 'precise' ? '已报清✓' : '位置不清') : '未报警',
+      warn: !metrics.called119 || metrics.call119Quality !== 'precise',
+    },
     { k: '低姿占比', v: `${metrics.crouchRatioPct}%`, warn: metrics.crouchRatioPct < 50 && metrics.activeWinGoal !== 'shelter_rescue' },
     { k: '余氧 / 余血', v: `${metrics.finalOxygen}% / ${metrics.finalHealth}%`, warn: metrics.finalOxygen < 40 || metrics.finalHealth < 60 },
-    { k: '试门温', v: `${metrics.doorsTestedCount} 次`, warn: metrics.doorsTestedCount === 0 },
+    { k: '试门 / 关门', v: `${metrics.doorsTestedCount}次 · ${metrics.closedDoorBehind ? '关门✓' : '未关'}`, warn: metrics.doorsTestedCount === 0 },
     { k: '室友 / 403', v: `${metrics.roommateWoken ? '室友✓' : '室友—'} · ${metrics.neighborWarned ? '403✓' : '403—'}`, warn: false },
-    { k: '总闸 / 灭火', v: `${metrics.breakerCut ? '断闸✓' : '未断'} · ${metrics.firesExtinguished}处`, warn: false },
-    { k: '高危失误', v: `${metrics.fatalMistakes} 次`, warn: metrics.fatalMistakes > 0 },
+    {
+      k: metrics.checkpointRetries > 0 ? '失误 / 回溯' : '高危失误',
+      v: metrics.checkpointRetries > 0 ? `${metrics.fatalMistakes}次 · 回溯${metrics.checkpointRetries}` : `${metrics.fatalMistakes} 次`,
+      warn: metrics.fatalMistakes > 0,
+    },
   ];
 
   ctx.strokeStyle = '#1C1917';

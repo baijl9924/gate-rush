@@ -22,6 +22,8 @@ interface CinematicOverlayProps {
   onSkip: () => void;
   /** 实战中触发死亡警示结局后，支持一键「立即重练 (R)」直接重开 402 演练 */
   onQuickRetry?: () => void;
+  /** 光敏安全：开启后关闭所有频闪 / 爆闪，只保留平滑渐变 */
+  reduceMotion?: boolean;
 }
 
 /**
@@ -37,6 +39,7 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   previewMode = false,
   onSkip,
   onQuickRetry,
+  reduceMotion = false,
 }) => {
   const { beat, visualMode, eyelid, blurPx, staticNoise, progress, elapsedSec } = frame;
   const isLocked = skipLockedSec > 0;
@@ -311,24 +314,27 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   const tunnelAlpha = !isWin && frame.chokeExposure > 0.35 ? Math.min(0.92, (frame.chokeExposure - 0.3) * 1.35) : 0;
 
   // 各结局专属物理氛围屏效（轰燃炽白火浪 / 220V 蓝白高压电弧频闪 / 断梯幽暗红闪 / 500°C 热浪灼红 / 夜空红蓝警灯！）
+  // 光敏安全：reduceMotion 时所有 3Hz 以上的明暗交替都改为平滑单调衰减
   const backdraftFlash =
     fx === 'backdraft' && elapsedSec < 1.9
-      ? Math.max(0, 1 - elapsedSec / 1.9) * (elapsedSec < 0.45 ? 0.92 : 0.62)
+      ? Math.max(0, 1 - elapsedSec / 1.9) * (reduceMotion ? 0.38 : elapsedSec < 0.45 ? 0.92 : 0.62)
       : 0;
   const electricArcFlash =
     fx === 'electric' && elapsedSec < 2.1
-      ? Math.max(0, Math.sin(elapsedSec * 46) * 0.5 + 0.5) * (1 - elapsedSec / 2.2) * 0.72
+      ? (reduceMotion ? 0.5 : Math.max(0, Math.sin(elapsedSec * 46) * 0.5 + 0.5)) *
+        (1 - elapsedSec / 2.2) *
+        (reduceMotion ? 0.4 : 0.72)
       : 0;
   const elevatorRedPulse =
     fx === 'elevator' && elapsedSec < 4.2
-      ? (0.2 + 0.25 * (Math.sin(elapsedSec * 7.5) * 0.5 + 0.5)) * (1 - eyelid * 0.6)
+      ? (0.2 + (reduceMotion ? 0.12 : 0.25 * (Math.sin(elapsedSec * 7.5) * 0.5 + 0.5))) * (1 - eyelid * 0.6)
       : 0;
   const burnHeatGlow =
     fx === 'burn' && elapsedSec < 4.1
-      ? (0.35 + 0.25 * Math.sin(elapsedSec * 9.0)) * (1 - eyelid * 0.55)
+      ? (0.35 + (reduceMotion ? 0 : 0.25 * Math.sin(elapsedSec * 9.0))) * (1 - eyelid * 0.55)
       : 0;
   const rescueStrobeRed =
-    (fx === 'rescue_escape' || fx === 'rescue_ladder') && frame.forceRescueLights
+    (fx === 'rescue_escape' || fx === 'rescue_ladder') && frame.forceRescueLights && !reduceMotion
       ? Math.sin(elapsedSec * 9.0) > 0
       : false;
 

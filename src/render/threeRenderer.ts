@@ -94,26 +94,31 @@ export class ThreeEscapeRenderer {
   private elapsedVisual = 0;
   private bobClock = 0;
   private reduceMotion = false;
+  private readonly lowQuality: boolean;
   private disposed = false;
 
   private readonly resizeObserver: ResizeObserver;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, onTextureProgress?: (pct: number) => void) {
     this.container = container;
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
+    this.lowQuality =
+      typeof window !== 'undefined' &&
+      (Boolean(window.matchMedia?.('(pointer: coarse)').matches) ||
+        Math.min(window.innerWidth, window.innerHeight) < 640);
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: !this.lowQuality,
+      powerPreference: this.lowQuality ? 'default' : 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowQuality ? 1.25 : 2));
     this.renderer.setSize(width, height);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    // 开启真实 PCFSoftShadowMap 柔和动态阴影，让火光、402 暖灯、手机手电与室外月光投射真实立体光影！
+    // 桌面端启用 PCFSoftShadowMap 柔和阴影；移动端用轻量化 PCFShadowMap 兼顾流畅与平滑边缘
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.lowQuality ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -147,7 +152,7 @@ export class ThreeEscapeRenderer {
     // 402 寝室内应急暖灯（投射上下铺/书桌/洗手台真实软阴影！）
     this.dormLamp = new THREE.PointLight(0xffeed6, 2.4, 13, 1.45);
     this.dormLamp.position.set(0, 2.8, 6.2);
-    this.dormLamp.castShadow = true;
+    this.dormLamp.castShadow = !this.lowQuality;
     this.dormLamp.shadow.mapSize.set(512, 512);
     this.dormLamp.shadow.bias = -0.0015;
     this.dormLamp.shadow.normalBias = 0.03;
@@ -158,7 +163,7 @@ export class ThreeEscapeRenderer {
     moonLight.position.set(-14, 18, 28);
     moonLight.target.position.set(0, -1, 14);
     moonLight.castShadow = true;
-    moonLight.shadow.mapSize.set(1024, 1024);
+    moonLight.shadow.mapSize.set(this.lowQuality ? 512 : 1024, this.lowQuality ? 512 : 1024);
     moonLight.shadow.camera.left = -22;
     moonLight.shadow.camera.right = 22;
     moonLight.shadow.camera.top = 14;
@@ -166,12 +171,13 @@ export class ThreeEscapeRenderer {
     moonLight.shadow.camera.near = 6;
     moonLight.shadow.camera.far = 52;
     moonLight.shadow.bias = -0.0008;
+    moonLight.shadow.normalBias = 0.04;
     this.scene.add(moonLight, moonLight.target);
 
     // 第一人称手机手电筒聚光灯（真实软阴影 + 烟雾丁达尔光束体积锥！）
     this.flashlight = new THREE.SpotLight(0xf8fafc, 0, 22, Math.PI / 5.2, 0.52, 1.35);
     this.flashlight.position.set(0.18, -0.14, -0.12);
-    this.flashlight.castShadow = true;
+    this.flashlight.castShadow = !this.lowQuality;
     this.flashlight.shadow.mapSize.set(512, 512);
     this.flashlight.shadow.bias = -0.0008;
     this.flashlight.shadow.normalBias = 0.02;
@@ -246,7 +252,7 @@ export class ThreeEscapeRenderer {
     this.scene.add(this.rescueLight);
 
     // 构建 3D 宿舍楼层建筑 + 下行楼梯间 + 室外消防云梯车场景（开启全建筑真实阴影投射与接收！）
-    const arch = buildDormArchitecture();
+    const arch = buildDormArchitecture(onTextureProgress);
     enableShadowsOnGroup(arch.group);
     this.scene.add(arch.group);
     this.strobeBulbs = arch.strobeBulbs;
@@ -367,7 +373,7 @@ export class ThreeEscapeRenderer {
     state.fires.forEach((f, idx) => {
       const rig = createFireMesh(f);
       // 主起火点开启真实动态火光阴影，让走廊电瓶车与门框投射跳动暖影！
-      if (idx === 0) {
+      if (idx === 0 && !this.lowQuality) {
         rig.light.castShadow = true;
         rig.light.shadow.mapSize.set(512, 512);
         rig.light.shadow.bias = -0.002;
@@ -514,9 +520,15 @@ export class ThreeEscapeRenderer {
     }
 
     // 阳台窗外红蓝消防车警灯 + 室外消防云梯车顶红蓝爆闪！
-    const flashAlt = Math.sin(this.elapsedVisual * 9) > 0;
-    this.truckRedBeacon.intensity = flashAlt ? 9.0 : 1.0;
-    this.truckBlueBeacon.intensity = flashAlt ? 1.0 : 9.0;
+    // 光敏安全：reduceMotion 时警灯改为慢速柔和交替（< 1Hz 正弦渐变，无硬切换）
+    const beaconWave = this.reduceMotion
+      ? Math.sin(this.elapsedVisual * 2.2) * 0.5 + 0.5
+      : Math.sin(this.elapsedVisual * 9) > 0
+        ? 1
+        : 0;
+    const flashAlt = beaconWave > 0.5;
+    this.truckRedBeacon.intensity = 1.0 + beaconWave * 8.0;
+    this.truckBlueBeacon.intensity = 1.0 + (1 - beaconWave) * 8.0;
     if (rescueEff) {
       this.rescueLight.color.setHex(flashAlt ? 0xef4444 : 0x38bdf8);
       this.rescueLight.intensity = 4.6;
@@ -808,7 +820,7 @@ export class ThreeEscapeRenderer {
 
     this.particles.update(dt);
 
-    if (this.reduceMotion) {
+    if (this.reduceMotion || this.lowQuality) {
       this.renderer.render(this.scene, this.camera);
     } else {
       this.composer.render();

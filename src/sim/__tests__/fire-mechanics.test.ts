@@ -121,15 +121,15 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s.events.some((e) => e.type === 'pickup_extinguisher')).toBe(true);
     expect(s.player.extinguisherAmmo).toBe(EXTINGUISHER_MAX_AMMO);
 
-    // 对准东走廊火源 (9.2, -0.1)，先喷 0.7s 再停手 1.5s，验证余火复燃
+    // 对准东走廊小火 (9.2, -0.1)，先喷 0.45s 再停手 1.5s，验证余火复燃
     s.player = { ...s.player, x: 6.0, z: -0.1, yaw: -Math.PI / 2 };
-    for (let i = 0; i < 42; i++) {
+    for (let i = 0; i < 27; i++) {
       s = step(s, { ...EMPTY_INPUT, sprayHeld: true }, FIXED_DT);
     }
     expect(s.aimedFire?.sprayingHit).toBe(true);
     const partialIntensity = s.fires[0].intensity;
     expect(partialIntensity).toBeGreaterThan(0.1);
-    expect(partialIntensity).toBeLessThan(0.75);
+    expect(partialIntensity).toBeLessThan(0.5);
 
     for (let i = 0; i < 90; i++) {
       s = step(s, EMPTY_INPUT, FIXED_DT);
@@ -211,9 +211,12 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s.balconyWindowOpen).toBe(true);
     expect(s.called119).toBe(false);
     expect(s.events.some((e) => e.type === 'balcony_open')).toBe(true);
-    // 第 2 次按 F：向外拨打 119 报清门牌呼救
+    // 第 2 次按 F：触发掏手机拨打 119 弹窗，然后选择报清位置
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(s.events.some((e) => e.type === 'phone_prompt')).toBe(true);
+    s = step(s, { ...EMPTY_INPUT, call119: 'precise' }, FIXED_DT);
     expect(s.called119).toBe(true);
+    expect(s.call119Quality).toBe('precise');
 
     // 冷却结束再按 F 挥手晃手电，云梯救援倒计时明显提前！
     for (let i = 0; i < 90; i++) s = step(s, EMPTY_INPUT, FIXED_DT);

@@ -3,61 +3,80 @@ import { getScenarioConfig } from '../config/scenarios';
 import { evaluateSurvivalTitle } from '../config/titles';
 import { EscapeMetrics, FullEscapeReport, ObjectiveStep, SimState } from './types';
 
-export function formatEscapeClock(remainingSec: number): string {
-  const s = Math.max(0, remainingSec);
+export function formatEscapeClock(sec: number): string {
+  const s = Math.max(0, sec);
   const mins = Math.floor(s / 60);
   const secs = Math.floor(s % 60);
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 /**
- * 动态实时应急行动清单（盲盒场景在试门温前不剧透答案，测出 402 门温后再动态分支！）
+ * 动态应急行动清单：
+ * - 随机演练在试 402 门之前不剧透火情；
+ * - 选择 / 被迫固守待援后切换为「封门缝 → 报警 → 阳台呼救」；
+ * - 否则为撤离流程，第 4 步是「判断火势」而不是「必须灭火」。
  */
 export function computeObjectives(state: SimState): ObjectiveStep[] {
   const dormDoor = state.doors.find((d) => d.role === 'dorm');
   const dormTested = Boolean(dormDoor?.tested);
   const dormIsKnownHot = Boolean(dormDoor?.tested && dormDoor.isHot);
-  const showShelterSteps =
-    state.scenarioId === 'shelter_in_place' ||
-    (state.scenarioId === 'mystery_drill' && dormIsKnownHot);
+  const callStep: ObjectiveStep = {
+    id: 'obj_119',
+    label: state.called119 ? '已拨打 119' : '按 G 拨打 119，报清楼栋房号',
+    done: state.called119,
+    critical: !state.called119,
+  };
 
-  if (state.scenarioId === 'mystery_drill' && !dormTested) {
+  if (state.scenarioId === 'mystery_drill' && !dormTested && !state.leftDormRoom) {
     return [
       { id: 'obj_roommate', label: '叫醒 402 下铺熟睡室友', done: state.roommateWoken },
+      callStep,
       { id: 'obj_towel', label: '洗手台浸湿毛巾捂口鼻', done: state.player.hasWetTowel },
-      { id: 'obj_test402', label: '手背试温 402 房门判断火情', done: false, critical: true },
+      { id: 'obj_test402', label: '手背试 402 门把手判断门外火情', done: false, critical: true },
     ];
   }
 
-  if (showShelterSteps) {
+  const shelterMode =
+    state.scenarioId === 'shelter_in_place' ||
+    state.activeWinGoal === 'shelter_rescue' ||
+    dormIsKnownHot ||
+    state.retreatedInside;
+
+  if (shelterMode) {
     return [
-      { id: 'obj_test402', label: '手背测出 402 门体滚烫', done: dormTested, critical: !dormTested },
       { id: 'obj_roommate', label: '叫醒下铺室友共同待援', done: state.roommateWoken },
-      { id: 'obj_towel', label: '东墙洗手台浸湿毛巾', done: state.player.hasWetTowel },
+      callStep,
+      { id: 'obj_towel', label: '洗手台浸湿毛巾', done: state.player.hasWetTowel },
       {
         id: 'obj_seal',
-        label: '湿毛巾严密封堵 402 门缝',
+        label: '关紧 402 门，湿毛巾封堵门缝',
         done: Boolean(dormDoor?.sealedWithWetTowel),
         critical: state.player.hasWetTowel && !dormDoor?.sealedWithWetTowel,
       },
       {
-        id: 'obj_119',
-        label: state.called119 ? '阳台挥手晃手电引导云梯' : '南阳台开窗呼吸并呼救 119',
-        done: state.called119 && state.rescueTimerSec <= 0,
+        id: 'obj_balcony',
+        label: '到阳台开窗，挥手电示意位置',
+        done: state.balconyWindowOpen && state.waveCount > 0,
         critical: Boolean(dormDoor?.sealedWithWetTowel),
       },
     ];
   }
 
-  const hasBreaker = state.interactables.some((it) => it.kind === 'breaker_box');
   return [
     { id: 'obj_roommate', label: '叫醒 402 下铺熟睡室友', done: state.roommateWoken },
-    { id: 'obj_towel', label: '洗手台浸湿毛巾防毒烟', done: state.player.hasWetTowel },
-    { id: 'obj_test402', label: '手背试温 402 房门并弯腰低姿出廊', done: dormTested && Boolean(dormDoor?.isOpen || state.closedDoorBehind) },
-    ...(hasBreaker
-      ? [{ id: 'obj_breaker', label: '拉断配电总闸并用干粉扑灭初火', done: state.firesExtinguished > 0 }]
-      : [{ id: 'obj_ext', label: '拉火警并用干粉扑灭阻路初火', done: state.firesExtinguished > 0 }]),
-    { id: 'obj_exit', label: '避开电梯与高温门，冲下防烟楼梯至 1F', done: state.survived, critical: true },
+    callStep,
+    { id: 'obj_towel', label: '洗手台浸湿毛巾防烟', done: state.player.hasWetTowel },
+    {
+      id: 'obj_test402',
+      label: '手背试 402 门把手，弯腰低姿出门并随手关门',
+      done: dormTested && Boolean(dormDoor?.isOpen || state.closedDoorBehind),
+    },
+    {
+      id: 'obj_judge',
+      label: '判断火势：小火断电后扑灭；火大改道或退回封门',
+      done: state.firesExtinguished > 0 || state.enteredStairwell,
+    },
+    { id: 'obj_exit', label: '不坐电梯，走防烟楼梯撤到 1F', done: state.survived, critical: true },
   ];
 }
 
@@ -72,26 +91,34 @@ export function computeMetrics(state: SimState): EscapeMetrics {
   const dormDoor = state.doors.find((d) => d.role === 'dorm');
   const doorSealed = Boolean(dormDoor?.sealedWithWetTowel);
   const alarmPulled = state.decisions.some((d) => d.id === 'manual_alarm');
+  const futileFirefight = state.decisions.some((d) => d.id === 'futile_firefight');
+  const fireOutOfControl = state.fires.some((f) => f.outOfControl && f.intensity > 0.12);
   const goodDecisions = state.decisions.filter((d) => d.good).length;
   const fatalMistakes = state.decisions.filter((d) => d.fatal).length;
 
-  let score = state.survived ? 58 : 18;
+  // 规范分：奖励「判断正确」而不是「做了某个动作」；最关键的是报警、试门、低姿与不犯致命错误
+  let score = state.survived ? 50 : 15;
+  if (state.called119) {
+    score += state.call119Quality === 'precise' ? 12 : 5;
+    if (state.call119AtSec !== null && state.call119AtSec <= 45) score += 3;
+  }
+  if (alarmPulled) score += 5;
   if (state.roommateWoken) score += 7;
-  if (state.neighborWarned) score += 6;
-  if (state.breakerCut) score += 6;
-  if (state.player.hasWetTowel) score += 7;
-  if (state.doorsTestedCount > 0) score += 8;
-  if (state.closedDoorBehind) score += 6;
-  if (state.hotDoorsAvoided > 0) score += 6;
-  if (crouchRatioPct >= 55) score += 8;
-  else if (crouchRatioPct >= 30) score += 4;
-  if (alarmPulled) score += 4;
-  if (state.firesExtinguished > 0) score += 7;
-  if (doorSealed && state.called119) score += 14;
+  if (state.player.hasWetTowel) score += 5;
+  if (state.doorsTestedCount > 0) score += 7;
+  if (state.hotDoorsAvoided > 0) score += 4;
+  if (state.closedDoorBehind) score += 4;
+  if (state.neighborWarned) score += 4;
+  if (crouchRatioPct >= 55) score += 7;
+  else if (crouchRatioPct >= 30) score += 3;
+  if (state.firesExtinguished > 0) score += state.breakerCut ? 6 : 3;
+  else if (state.breakerCut) score += 2;
+  if (doorSealed && state.called119) score += 8;
 
   score -= state.backdraftTriggered * 28;
   score -= state.elevatorTrapped * 24;
   score -= state.waterShocked * 26;
+  if (futileFirefight) score -= 8;
   if (state.decisions.some((d) => d.id.startsWith('untested_open_'))) score -= 8;
   if (state.player.oxygen < 35) score -= 6;
   const survivalScore = Math.max(0, Math.min(100, Math.round(score)));
@@ -123,61 +150,71 @@ export function computeMetrics(state: SimState): EscapeMetrics {
     firesExtinguished: state.firesExtinguished,
     doorSealed,
     called119: state.called119,
+    call119Quality: state.call119Quality,
+    call119AtSec: state.call119AtSec,
+    futileFirefight,
+    fireOutOfControl,
+    checkpointRetries: state.checkpointRetries,
     goodDecisions,
     fatalMistakes,
   };
 }
 
 /**
- * 找出这一局具体还可以做得更好的 1–3 个实操细节（真消防教官复盘口吻，告别千篇一律的 AI 夸夸！）
+ * 找出这一局还可以做得更好的 1–3 个细节（按重要性排序：报警 > 室友 > 低姿 > 其他）
  */
 export function buildMissedPoints(state: SimState, m: EscapeMetrics): string[] {
   const missed: string[] = [];
+  if (!m.called119) missed.push('全程没有拨打 119（发现火情应第一时间报警）');
+  else if (m.call119Quality === 'vague') missed.push('报警时没讲清楼栋、楼层、房号和火情');
   if (!m.roommateWoken) missed.push('402 下铺室友仍在熟睡未叫醒');
-  if (!m.usedWetTowel) missed.push('出廊前未在洗手台浸湿毛巾');
+  if (m.futileFirefight) missed.push('火势失控后仍在扑救，应立即撤离或退回封门');
   if (m.activeWinGoal === 'reach_exit') {
-    if (!m.closedDoorBehind) missed.push('出 402 后未回身带上门，走廊浓烟下压偏快');
-    if (state.interactables.some((i) => i.kind === 'breaker_box') && !m.breakerCut) {
-      missed.push('未先拉断走廊北墙配电总闸，带电电瓶持续复燃');
-    }
+    if (m.crouchRatioPct < 60) missed.push(`浓烟中低姿占比仅 ${m.crouchRatioPct}%，起身偏多`);
+    if (!m.closedDoorBehind) missed.push('出 402 后未回身带上门，烟火更容易蔓延');
     if (state.interactables.some((i) => i.kind === 'neighbor_403') && !m.neighborWarned) {
       missed.push('经过 403 拍门求救处未停步隔门提醒');
     }
-    if (!m.alarmPulled) missed.push('未顺手拍下走廊手动火灾报警器');
-    if (m.crouchRatioPct < 60) missed.push(`浓烟中低姿占比仅 ${m.crouchRatioPct}%，起身偏多`);
+    if (!m.alarmPulled && state.interactables.some((i) => i.kind === 'alarm_box')) {
+      missed.push('未顺手按下走廊手动火灾报警按钮');
+    }
   }
+  if (!m.usedWetTowel) missed.push('没有浸湿毛巾捂口鼻');
   return missed.slice(0, 3);
 }
 
 /**
- * 真人消防教官现场勘验评语（去 AI 套话、去夸张感叹号、只讲本局真实轨迹与动作）
+ * 教官复盘评语（只讲本局真实轨迹与动作，不夸张）
  */
 export function buildCoachingSummary(m: EscapeMetrics, missed: string[] = []): string {
   if (m.waterShocked > 0) {
-    return `本局在未拉总闸的情况下朝带电电瓶火泼水，触发电弧触电（剩余 HP ${m.finalHealth}%）。电器与锂电池起火务必先切配电总闸，再用干粉灭火器压制根部。`;
+    return `本局在未断电的情况下朝带电电瓶火泼水，引发触电。电器、电动车起火先断电；锂电池火势一旦变大，应立即撤离并报警。`;
   }
   if (m.backdraftTriggered > 0) {
-    return `未试门温直接推开高温门触发轰燃冲击。真实宿舍火场中，推任何紧闭房门前花 1 秒用手背轻触门把与门板，就能彻底避开这一劫。`;
+    return `没试门就推开了门后有大火的房门。开任何紧闭的门之前，先用手背碰一下门把手和门的上部——烫手就绝不能开。`;
   }
   if (m.elevatorTrapped > 0) {
-    return `火场按下了电梯。火灾随时断电且电梯井像烟囱一样倒灌毒烟，宁可多跑十米走防烟楼梯也绝不进电梯厅。`;
+    return `火场中按下了电梯。火灾时电梯随时可能断电停运，电梯井还会像烟囱一样灌入浓烟，必须走疏散楼梯。`;
   }
   if (!m.survived) {
-    return `演练在第 ${m.elapsedSec} 秒终止（${m.failReason ?? '浓烟窒息'}）。轨迹红段集中在站立穿烟或靠近明火区域——下次进走廊第一时间弯腰低姿贴地，先湿毛巾再突围。`;
+    if (m.futileFirefight) {
+      return `演练在第 ${m.elapsedSec} 秒终止。火势失控后仍在扑救——一具灭火器只够扑灭初起小火，火大要果断撤离，或退回房间关门封缝、报警待援。`;
+    }
+    return `演练在第 ${m.elapsedSec} 秒终止（${m.failReason ?? '浓烟窒息'}）。轨迹红段集中在站立穿烟或靠近明火区域——进走廊第一时间弯腰低姿，路被封就退回房间关门待援。`;
   }
   if (m.activeWinGoal === 'shelter_rescue') {
-    const tail = missed.length > 0 ? `可再补一处细节：${missed[0]}。` : '从试温判断到封缝引梯，全程没有多余动作。';
-    return `用时 ${m.elapsedSec} 秒完成固守待援（剩余血氧 ${m.finalOxygen}%）。面对 96°C 高温门没有硬冲，湿毛巾封门缝并在南阳台呼叫 119 定位准确。${tail}`;
+    const tail = missed.length > 0 ? `可再补一处细节：${missed[0]}。` : '从判断到封缝报警，全程没有多余动作。';
+    return `用时 ${m.elapsedSec} 秒等到救援（剩余血氧 ${m.finalOxygen}%）。在无法安全撤离时没有硬冲，关门封缝、报警并在阳台示意位置。${tail}`;
   }
   const highlights: string[] = [];
+  if (m.called119 && m.call119Quality === 'precise') highlights.push('报清了位置');
   if (m.roommateWoken) highlights.push('带上了下铺室友');
-  if (m.breakerCut) highlights.push('先拉了配电总闸');
-  if (m.firesExtinguished > 0) highlights.push('彻底压灭了阻路电瓶火');
-  if (m.neighborWarned) highlights.push('隔门稳住了 403 邻居');
+  if (m.firesExtinguished > 0) highlights.push(m.breakerCut ? '趁火小先断电再扑灭' : '趁火小扑灭了阻路火');
+  if (m.neighborWarned) highlights.push('提醒了 403 邻居');
   const hlText = highlights.length > 0 ? `途中${highlights.join('、')}，` : '';
   const tail =
     missed.length > 0
-      ? `唯一遗憾是${missed[0]}——真实火场补上这一步会更稳。`
+      ? `最该补上的一步：${missed[0]}。`
       : '整段轨迹动作紧凑干净，无致命失误。';
   return `${m.elapsedSec} 秒撤至安全楼梯（低姿占比 ${m.crouchRatioPct}%，余氧 ${m.finalOxygen}%）。${hlText}${tail}`;
 }
@@ -193,7 +230,7 @@ export function buildFullReport(state: SimState): FullEscapeReport {
     ? `${metrics.elapsedSec}s 脱险（规范分 ${metrics.survivalScore}/100）`
     : `第 ${metrics.elapsedSec}s 遇险（${metrics.failReason}）`;
 
-  const shareText = `刚做完《3 分钟宿舍火场逃生 3D》【${cfg.name}】实景演练：${outcome}。记住几条能保命的细节：先手背试门温、带电火先拉总闸别泼水、低姿贴地不坐电梯。你也来跑一遍轨迹复盘 ${COMPETITION_HASHTAG}`;
+  const shareText = `刚做完《3 分钟宿舍火场逃生 3D》【${cfg.name}】演练：${outcome}。记住几条能保命的细节：先报警讲清位置、开门前手背试门把手、低姿不坐电梯、小火快灭大火快逃。你也来试一次 ${COMPETITION_HASHTAG}`;
 
   return {
     metrics,
