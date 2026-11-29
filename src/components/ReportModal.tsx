@@ -8,26 +8,28 @@ import {
   Film,
   Home,
   RotateCcw,
+  Trophy,
 } from 'lucide-react';
+import { ENDING_CATALOG, resolveEndingItem } from '../config/cinematics';
 import { getScenarioConfig } from '../config/scenarios';
 import { renderEscapeReportDataUrl } from '../render/reportCardCanvas';
 import { FullEscapeReport } from '../sim/types';
 
 interface ReportModalProps {
   report: FullEscapeReport;
-  unlockedCgCount?: number;
+  unlockedEndingCount?: number;
   onReplay: () => void;
   onReplayCase?: () => void;
-  onOpenCgGallery?: () => void;
+  onOpenEndings?: () => void;
   onBackHome: () => void;
 }
 
 export const ReportModal: React.FC<ReportModalProps> = ({
   report,
-  unlockedCgCount = 1,
+  unlockedEndingCount = 1,
   onReplay,
   onReplayCase,
-  onOpenCgGallery,
+  onOpenEndings,
   onBackHome,
 }) => {
   const [copied, setCopied] = useState(false);
@@ -35,6 +37,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const posterDataUrl = useMemo(() => renderEscapeReportDataUrl(report), [report]);
   const { metrics, decisions, missedPoints, coachingSummary } = report;
   const cfg = getScenarioConfig(metrics.scenarioId);
+  const achievedEnding = useMemo(() => resolveEndingItem(metrics), [metrics]);
 
   useEffect(() => {
     if (metrics.survived) {
@@ -97,8 +100,19 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <div className="absolute inset-0 bg-gradient-to-r from-[#1C1917]/90 via-[#1C1917]/65 to-[#1C1917]/20" />
                 <div className="absolute inset-0 p-3.5 flex items-end justify-between gap-2">
                   <div>
-                    <div className="text-[10px] font-mono font-bold text-stone-300 uppercase tracking-wider">
-                      {cfg.name} · 实景勘验记录
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono font-bold">
+                      <span
+                        className={`px-1.5 py-0.5 rounded ${
+                          achievedEnding.category === 'win'
+                            ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                            : 'bg-rose-500/25 border border-rose-400/50 text-rose-200'
+                        }`}
+                      >
+                        {achievedEnding.code} · {achievedEnding.tag}
+                      </span>
+                      <span className="text-stone-300 uppercase tracking-wider">
+                        {cfg.name} · 勘验档案
+                      </span>
                     </div>
                     <div className="flex items-baseline gap-2.5 mt-0.5">
                       <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white drop-shadow">
@@ -124,16 +138,17 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                           className="btn-hardware px-2.5 py-1.5 rounded-lg bg-[#F5F0E6]/95 hover:bg-white text-[#1C1917] font-bold text-xs inline-flex items-center gap-1 shadow"
                         >
                           <Film className="w-3.5 h-3.5 text-[#B91C1C]" />
-                          重看本局 CG
+                          重看本局结局
                         </button>
                       )}
-                      {onOpenCgGallery && (
+                      {onOpenEndings && (
                         <button
                           type="button"
-                          onClick={onOpenCgGallery}
+                          onClick={onOpenEndings}
                           className="btn-hardware px-2.5 py-1.5 rounded-lg bg-[#1C1917]/90 hover:bg-stone-900 border border-amber-400/50 text-amber-200 font-bold text-xs inline-flex items-center gap-1 shadow"
                         >
-                          全部 CG ({unlockedCgCount}/8)
+                          <Trophy className="w-3.5 h-3.5 text-amber-300" />
+                          结局图鉴 ({unlockedEndingCount}/{ENDING_CATALOG.length})
                         </button>
                       )}
                     </div>

@@ -27,7 +27,14 @@ export type VoiceClipId =
   | 'neighbor_403_saved'
   | 'firefighter_win'
   | 'firefighter_ladder'
-  | 'fail_debrief_warn';
+  | 'fail_debrief_warn'
+  | 'ending_he01_escape'
+  | 'ending_he02_ladder'
+  | 'ending_be01_smoke'
+  | 'ending_be02_backdraft'
+  | 'ending_be03_electric'
+  | 'ending_be04_elevator'
+  | 'ending_be05_burn';
 
 export type VoiceAcousticMode = 'direct' | 'intercom' | 'muffled_door' | 'megaphone';
 
@@ -94,6 +101,13 @@ export class SoundEngine {
         'firefighter_win',
         'firefighter_ladder',
         'fail_debrief_warn',
+        'ending_he01_escape',
+        'ending_he02_ladder',
+        'ending_be01_smoke',
+        'ending_be02_backdraft',
+        'ending_be03_electric',
+        'ending_be04_elevator',
+        'ending_be05_burn',
       ];
       for (const id of coreClips) {
         void this.loadVoiceBuffer(ctx, id);

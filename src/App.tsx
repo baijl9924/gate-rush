@@ -8,11 +8,12 @@ import {
   buildPreviewCinematic,
   CinematicSequence,
   CinematicSfxCue,
+  ENDING_ID_SET,
+  EndingId,
   getIntroCinematic,
   getOutroCaseCinematic,
   SampledCinematicFrame,
   sampleCinematicFrame,
-  SpecialCgId,
 } from './config/cinematics';
 import { FIXED_DT, KEY_TURN_SPEED } from './config/constants';
 import { ScenarioId } from './config/scenarios';
@@ -36,15 +37,17 @@ const ReportModal = React.lazy(() =>
 type ScreenMode = 'home' | 'intro' | 'playing' | 'outro' | 'report';
 
 const INTRO_SCIENCE_LOCK_SEC = 5.2;
-const CG_STORAGE_KEY = 'smoke_escape_unlocked_cgs_v1';
+const ENDINGS_STORAGE_KEY = 'smoke_escape_unlocked_endings_v1';
 
-function loadUnlockedCgs(): string[] {
+function loadUnlockedEndings(): string[] {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(CG_STORAGE_KEY);
+    const raw = window.localStorage.getItem(ENDINGS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === 'string' && ENDING_ID_SET.has(x))
+      : [];
   } catch {
     return [];
   }
@@ -71,11 +74,12 @@ export default function App() {
   const [hudState, setHudState] = useState<SimState>(() => createInitialState('corridor_escape'));
   const [report, setReport] = useState<FullEscapeReport | null>(null);
 
-  // 当前播放中的 3D 电影开场/案例复盘序列与实时采样帧 + 8 段 CG 实景放映室状态
+  // 当前播放中的 3D 电影开场/结局序列与实时采样帧 + 7 大结局图鉴状态
   const [activeCinematic, setActiveCinematic] = useState<CinematicSequence | null>(null);
   const [cinematicFrame, setCinematicFrame] = useState<SampledCinematicFrame | null>(null);
-  const [cgGalleryOpen, setCgGalleryOpen] = useState(false);
-  const [unlockedCgs, setUnlockedCgs] = useState<string[]>(() => loadUnlockedCgs());
+  const [endingGalleryOpen, setEndingGalleryOpen] = useState(false);
+  const [isGalleryPreview, setIsGalleryPreview] = useState(false);
+  const [unlockedEndings, setUnlockedEndings] = useState<string[]>(() => loadUnlockedEndings());
 
   const simRef = useRef<SimState>(hudState);
   const screenRef = useRef<ScreenMode>(screen);
@@ -165,12 +169,13 @@ export default function App() {
     }
   }, []);
 
-  const markCgUnlocked = useCallback((id: string) => {
-    setUnlockedCgs((prev) => {
+  const markEndingUnlocked = useCallback((id: string) => {
+    if (!ENDING_ID_SET.has(id)) return;
+    setUnlockedEndings((prev) => {
       if (prev.includes(id)) return prev;
       const next = [...prev, id];
       try {
-        window.localStorage.setItem(CG_STORAGE_KEY, JSON.stringify(next));
+        window.localStorage.setItem(ENDINGS_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // 忽略隐私模式存储限制
       }
@@ -181,8 +186,8 @@ export default function App() {
   const beginCinematic = useCallback(
     (seq: CinematicSequence, targetMode: 'intro' | 'outro', recordUnlock = true) => {
       soundEngine.stopVoice();
-      if (recordUnlock) {
-        markCgUnlocked(seq.id);
+      if (recordUnlock && targetMode === 'outro') {
+        markEndingUnlocked(seq.id);
       }
       cinematicSeqRef.current = seq;
       cinematicElapsedRef.current = 0;
@@ -200,7 +205,7 @@ export default function App() {
         dispatchCinematicSound(b0.sfx);
       }
     },
-    [markCgUnlocked]
+    [markEndingUnlocked]
   );
 
   const skipCinematic = useCallback(() => {
@@ -208,11 +213,12 @@ export default function App() {
     const previewReturn = cgPreviewReturnRef.current;
     if (previewReturn) {
       cgPreviewReturnRef.current = null;
+      setIsGalleryPreview(false);
       cinematicSeqRef.current = null;
       setActiveCinematic(null);
       setCinematicFrame(null);
       setScreen(previewReturn);
-      setCgGalleryOpen(true);
+      setEndingGalleryOpen(true);
       return;
     }
     const mode = screenRef.current;
@@ -314,11 +320,12 @@ export default function App() {
             const previewReturn = cgPreviewReturnRef.current;
             if (previewReturn) {
               cgPreviewReturnRef.current = null;
+              setIsGalleryPreview(false);
               cinematicSeqRef.current = null;
               setActiveCinematic(null);
               setCinematicFrame(null);
               setScreen(previewReturn);
-              setCgGalleryOpen(true);
+              setEndingGalleryOpen(true);
               return;
             }
             if (curScreen === 'intro') {
@@ -584,19 +591,21 @@ export default function App() {
     if (outroSeqRef.current) {
       soundEngine.unlock();
       cgPreviewReturnRef.current = null;
+      setIsGalleryPreview(false);
       beginCinematic(outroSeqRef.current, 'outro');
     }
   }, [beginCinematic]);
 
-  const handlePlayGalleryCg = useCallback(
-    (cgId: SpecialCgId) => {
+  const handlePlayGalleryEnding = useCallback(
+    (endingId: EndingId) => {
       soundEngine.unlock();
       releasePointerLock();
       const returnTo = screenRef.current === 'report' ? 'report' : 'home';
       cgPreviewReturnRef.current = returnTo;
-      setCgGalleryOpen(false);
+      setIsGalleryPreview(true);
+      setEndingGalleryOpen(false);
       const { state: previewState, sequence } = buildPreviewCinematic(
-        cgId,
+        endingId,
         createInitialState('corridor_escape')
       );
       simRef.current = previewState;
@@ -798,12 +807,13 @@ export default function App() {
 
       {screen === 'home' && (
         <StartScreen
-          unlockedCgCount={unlockedCgs.length}
+          unlockedEndingCount={unlockedEndings.length}
           onStart={() => {
             cgPreviewReturnRef.current = null;
+            setIsGalleryPreview(false);
             startScenario('corridor_escape');
           }}
-          onOpenCgGallery={() => setCgGalleryOpen(true)}
+          onOpenEndings={() => setEndingGalleryOpen(true)}
         />
       )}
 
@@ -811,6 +821,7 @@ export default function App() {
         <CinematicOverlay
           sequence={activeCinematic}
           frame={cinematicFrame}
+          previewMode={isGalleryPreview}
           skipLockedSec={
             screen === 'intro' && !seenIntrosRef.current.has(selectedScenario)
               ? Math.max(0, Math.ceil(INTRO_SCIENCE_LOCK_SEC - cinematicFrame.elapsedSec))
@@ -865,23 +876,24 @@ export default function App() {
         >
           <ReportModal
             report={report}
-            unlockedCgCount={unlockedCgs.length}
+            unlockedEndingCount={unlockedEndings.length}
             onReplay={() => {
               cgPreviewReturnRef.current = null;
+              setIsGalleryPreview(false);
               startScenario('corridor_escape');
             }}
             onReplayCase={handleReplayCaseAnimation}
-            onOpenCgGallery={() => setCgGalleryOpen(true)}
+            onOpenEndings={() => setEndingGalleryOpen(true)}
             onBackHome={handleBackHome}
           />
         </Suspense>
       )}
 
-      {cgGalleryOpen && (
+      {endingGalleryOpen && (
         <CgGalleryModal
-          unlockedIds={unlockedCgs}
-          onPlayCg={handlePlayGalleryCg}
-          onClose={() => setCgGalleryOpen(false)}
+          unlockedIds={unlockedEndings}
+          onPlayEnding={handlePlayGalleryEnding}
+          onClose={() => setEndingGalleryOpen(false)}
         />
       )}
     </div>
@@ -914,6 +926,9 @@ function dispatchCinematicSound(sfx?: CinematicSfxCue): void {
       break;
     case 'backdraft':
       soundEngine.playBackdraft();
+      break;
+    case 'water_shock':
+      soundEngine.playWaterShock();
       break;
     case 'elevator':
       soundEngine.playElevatorTrap();

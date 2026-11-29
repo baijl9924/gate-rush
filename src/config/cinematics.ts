@@ -17,11 +17,21 @@ export type CinematicSfxCue =
   | 'outage'
   | 'cough'
   | 'backdraft'
+  | 'water_shock'
   | 'elevator'
   | 'faint_collapse'
   | 'faint_blackout'
   | 'siren'
   | 'win_chime';
+
+export type EndingFxTheme =
+  | 'smoke'
+  | 'backdraft'
+  | 'electric'
+  | 'elevator'
+  | 'burn'
+  | 'rescue_escape'
+  | 'rescue_ladder';
 
 export type CinematicVisualMode = 'cctv' | 'wakeup_phone' | 'case_replay';
 
@@ -82,6 +92,9 @@ export interface CinematicBeat {
 export interface CinematicSequence {
   id: string;
   kind: 'intro' | 'outro_win' | 'outro_fail';
+  /** 结局编号（HE 01–02 / BE 01–05）与专属视效主题，让 7 个结局视觉、音效、讲解彻底不重样！ */
+  endingCode?: string;
+  fxTheme?: EndingFxTheme;
   badge: string;
   title: string;
   durationSec: number;
@@ -751,205 +764,222 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
   const lookAheadX = px + fwdX * 5.2;
   const lookAheadZ = pz + fwdZ * 5.2;
 
+  // =========================================================================
+  // BE 02 · 盲推 94°C 404 起火门 · 600°C 轰燃冲击波掀翻（炽白→橙红爆闪 + 独立教官轰燃剖析）
+  // =========================================================================
   if (!metrics.survived && metrics.backdraftTriggered > 0) {
     return {
       id: 'outro_fail_backdraft',
       kind: 'outro_fail',
-      badge: '第一视角昏迷警示 CG · 盲推火门轰燃',
-      title: '600°C 轰燃火浪瞬间掀翻——意识坠入黑暗',
-      durationSec: 8.4,
-      voiceClip: 'fail_debrief_warn',
+      endingCode: 'BE 02',
+      fxTheme: 'backdraft',
+      badge: 'BE 02 · 盲门轰燃结局',
+      title: '600°C 轰燃火浪半秒掀翻——盲推滚烫火门的致命代价',
+      durationSec: 12.8,
+      voiceClip: 'ending_be02_backdraft',
       voiceMode: 'direct',
-      voiceAtSec: 4.4,
+      voiceAtSec: 3.6,
       beats: [
         {
           startSec: 0,
-          endSec: 2.1,
+          endSec: 1.9,
           visualMode: 'case_replay',
-          clockLabel: '0.5 秒轰燃冲击 · 耳鸣失衡',
-          headline: '未试门温一把拉开滚烫火门——富燃烟气遇冷空气瞬间爆燃，烈焰迎面扑来！',
-          factTag: '剧烈耳鸣与灼热冲击瞬间击垮平衡感，双腿发软向后倒去…',
+          clockLabel: '0.5 秒轰燃冲击 · 炽热火浪爆闪',
+          headline: '未试门温一把拉开滚烫的 404 起火门——富燃烟气遇冷空气瞬间爆燃，烈焰扑面掀飞！',
+          factTag: '炽白火光与冲击波在 0.5 秒内击垮平衡感，耳朵剧烈蜂鸣…',
           camFrom: { x: px, y: py, z: pz },
-          camTo: { x: px - fwdX * 0.85, y: 0.82, z: pz - fwdZ * 0.85 },
-          lookFrom: { x: lookAheadX, y: 1.25, z: lookAheadZ },
-          lookTo: { x: lookAheadX, y: 0.95, z: lookAheadZ },
+          camTo: { x: px - fwdX * 1.15, y: 0.78, z: pz - fwdZ * 1.15 },
+          lookFrom: { x: -5.5, y: 1.25, z: -2.36 },
+          lookTo: { x: -5.5, y: 1.05, z: -2.36 },
           camRollFrom: 0,
-          camRollTo: 0.42,
-          blurFrom: 1.5,
-          blurTo: 10,
+          camRollTo: 0.48,
+          blurFrom: 2.0,
+          blurTo: 11,
           eyelidFrom: 0.08,
-          eyelidTo: 0.55,
+          eyelidTo: 0.52,
           forceHotDoorGlow: true,
-          tremble: 0.65,
-          chokeExposure: 0.72,
-          dangerPulse: 0.95,
+          tremble: 0.78,
+          chokeExposure: 0.7,
+          dangerPulse: 1.0,
           sfx: 'backdraft',
-          sparkPos: { x: px + fwdX * 1.1, y: 1.25, z: pz + fwdZ * 1.1 },
+          sparkPos: { x: -5.5, y: 1.25, z: -2.1 },
         },
         {
-          startSec: 2.1,
-          endSec: 4.3,
+          startSec: 1.9,
+          endSec: 4.1,
           visualMode: 'case_replay',
-          clockLabel: '昏迷倒地 · 视线发黑',
-          headline: '你重重摔倒在滚烫的走廊瓷砖上，耳鸣渐远，眼皮不受控制地彻底闭合…',
-          factTag: '真实教训：多起楼道亡人火灾中，遇险者盲推高温门在 0.5 秒内瞬间倒地',
-          camFrom: { x: px - fwdX * 0.85, y: 0.82, z: pz - fwdZ * 0.85 },
-          camTo: { x: px - fwdX * 1.1, y: 0.22, z: pz - fwdZ * 1.1 },
-          lookFrom: { x: lookAheadX, y: 0.95, z: lookAheadZ },
-          lookTo: { x: lookAheadX, y: 0.35, z: lookAheadZ },
-          camRollFrom: 0.42,
-          camRollTo: 1.05,
-          blurFrom: 10,
+          clockLabel: '仰摔倒地 · 视野由红转黑',
+          headline: '你被热浪掀翻重重摔在西走廊瓷砖上，耳鸣渐远，眼皮沉重闭合…',
+          factTag: '真实案例剖析：密闭起火房间内积聚高浓度未燃气体，盲开门即刻诱发回燃爆燃',
+          camFrom: { x: px - fwdX * 1.15, y: 0.78, z: pz - fwdZ * 1.15 },
+          camTo: { x: px - fwdX * 1.35, y: 0.22, z: pz - fwdZ * 1.35 },
+          lookFrom: { x: -5.5, y: 1.05, z: -2.36 },
+          lookTo: { x: -5.5, y: 0.45, z: -2.36 },
+          camRollFrom: 0.48,
+          camRollTo: 1.08,
+          blurFrom: 11,
           blurTo: 16,
-          eyelidFrom: 0.55,
+          eyelidFrom: 0.52,
           eyelidTo: 1.0,
           forceHotDoorGlow: true,
-          tremble: 0.12,
+          tremble: 0.14,
           chokeExposure: 0.96,
-          dangerPulse: 0.45,
+          dangerPulse: 0.55,
           sfx: 'faint_blackout',
         },
         {
-          startSec: 4.3,
-          endSec: 8.4,
+          startSec: 4.1,
+          endSec: 12.8,
           visualMode: 'case_replay',
-          clockLabel: '保命铁律 · 手背试温',
-          headline: '推任何紧闭房门前，务必先用手背轻触门把与门板——烫手绝不开门！',
-          factTag: '牢记：手背试温可防灼伤痉挛，门烫立刻远离改道或封门待援',
-          camFrom: { x: -3.4, y: 1.38, z: -0.2 },
-          camTo: { x: -5.5, y: 1.32, z: -0.95 },
-          lookFrom: { x: -5.5, y: 1.2, z: -2.36 },
-          lookTo: { x: -5.5, y: 1.2, z: -2.36 },
+          clockLabel: '教官专项剖析 · 手背试温防轰燃',
+          headline: '推任何紧闭房门前，先用「手背」轻触金属门把与门板——发烫绝不开门！',
+          factTag: '铁律记忆：手背遇烫会本能缩回（避免掌心抓握痉挛），遇烫门立刻改道或封门待援',
+          camFrom: { x: -2.6, y: 1.48, z: 0.45 },
+          camTo: { x: -5.5, y: 1.28, z: -0.9 },
+          lookFrom: { x: -5.5, y: 1.18, z: -2.36 },
+          lookTo: { x: -5.5, y: 1.12, z: -2.36 },
           forceHotDoorGlow: true,
-          tremble: 0.06,
+          tremble: 0.04,
+          chokeExposure: 0.06,
           dangerPulse: 0.25,
         },
       ],
     };
   }
 
+  // =========================================================================
+  // BE 03 · 泼水扑救带电电瓶火 · 220V 高压电弧频闪击穿（青白电弧频闪 + 高压电击音效 + 专属电气灭火讲解）
+  // =========================================================================
   if (!metrics.survived && metrics.waterShocked > 0) {
     return {
       id: 'outro_fail_electric',
       kind: 'outro_fail',
-      badge: '第一视角昏迷警示 CG · 泼水灭带电火触电',
-      title: '220V 导电电弧瞬间击穿——切勿泼水扑救带电火源！',
-      durationSec: 8.2,
-      voiceClip: 'fail_debrief_warn',
+      endingCode: 'BE 03',
+      fxTheme: 'electric',
+      badge: 'BE 03 · 湿水触电结局',
+      title: '220V 强电弧顺水柱击穿——带电火源严禁泼水！',
+      durationSec: 13.8,
+      voiceClip: 'ending_be03_electric',
       voiceMode: 'direct',
-      voiceAtSec: 4.4,
+      voiceAtSec: 3.6,
       beats: [
         {
           startSec: 0,
-          endSec: 2.2,
+          endSec: 2.0,
           visualMode: 'case_replay',
-          clockLabel: '强电弧触电 · 痉挛失衡',
-          headline: '水柱泼向带电飞线电瓶瞬间导电爆闪！剧烈电击与高温蒸汽将你震倒！',
-          factTag: '耳鸣剧响、视野发白发黑，全身麻木失控栽向地面…',
+          clockLabel: '220V 导电击穿 · 强电弧爆闪痉挛',
+          headline: '一盆自来水泼向带电违规飞线电瓶瞬间导电爆闪！220V 电流与锂电蒸汽将你狠狠震倒！',
+          factTag: '青白电弧撕裂视野，全身肌肉瞬间痉挛失衡向后栽倒…',
           camFrom: { x: px, y: py, z: pz },
-          camTo: { x: px - 0.7, y: 0.72, z: pz + 0.35 },
+          camTo: { x: px - 0.85, y: 0.72, z: pz + 0.45 },
           lookFrom: { x: 9.2, y: 0.65, z: -0.1 },
           lookTo: { x: 9.2, y: 0.55, z: -0.1 },
           camRollFrom: 0,
-          camRollTo: -0.45,
-          blurFrom: 2,
-          blurTo: 11,
-          eyelidFrom: 0.1,
-          eyelidTo: 0.62,
-          tremble: 0.6,
-          chokeExposure: 0.78,
-          dangerPulse: 0.9,
-          sfx: 'faint_collapse',
-          sparkPos: { x: 9.2, y: 0.65, z: -0.1 },
+          camRollTo: -0.52,
+          blurFrom: 2.5,
+          blurTo: 11.5,
+          eyelidFrom: 0.08,
+          eyelidTo: 0.6,
+          tremble: 0.85,
+          chokeExposure: 0.72,
+          dangerPulse: 0.92,
+          sfx: 'water_shock',
+          sparkPos: { x: 8.6, y: 0.72, z: -0.1 },
         },
         {
-          startSec: 2.2,
-          endSec: 4.3,
+          startSec: 2.0,
+          endSec: 4.1,
           visualMode: 'case_replay',
-          clockLabel: '昏迷倒地 · 意识中断',
-          headline: '脸颊贴在冰冷瓷砖上，耳畔只剩火苗噼啪与逐渐消散的心跳声…',
-          factTag: '真实消防教训：带电电器或锂电池起火泼水会引发触电与爆燃双杀',
-          camFrom: { x: px - 0.7, y: 0.72, z: pz + 0.35 },
-          camTo: { x: px - 0.9, y: 0.22, z: pz + 0.45 },
+          clockLabel: '电击昏厥 · 意识中断',
+          headline: '你重重摔倒在积水与火星交错的走廊瓷砖上，耳畔只剩电流滋滋声逐渐沉入黑暗…',
+          factTag: '真实火灾警示：带电电器与电动车锂电池起火严禁用水浇，易触发触电与爆燃双杀',
+          camFrom: { x: px - 0.85, y: 0.72, z: pz + 0.45 },
+          camTo: { x: px - 1.05, y: 0.22, z: pz + 0.55 },
           lookFrom: { x: 9.2, y: 0.55, z: -0.1 },
           lookTo: { x: 9.2, y: 0.35, z: -0.1 },
-          camRollFrom: -0.45,
-          camRollTo: -1.02,
-          blurFrom: 11,
+          camRollFrom: -0.52,
+          camRollTo: -1.04,
+          blurFrom: 11.5,
           blurTo: 16,
-          eyelidFrom: 0.62,
+          eyelidFrom: 0.6,
           eyelidTo: 1.0,
           chokeExposure: 0.96,
-          dangerPulse: 0.4,
+          dangerPulse: 0.35,
           sfx: 'faint_blackout',
         },
         {
-          startSec: 4.3,
-          endSec: 8.2,
+          startSec: 4.1,
+          endSec: 13.8,
           visualMode: 'case_replay',
-          clockLabel: '保命铁律 · 先拉总闸再用干粉',
-          headline: '遇违规充电电瓶起火：先拉北墙「⚡配电总闸」断电，再持干粉灭火器扫射根部！',
-          factTag: '即将生成本次《4F 宿舍火场演练勘验档案》与轨迹复盘',
-          camFrom: { x: 3.4, y: 1.35, z: -0.1 },
-          camTo: { x: 6.1, y: 1.35, z: -0.6 },
-          lookFrom: { x: 6.3, y: 1.45, z: -2.25 },
-          lookTo: { x: 4.6, y: 0.95, z: -2.15 },
-          chokeExposure: 0.08,
+          clockLabel: '教官专项剖析 · 先断电再干粉灭火',
+          headline: '正确处置：先拉北墙「⚡配电总闸」切断电源，再取红色干粉灭火器对准火焰根部扫射！',
+          factTag: '铁律记忆：电气初火「一断电、二干粉、三贴地撤」，切忌图快端水盆泼火',
+          camFrom: { x: 6.2, y: 1.48, z: -0.3 },
+          camTo: { x: 4.4, y: 1.25, z: 0.35 },
+          lookFrom: { x: 6.3, y: 1.42, z: -2.28 },
+          lookTo: { x: 4.6, y: 0.85, z: -2.15 },
+          chokeExposure: 0.06,
+          tremble: 0.03,
         },
       ],
     };
   }
 
+  // =========================================================================
+  // BE 04 · 火场误乘电梯 · 断电困梯与烟囱效应倒灌（全楼断电骤暗红闪 + 电梯困梯轰鸣 + 专属防烟楼梯讲解）
+  // =========================================================================
   if (!metrics.survived && metrics.elevatorTrapped > 0) {
     return {
       id: 'outro_fail_elevator',
       kind: 'outro_fail',
-      badge: '第一视角昏迷警示 CG · 电梯井烟囱效应',
-      title: '断电困梯 + 浓烟倒灌——30 秒坠入缺氧昏迷',
-      durationSec: 8.4,
-      voiceClip: 'fail_debrief_warn',
+      endingCode: 'BE 04',
+      fxTheme: 'elevator',
+      badge: 'BE 04 · 烟囱困梯结局',
+      title: '全楼跳闸断电困梯 + 竖井烟囱毒烟 30 秒灌满',
+      durationSec: 14.2,
+      voiceClip: 'ending_be04_elevator',
       voiceMode: 'direct',
-      voiceAtSec: 4.4,
+      voiceAtSec: 3.7,
       beats: [
         {
           startSec: 0,
           endSec: 2.2,
           visualMode: 'case_replay',
-          clockLabel: '困梯窒息 · 眩晕耳鸣',
-          headline: '全楼跳闸瞬间轿厢骤停，电梯井烟囱效应疯狂倒灌滚滚毒烟！',
-          factTag: '视线急剧收窄发黑，胸口剧痛无法呼吸，双腿发软瘫倒…',
-          camFrom: { x: 0, y: 1.5, z: -0.5 },
-          camTo: { x: 0, y: 0.85, z: -1.45 },
-          lookFrom: { x: 0, y: 1.3, z: -2.4 },
-          lookTo: { x: 0, y: 1.0, z: -2.4 },
+          clockLabel: '断电骤黑 · 电梯井毒烟倾泻倒灌',
+          headline: '踏近电梯门瞬间全楼跳闸漆黑！电梯井化身垂直烟囱，浓稠毒烟从门缝疯狂倾泻压顶！',
+          factTag: '应急红灯微弱闪烁，视野在数秒内被窒息黑烟吞没，双腿发软瘫倒…',
+          camFrom: { x: 0, y: 1.52, z: -0.45 },
+          camTo: { x: 0, y: 0.82, z: -1.48 },
+          lookFrom: { x: 0, y: 1.35, z: -2.4 },
+          lookTo: { x: 0, y: 1.05, z: -2.4 },
           camRollFrom: 0,
           camRollTo: 0.34,
-          blurFrom: 2,
-          blurTo: 10,
-          eyelidFrom: 0.12,
+          blurFrom: 2.0,
+          blurTo: 10.5,
+          eyelidFrom: 0.14,
           eyelidTo: 0.58,
           smokeYFrom: 1.65,
-          smokeYTo: 1.05,
+          smokeYTo: 0.95,
           forcePowerOut: true,
-          chokeExposure: 0.82,
-          dangerPulse: 0.72,
-          tremble: 0.32,
-          sfx: 'faint_collapse',
+          chokeExposure: 0.85,
+          dangerPulse: 0.78,
+          tremble: 0.36,
+          sfx: 'elevator',
         },
         {
           startSec: 2.2,
-          endSec: 4.4,
+          endSec: 4.2,
           visualMode: 'case_replay',
-          clockLabel: '昏迷倒地 · 意识沉入黑暗',
-          headline: '你在漆黑电梯口无力倒下，微弱心跳声逐渐消失在毒烟与黑暗中…',
-          factTag: '真实消防数据：烟气在竖井中垂直上升达 3–5 m/s，火场绝不乘电梯！',
-          camFrom: { x: 0, y: 0.85, z: -1.45 },
-          camTo: { x: 0.15, y: 0.22, z: -1.55 },
-          lookFrom: { x: 0, y: 1.0, z: -2.4 },
-          lookTo: { x: 0, y: 0.4, z: -2.4 },
+          clockLabel: '困梯窒息 · 意识沉入漆黑',
+          headline: '你贴着冰冷的金属电梯门无力滑落，微弱心跳声逐渐消失在断电与毒烟中…',
+          factTag: '真实消防数据：毒烟在电梯竖井内上升速度高达 3–5 m/s，火场乘梯九死一生',
+          camFrom: { x: 0, y: 0.82, z: -1.48 },
+          camTo: { x: 0.15, y: 0.22, z: -1.58 },
+          lookFrom: { x: 0, y: 1.05, z: -2.4 },
+          lookTo: { x: 0, y: 0.42, z: -2.4 },
           camRollFrom: 0.34,
           camRollTo: 0.98,
-          blurFrom: 10,
+          blurFrom: 10.5,
           blurTo: 16,
           eyelidFrom: 0.58,
           eyelidTo: 1.0,
@@ -959,228 +989,245 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
           sfx: 'faint_blackout',
         },
         {
-          startSec: 4.4,
-          endSec: 8.4,
+          startSec: 4.2,
+          endSec: 14.2,
           visualMode: 'case_replay',
-          clockLabel: '保命铁律 · 走防烟楼梯',
-          headline: '哪怕电梯仍亮着灯也绝不按下！弯腰顺贴地荧光绿「安全出口」走疏散楼梯！',
-          factTag: '即将生成本次《4F 宿舍火场演练勘验档案》与轨迹复盘',
-          camFrom: { x: 0, y: 0.82, z: -0.4 },
-          camTo: { x: 6.5, y: 0.78, z: -0.2 },
+          clockLabel: '教官专项剖析 · 弃电梯走防烟楼梯',
+          headline: '哪怕电梯按键仍亮着也绝不乘坐！弯腰顺贴地荧光绿「安全出口」直奔防烟楼梯间！',
+          factTag: '铁律记忆：防烟楼梯间有防火门隔烟与自然通风，是高层宿舍唯一可靠的垂直生命线',
+          camFrom: { x: 0.2, y: 0.9, z: -0.5 },
+          camTo: { x: 10.6, y: 0.82, z: -0.15 },
           lookFrom: { x: 14.8, y: 0.85, z: -0.1 },
-          lookTo: { x: 14.8, y: 0.85, z: -0.1 },
-          smokeYFrom: 1.25,
-          smokeYTo: 1.25,
-          chokeExposure: 0.1,
+          lookTo: { x: 15.8, y: 0.6, z: -0.1 },
+          smokeYFrom: 1.32,
+          smokeYTo: 1.32,
+          chokeExposure: 0.08,
+          tremble: 0.03,
         },
       ],
     };
   }
 
+  // =========================================================================
+  // BE 05 · 强冲未扑灭明火 · 500°C 热浪灼伤昏迷（炽红热浪边缘 + 爆燃音效 + 安全距干粉扫射讲解）
+  // =========================================================================
   if (!metrics.survived && metrics.finalHealth <= 0 && metrics.finalOxygen > 0) {
     return {
       id: 'outro_fail_burn',
       kind: 'outro_fail',
-      badge: '第一视角昏迷警示 CG · 强闯明火灼伤',
-      title: '明火热辐射高达 500°C——切勿在未灭火前强行硬冲！',
-      durationSec: 8.2,
-      voiceClip: 'fail_debrief_warn',
+      endingCode: 'BE 05',
+      fxTheme: 'burn',
+      badge: 'BE 05 · 热浪灼伤结局',
+      title: '500°C 明火热辐射击倒——切勿抱侥幸硬冲火场！',
+      durationSec: 13.6,
+      voiceClip: 'ending_be05_burn',
       voiceMode: 'direct',
-      voiceAtSec: 4.4,
+      voiceAtSec: 3.6,
       beats: [
         {
           startSec: 0,
-          endSec: 2.1,
+          endSec: 2.0,
           visualMode: 'case_replay',
-          clockLabel: '烈焰灼伤 · 热浪击倒',
-          headline: '未扑灭阻路电瓶明火强行贴墙硬闯，炙热火浪瞬间灼伤呼吸道与双腿！',
-          factTag: '剧烈灼痛与高温晕眩袭来，视野发红发黑失去平衡…',
+          clockLabel: '500°C 热浪扑面 · 呼吸道灼伤',
+          headline: '未扑灭东走廊阻路电瓶明火强行贴墙硬闯，炙热火舌与高温辐射瞬间灼伤呼吸道！',
+          factTag: '滚烫火星四溅，视野在炽红热浪中剧烈摇晃失焦…',
           camFrom: { x: px, y: py, z: pz },
-          camTo: { x: px - fwdX * 0.65, y: 0.72, z: pz - fwdZ * 0.65 },
-          lookFrom: { x: 9.2, y: 0.9, z: -0.1 },
+          camTo: { x: px - fwdX * 0.75, y: 0.7, z: pz - fwdZ * 0.75 },
+          lookFrom: { x: 9.2, y: 0.92, z: -0.1 },
           lookTo: { x: 9.2, y: 0.65, z: -0.1 },
           camRollFrom: 0,
-          camRollTo: 0.42,
-          blurFrom: 2,
+          camRollTo: 0.44,
+          blurFrom: 2.0,
           blurTo: 11,
-          eyelidFrom: 0.12,
-          eyelidTo: 0.62,
-          tremble: 0.55,
-          chokeExposure: 0.76,
-          dangerPulse: 0.95,
-          sfx: 'faint_collapse',
-          sparkPos: { x: 9.2, y: 0.85, z: -0.1 },
+          eyelidFrom: 0.1,
+          eyelidTo: 0.6,
+          tremble: 0.62,
+          chokeExposure: 0.74,
+          dangerPulse: 0.96,
+          sfx: 'ignition',
+          sparkPos: { x: 9.2, y: 0.9, z: -0.1 },
         },
         {
-          startSec: 2.1,
-          endSec: 4.3,
+          startSec: 2.0,
+          endSec: 4.1,
           visualMode: 'case_replay',
-          clockLabel: '昏迷倒地 · 意识中断',
-          headline: '你重重摔倒在明火前的瓷砖上，眼皮沉重闭合，意识坠入黑暗…',
-          factTag: '真实消防准则：初期明火封路时，先断总闸并用干粉压制根部或退守待援',
-          camFrom: { x: px - fwdX * 0.65, y: 0.72, z: pz - fwdZ * 0.65 },
-          camTo: { x: px - fwdX * 0.85, y: 0.22, z: pz - fwdZ * 0.85 },
+          clockLabel: '热厥倒地 · 意识中断',
+          headline: '你重重摔倒在跳动火光映照的走廊地面上，眼皮沉重闭合，意识坠入黑暗…',
+          factTag: '真实消防准则：火源周边 1.5 米内空气可达数百摄氏度，吸入一口即致气道水肿',
+          camFrom: { x: px - fwdX * 0.75, y: 0.7, z: pz - fwdZ * 0.75 },
+          camTo: { x: px - fwdX * 0.95, y: 0.22, z: pz - fwdZ * 0.95 },
           lookFrom: { x: 9.2, y: 0.65, z: -0.1 },
-          lookTo: { x: 9.2, y: 0.4, z: -0.1 },
-          camRollFrom: 0.42,
+          lookTo: { x: 9.2, y: 0.42, z: -0.1 },
+          camRollFrom: 0.44,
           camRollTo: 1.04,
           blurFrom: 11,
           blurTo: 16,
-          eyelidFrom: 0.62,
+          eyelidFrom: 0.6,
           eyelidTo: 1.0,
           chokeExposure: 0.95,
-          dangerPulse: 0.45,
+          dangerPulse: 0.48,
           sfx: 'faint_blackout',
         },
         {
-          startSec: 4.3,
-          endSec: 8.2,
+          startSec: 4.1,
+          endSec: 13.6,
           visualMode: 'case_replay',
-          clockLabel: '保命对照 · 先断电再干粉压灭',
-          headline: '先拉北墙配电总闸，再取干粉灭火器对准火焰根部持续扫射，2 秒即可打通通道！',
-          factTag: '即将生成本次《4F 宿舍火场演练勘验档案》',
-          camFrom: { x: 3.6, y: 1.25, z: -0.1 },
-          camTo: { x: 6.2, y: 1.2, z: -0.25 },
-          lookFrom: { x: 9.2, y: 0.75, z: -0.1 },
-          lookTo: { x: 9.2, y: 0.75, z: -0.1 },
-          chokeExposure: 0.08,
+          clockLabel: '教官专项剖析 · 断电 2 米外干粉压根',
+          headline: '面对初期阻路明火：先拉总闸断电，站在 2 米安全距离外持干粉对准火根扫射！',
+          factTag: '铁律记忆：小火快灭、大火快跑；若走廊已被大火封死，果断退回 402 湿巾封门待援',
+          camFrom: { x: 4.5, y: 1.3, z: -0.8 },
+          camTo: { x: 6.6, y: 1.15, z: -0.15 },
+          lookFrom: { x: 4.6, y: 0.85, z: -2.15 },
+          lookTo: { x: 9.2, y: 0.68, z: -0.1 },
+          chokeExposure: 0.06,
+          tremble: 0.03,
         },
       ],
     };
   }
 
+  // =========================================================================
+  // BE 01 · 浓烟一氧化碳缺氧昏迷倒地（冷灰管状黑视 + 2680Hz 耳鸣 + 1.62m→0.76m 低姿清净层对照教学！）
+  // =========================================================================
   if (!metrics.survived) {
     return {
       id: 'outro_fail_smoke',
       kind: 'outro_fail',
-      badge: '第一视角真实昏迷 CG · 浓烟缺氧倒地',
-      title: '耳鸣、发黑、双腿失力——真实火场一氧化碳昏迷前 4 秒',
-      durationSec: 8.6,
-      voiceClip: 'fail_debrief_warn',
+      endingCode: 'BE 01',
+      fxTheme: 'smoke',
+      badge: 'BE 01 · 毒烟窒息结局',
+      title: '耳鸣、黑视、双腿失力——火场一氧化碳昏迷前 4 秒',
+      durationSec: 14.5,
+      voiceClip: 'ending_be01_smoke',
       voiceMode: 'direct',
-      voiceAtSec: 4.5,
+      voiceAtSec: 3.8,
       beats: [
         {
           startSec: 0,
-          endSec: 2.1,
+          endSec: 2.2,
           visualMode: 'case_replay',
           clockLabel: '昏迷前 4 秒 · 缺氧眩晕耳鸣',
-          headline: '耳鸣嗡响、胸口窒息、四周视野向中心发黑收窄——一氧化碳正剥夺你的意识！',
-          factTag: '真实生理反应：吸入过量 CO 后先出现眩晕耳鸣与管状黑视，双腿瞬间发软',
+          headline: '高频耳鸣嗡响、胸口窒息、四周视野向瞳孔中心发黑收窄——剧毒浓烟正剥夺你的意识！',
+          factTag: '真实生理体验：站立吸入 CO 与 HCN 毒烟数口后，先眩晕耳鸣与管状黑视，双腿瞬间发软',
           camFrom: { x: px, y: py, z: pz },
-          camTo: { x: px + fwdX * 0.45, y: Math.max(0.65, py - 0.55), z: pz + fwdZ * 0.45 },
+          camTo: { x: px + fwdX * 0.45, y: Math.max(0.65, py - 0.58), z: pz + fwdZ * 0.45 },
           lookFrom: { x: lookAheadX, y: py - 0.1, z: lookAheadZ },
           lookTo: { x: lookAheadX, y: 0.65, z: lookAheadZ },
           camRollFrom: 0,
-          camRollTo: 0.28,
+          camRollTo: 0.3,
           blurFrom: 1.5,
           blurTo: 9.5,
           eyelidFrom: 0.12,
-          eyelidTo: 0.54,
+          eyelidTo: 0.56,
           smokeYFrom: Math.min(1.45, state.smokeCeilingY),
-          smokeYTo: 1.15,
-          chokeExposure: 0.78,
+          smokeYTo: 1.12,
+          chokeExposure: 0.8,
           dangerPulse: 0.62,
           tremble: 0.34,
           sfx: 'faint_collapse',
         },
         {
-          startSec: 2.1,
-          endSec: 4.4,
+          startSec: 2.2,
+          endSec: 4.5,
           visualMode: 'case_replay',
-          clockLabel: '失力倒地 · 意识坠入黑暗',
-          headline: '你重重摔倒在走廊瓷砖上，绿色的安全出口近在咫尺，眼皮却沉重地彻底合上…',
-          factTag: '真实消防数据：全国建筑火灾 80% 以上遇难者死于浓烟缺氧昏迷而非直接烧伤',
-          camFrom: { x: px + fwdX * 0.45, y: Math.max(0.65, py - 0.55), z: pz + fwdZ * 0.45 },
-          camTo: { x: px + fwdX * 0.6, y: 0.22, z: pz + fwdZ * 0.6 },
+          clockLabel: '失力侧倒 · 意识坠入黑暗',
+          headline: '你重重摔倒在冰冷的走廊瓷砖上，绿色的安全出口近在咫尺，眼皮却沉重地彻底合上…',
+          factTag: '真实消防数据：全国建筑火灾 80% 以上遇难者死于浓烟缺氧昏迷，而非直接烧伤',
+          camFrom: { x: px + fwdX * 0.45, y: Math.max(0.65, py - 0.58), z: pz + fwdZ * 0.45 },
+          camTo: { x: px + fwdX * 0.65, y: 0.22, z: pz + fwdZ * 0.65 },
           lookFrom: { x: lookAheadX, y: 0.65, z: lookAheadZ },
           lookTo: { x: 14.8, y: 0.42, z: -0.1 },
-          camRollFrom: 0.28,
+          camRollFrom: 0.3,
           camRollTo: 1.06,
           blurFrom: 9.5,
           blurTo: 16,
-          eyelidFrom: 0.54,
+          eyelidFrom: 0.56,
           eyelidTo: 1.0,
-          smokeYFrom: 1.15,
-          smokeYTo: 1.12,
+          smokeYFrom: 1.12,
+          smokeYTo: 1.1,
           chokeExposure: 0.96,
           dangerPulse: 0.25,
           tremble: 0.06,
           sfx: 'faint_blackout',
         },
         {
-          startSec: 4.4,
-          endSec: 8.6,
+          startSec: 4.5,
+          endSec: 14.5,
           visualMode: 'case_replay',
-          clockLabel: '保命对照 · 弯腰 0.78m 清净生路',
-          headline: '弯腰低姿贴地并捂湿毛巾——毒烟吸入骤降，贴地绿色安全出口瞬间清晰！',
-          factTag: '即将生成本次《4F 宿舍火场演练勘验档案》，对比红绿轨迹看清站立吸烟失误点',
-          camFrom: { x: 1.5, y: 1.52, z: -0.1 },
-          camTo: { x: 6.5, y: 0.78, z: -0.2 },
-          lookFrom: { x: 14.8, y: 0.75, z: -0.1 },
-          lookTo: { x: 14.8, y: 0.75, z: -0.1 },
+          clockLabel: '教官专项剖析 · 1.62m 死线 vs 0.76m 清净生路',
+          headline: '镜头从站立毒烟层缓缓俯降至 0.76m——弯腰贴地并捂紧湿毛巾，前方安全出口瞬间清晰！',
+          factTag: '铁律记忆：高温毒烟密度轻永远贴顶聚集，压低身姿走在清净层才能保住清醒走出火场',
+          camFrom: { x: 1.2, y: 1.62, z: -0.1 },
+          camTo: { x: 7.4, y: 0.76, z: -0.15 },
+          lookFrom: { x: 14.8, y: 0.78, z: -0.1 },
+          lookTo: { x: 14.8, y: 0.76, z: -0.1 },
           smokeYFrom: 1.18,
           smokeYTo: 1.18,
-          chokeExposure: 0.1,
-          tremble: 0.04,
+          chokeExposure: 0.08,
+          tremble: 0.03,
         },
       ],
     };
   }
 
+  // =========================================================================
+  // HE 02 · 隐藏结局：402 阳台湿布封门 + 119 液压云梯缓降获救（零遮挡侧外景全景英雄机位 + 专属云梯救援点评！）
+  // =========================================================================
   if (metrics.activeWinGoal === 'shelter_rescue') {
     return {
       id: 'outro_win_shelter',
       kind: 'outro_win',
-      badge: '室外实景大结局 · 119 消防云梯获救',
-      title: '冷静封门固守阳台，消防云梯精准抵达 402！',
-      durationSec: 8.4,
-      voiceClip: 'firefighter_ladder',
+      endingCode: 'HE 02',
+      fxTheme: 'rescue_ladder',
+      badge: 'HE 02 · 隐藏结局 · 冷静待援',
+      title: '湿布封门固守 402 阳台，重型消防云梯精准展开施救！',
+      durationSec: 13.2,
+      voiceClip: 'ending_he02_ladder',
       voiceMode: 'megaphone',
       voiceAtSec: 1.8,
       beats: [
         {
           startSec: 0,
-          endSec: 2.4,
+          endSec: 2.6,
           visualMode: 'case_replay',
-          clockLabel: '04:12 · 402 阳台挥灯接应',
-          headline: '紧闭 402 房门并用湿布严密封死门缝后，窗外红蓝警灯由远及近，重型消防云梯车已抵达楼下！',
-          factTag: '真实消防战例：无法强闯火海时，湿布堵缝 + 阳台挥灯求救是最高生还率方案',
-          camFrom: { x: 0, y: 1.35, z: 6.2 },
-          camTo: { x: 0, y: 1.62, z: 9.4 },
-          lookFrom: { x: 1.2, y: 0.2, z: 16.5 },
-          lookTo: { x: 2.0, y: -0.4, z: 17.4 },
+          clockLabel: '04:12 · 402 严密封门 · 南阳台挥灯引梯',
+          headline: '湿毛巾严密封死 402 房门阻断毒烟后，南阳台外红蓝爆闪警灯划破夜空，重型消防云梯车已抵楼下！',
+          factTag: '真实消防战例：外廊火势封路时绝不盲闯，退守独立房间湿布堵缝 + 窗口求救生还率最高',
+          camFrom: { x: -0.6, y: 1.38, z: 5.4 },
+          camTo: { x: 0.2, y: 1.56, z: 8.85 },
+          lookFrom: { x: 0.0, y: 1.25, z: 9.8 },
+          lookTo: { x: 1.6, y: -0.2, z: 16.5 },
           smokeYFrom: 2.35,
           smokeYTo: 2.35,
           forceRescueLights: true,
           sfx: 'siren',
         },
         {
-          startSec: 2.4,
-          endSec: 5.6,
+          startSec: 2.6,
+          endSec: 6.6,
           visualMode: 'case_replay',
-          clockLabel: '04:15 · 搭乘液压云梯缓降',
-          headline: '消防员展开银色钢架云梯直抵 402 窗台，护送你与室友沿云梯平稳降至安全地面！',
-          factTag: '请保持冷静紧握云梯护栏，已完全脱离 4F 浓烟危险区',
-          camFrom: { x: 0.15, y: 1.85, z: 10.6 },
-          camTo: { x: 0.85, y: -0.55, z: 15.6 },
-          lookFrom: { x: 2.2, y: -0.6, z: 17.4 },
-          lookTo: { x: -1.2, y: -1.0, z: 14.6 },
+          clockLabel: '04:15 · 镂空钢架液压云梯凌空接应',
+          headline: '银色钢架液压云梯稳稳架上 402 阳台吊篮！消防员全程护送你与室友平稳降至安全地面！',
+          factTag: '冷静决策赢得黄金救援窗口：远离走廊毒烟与回燃风险，安全完成高空缓降',
+          camFrom: { x: -5.4, y: 2.35, z: 13.8 },
+          camTo: { x: -4.8, y: -0.25, z: 19.2 },
+          lookFrom: { x: 0.8, y: 0.85, z: 12.8 },
+          lookTo: { x: 1.2, y: -0.35, z: 16.2 },
           forceRescueLights: true,
           chokeExposure: 0,
           sfx: 'win_chime',
         },
         {
-          startSec: 5.6,
-          endSec: 8.4,
+          startSec: 6.6,
+          endSec: 13.2,
           visualMode: 'case_replay',
-          clockLabel: '04:17 · 校园广场全员脱险',
-          headline: '双脚踏上夜空下的校园广场，红砖 4 号楼外全员零伤亡安全会合！',
-          factTag: `本次规范分 ${metrics.survivalScore}/100 · 即将展开你的纸质勘验档案`,
-          camFrom: { x: -4.2, y: -0.5, z: 22.8 },
-          camTo: { x: 4.2, y: 1.4, z: 23.6 },
-          lookFrom: { x: 0.4, y: 1.2, z: 12.6 },
-          lookTo: { x: 0.4, y: 1.8, z: 12.2 },
+          clockLabel: '04:18 · 4 号宿舍楼外全员零伤亡会合',
+          headline: '双脚踏上夜空下的校园广场，红砖 4 号楼外消防员与室友平安相聚——解锁隐藏结局！',
+          factTag: `固守待援教科书示范 · 牢记「小火快跑、浓烟关门、阳台挥灯拨打 119」`,
+          camFrom: { x: -4.8, y: -0.25, z: 22.8 },
+          camTo: { x: 4.8, y: 1.55, z: 23.8 },
+          lookFrom: { x: 0.6, y: 0.85, z: 13.4 },
+          lookTo: { x: 0.4, y: 1.75, z: 12.0 },
           forceRescueLights: true,
           chokeExposure: 0,
         },
@@ -1188,26 +1235,31 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
     };
   }
 
+  // =========================================================================
+  // HE 01 · 真结局：冲破 1F 推杆安全门 · 夜空消防云梯车广场接应（俯冲推杆门 + 广场全员欢聚 + 专属逃生点赞！）
+  // =========================================================================
   const exitRight = state.player.x >= 0;
   return {
     id: 'outro_win_escape',
     kind: 'outro_win',
-    badge: '室外实景大结局 · 全员平安脱险',
-    title: '冲出 1F 推杆安全门，夜空下消防车已在广场接应！',
-    durationSec: 8.4,
-    voiceClip: 'firefighter_win',
+    endingCode: 'HE 01',
+    fxTheme: 'rescue_escape',
+    badge: 'HE 01 · 真结局 · 逃出生天',
+    title: '冲破 1F 推杆安全门，夜空下重型消防车已在广场接应！',
+    durationSec: 12.6,
+    voiceClip: 'ending_he01_escape',
     voiceMode: 'megaphone',
-    voiceAtSec: 2.3,
+    voiceAtSec: 2.0,
     beats: [
       {
         startSec: 0,
-        endSec: 2.3,
+        endSec: 2.4,
         visualMode: 'case_replay',
-        clockLabel: '4F → 1F · 冲出推杆逃生门',
+        clockLabel: '4F → 1F · 冲破推杆安全门',
         headline: metrics.roommateWoken
-          ? '带着室友一路沿 3D 防烟混凝土楼梯奔至 1F，奋力推开绿色推杆逃生门！'
-          : '顺贴地绿灯沿 3D 防烟混凝土楼梯一口气冲至 1F，奋力撞开推杆安全门！',
-        factTag: '真实消防规范：防烟楼梯间严禁堆杂物，推杆门一撞即开直通室外安全区',
+          ? '带着室友一路沿 3D 防烟混凝土楼梯奔至 1F，奋力撞开绿色推杆逃生门冲入夜风！'
+          : '顺贴地绿灯沿 3D 防烟混凝土楼梯一口气冲至 1F，奋力撞开推杆安全门冲向室外！',
+        factTag: '消防规范要点：防烟楼梯间严禁堆放杂物，1F 推杆安全门一撞即开直通广场',
         camFrom: { x: exitRight ? 16.5 : -16.5, y: -0.25, z: -0.1 },
         camTo: { x: exitRight ? 21.1 : -21.1, y: -1.55, z: -0.1 },
         lookFrom: { x: exitRight ? 21.65 : -21.65, y: -1.35, z: -0.1 },
@@ -1218,34 +1270,34 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
         sfx: 'siren',
       },
       {
-        startSec: 2.3,
-        endSec: 5.5,
+        startSec: 2.4,
+        endSec: 6.4,
         visualMode: 'case_replay',
-        clockLabel: '室外广场 · 消防车红蓝警灯接应',
+        clockLabel: '校园广场 · 消防云梯车红蓝警灯接应',
         headline: metrics.firesExtinguished > 0
-          ? '扑灭初期火源并全层规范撤离！夜空下重型消防云梯车已到位展开水带扑救！'
-          : '新鲜夜风扑面而来！消防员在 4 号宿舍楼外挥手接应，成功避开全部火场杀手！',
+          ? '断电灭火并全程低姿撤离！夜空下重型消防车已抵 4 号楼外，消防员挥手迎接！'
+          : '新鲜夜风扑面而来！消防员在 4 号宿舍楼外广场挥手接应，成功避开全部火场陷阱！',
         factTag: metrics.roommateWoken
-          ? '你第一时间叫醒的 402 室友已随你在楼下安全会合！'
-          : '下次演练记得顺手摇醒下铺熟睡室友，挽救同伴生命！',
-        camFrom: { x: -5.6, y: -0.7, z: 23.4 },
-        camTo: { x: 1.6, y: 0.4, z: 24.0 },
-        lookFrom: { x: 0.8, y: 0.6, z: 13.8 },
-        lookTo: { x: 0.6, y: 1.1, z: 13.0 },
+          ? '你第一时间叫醒的 402 室友已随你在楼下安全警戒线外平安会合！'
+          : '小提示：下次演练别忘了顺手摇醒下铺室友，一同带离火场！',
+        camFrom: { x: -5.8, y: -0.75, z: 23.0 },
+        camTo: { x: 1.8, y: 0.35, z: 24.0 },
+        lookFrom: { x: 0.6, y: 0.45, z: 14.2 },
+        lookTo: { x: 0.6, y: 1.05, z: 13.0 },
         forceRescueLights: true,
         chokeExposure: 0,
         sfx: 'win_chime',
       },
       {
-        startSec: 5.5,
-        endSec: 8.4,
+        startSec: 6.4,
+        endSec: 12.6,
         visualMode: 'case_replay',
-        clockLabel: '演练圆满完成 · 生成勘验档案',
-        headline: `全程仅耗时 ${metrics.elapsedSec} 秒平安撤至室外安全区！规范评估得分 ${metrics.survivalScore}/100`,
-        factTag: '即将展开本次《4F 宿舍火场演练勘验档案》与实测路线平面图',
-        camFrom: { x: 1.6, y: 0.4, z: 24.0 },
-        camTo: { x: 6.6, y: 2.3, z: 22.8 },
-        lookFrom: { x: 0.6, y: 1.1, z: 13.0 },
+        clockLabel: '全员平安脱险 · 教科书级火场自救',
+        headline: `全程仅耗时 ${metrics.elapsedSec} 秒安全撤出 4 号宿舍楼！规范评分 ${metrics.survivalScore}/100`,
+        factTag: '真结局达成：叫醒同伴 · 湿巾低姿 · 手背试温 · 先断电再干粉 · 防烟楼梯撤离',
+        camFrom: { x: 1.8, y: 0.35, z: 24.0 },
+        camTo: { x: 6.8, y: 2.45, z: 22.8 },
+        lookFrom: { x: 0.6, y: 1.05, z: 13.0 },
         lookTo: { x: 0.2, y: 1.8, z: 12.2 },
         forceRescueLights: true,
         chokeExposure: 0,
@@ -1255,103 +1307,116 @@ export function getOutroCaseCinematic(state: SimState, metrics: EscapeMetrics): 
 }
 
 
-export type SpecialCgId =
-  | 'intro_corridor_escape'
+export type EndingId =
   | 'outro_win_escape'
   | 'outro_win_shelter'
   | 'outro_fail_smoke'
-  | 'outro_fail_elevator'
   | 'outro_fail_backdraft'
   | 'outro_fail_electric'
+  | 'outro_fail_elevator'
   | 'outro_fail_burn';
 
-export interface SpecialCgCatalogItem {
-  id: SpecialCgId;
-  category: 'intro' | 'win' | 'fail';
+export interface EndingCatalogItem {
+  id: EndingId;
+  code: string;
+  category: 'win' | 'fail';
   tag: string;
   title: string;
   triggerHint: string;
   durationLabel: string;
 }
 
-export const SPECIAL_CG_CATALOG: readonly SpecialCgCatalogItem[] = [
-  {
-    id: 'intro_corridor_escape',
-    category: 'intro',
-    tag: '开场实景',
-    title: '02:14 走廊监控爆燃 + 微信群炸屏惊醒',
-    triggerHint: '点击「开始演练」必看开场（前 5.2s 防误跳科普）',
-    durationLabel: '11.4s',
-  },
+/**
+ * 全部 7 个可分支达成的 3D 实景结局（2 个生还结局 + 5 个致命警示结局；不含必看开场导入）
+ */
+export const ENDING_CATALOG: readonly EndingCatalogItem[] = [
   {
     id: 'outro_win_escape',
+    code: 'HE 01',
     category: 'win',
-    tag: '主线结局',
-    title: '冲破 1F 推杆门 · 夜空消防云梯车广场接应',
-    triggerHint: '拉总闸干粉灭火，沿东侧 3D 防烟楼梯冲破 1F 推杆安全门',
-    durationLabel: '8.4s',
+    tag: '真结局 · 逃出生天',
+    title: '冲破 1F 推杆门 · 消防云梯车广场接应',
+    triggerHint: '叫醒室友湿巾护口、拉总闸干粉灭火，沿东侧 3D 防烟楼梯冲破 1F 推杆门',
+    durationLabel: '12.6s',
   },
   {
     id: 'outro_win_shelter',
+    code: 'HE 02',
     category: 'win',
-    tag: '隐藏结局',
-    title: '402 阳台固守待援 · 搭乘液压云梯缓降获救',
-    triggerHint: '浸湿毛巾 + 紧闭 402 房门 → 去南阳台开窗呼救 119 并挥手引梯',
-    durationLabel: '8.4s',
+    tag: '隐藏结局 · 冷静待援',
+    title: '402 阳台固守待援 · 搭乘 119 液压云梯缓降',
+    triggerHint: '浸湿毛巾 + 紧闭 402 房门 → 去南阳台开窗拨打 119 并挥手引导云梯',
+    durationLabel: '13.2s',
   },
   {
     id: 'outro_fail_smoke',
+    code: 'BE 01',
     category: 'fail',
-    tag: '真实昏迷 CG',
-    title: '浓烟一氧化碳缺氧倒地（耳鸣·黑视·侧倾闭眼）',
-    triggerHint: '进入浓烟走廊后站立/疾跑不弯腰，血氧归零触发',
-    durationLabel: '8.6s',
+    tag: '毒烟窒息结局',
+    title: '浓烟一氧化碳缺氧昏迷倒地（耳鸣·黑视·侧倾闭眼）',
+    triggerHint: '进入浓烟走廊后站立或疾跑不弯腰，血氧归零触发真实昏迷动画',
+    durationLabel: '14.5s',
   },
   {
     id: 'outro_fail_backdraft',
+    code: 'BE 02',
     category: 'fail',
-    tag: '轰燃警示 CG',
+    tag: '盲门轰燃结局',
     title: '盲推 94°C 404 起火门 · 600°C 轰燃掀翻昏迷',
     triggerHint: '走到西走廊北墙「404 起火寝室门」，未手背试温直接推门',
-    durationLabel: '8.4s',
+    durationLabel: '12.8s',
   },
   {
     id: 'outro_fail_electric',
+    code: 'BE 03',
     category: 'fail',
-    tag: '触电警示 CG',
+    tag: '湿水触电结局',
     title: '泼水扑救带电电瓶火 · 220V 强电弧击穿昏迷',
-    triggerHint: '未拉北墙配电总闸前，直接端起走廊蓝色接水盆泼火',
-    durationLabel: '8.2s',
+    triggerHint: '未拉北墙配电总闸前，直接端起走廊蓝色接水盆泼向电瓶火',
+    durationLabel: '13.8s',
   },
   {
     id: 'outro_fail_elevator',
+    code: 'BE 04',
     category: 'fail',
-    tag: '电梯陷阱 CG',
+    tag: '烟囱困梯结局',
     title: '火场误乘电梯 · 断电困梯与烟囱毒烟倒灌',
     triggerHint: '走出 402 房门后直接尝试乘坐走廊北墙正中的电梯',
-    durationLabel: '8.4s',
+    durationLabel: '14.2s',
   },
   {
     id: 'outro_fail_burn',
+    code: 'BE 05',
     category: 'fail',
-    tag: '烈火灼伤 CG',
+    tag: '热浪灼伤结局',
     title: '强冲未扑灭明火 · 500°C 热浪灼伤倒地昏迷',
     triggerHint: '未用干粉灭火器灭火直接硬闯东走廊电瓶明火',
-    durationLabel: '8.2s',
+    durationLabel: '13.6s',
   },
 ];
 
+export const ENDING_ID_SET: ReadonlySet<string> = new Set(ENDING_CATALOG.map((e) => e.id));
+
+/** 根据演练最终指标解析对应的结局档案项（用于勘验档案页展示已解锁结局徽章） */
+export function resolveEndingItem(metrics: EscapeMetrics): EndingCatalogItem {
+  let id: EndingId;
+  if (!metrics.survived && metrics.backdraftTriggered > 0) id = 'outro_fail_backdraft';
+  else if (!metrics.survived && metrics.waterShocked > 0) id = 'outro_fail_electric';
+  else if (!metrics.survived && metrics.elevatorTrapped > 0) id = 'outro_fail_elevator';
+  else if (!metrics.survived && metrics.finalHealth <= 0 && metrics.finalOxygen > 0) id = 'outro_fail_burn';
+  else if (!metrics.survived) id = 'outro_fail_smoke';
+  else if (metrics.activeWinGoal === 'shelter_rescue') id = 'outro_win_shelter';
+  else id = 'outro_win_escape';
+  return ENDING_CATALOG.find((e) => e.id === id) ?? ENDING_CATALOG[0];
+}
+
 /**
- * 供「3D CG 实景放映室」按 ID 直接在真实 Three.js WebGL 引擎中即时演算播放任意一段 CG（供玩家复盘与评委速览！）
+ * 供「火场 7 大结局图鉴」按结局 ID 直接在真实 Three.js WebGL 引擎中即时演算放映任意结局（供玩家复盘与评委速览！）
  */
 export function buildPreviewCinematic(
-  cgId: SpecialCgId,
+  endingId: EndingId,
   baseState: SimState
 ): { state: SimState; sequence: CinematicSequence } {
-  if (cgId === 'intro_corridor_escape') {
-    return { state: baseState, sequence: getIntroCinematic('corridor_escape') };
-  }
-
   const state: SimState = {
     ...baseState,
     finished: true,
@@ -1391,7 +1456,7 @@ export function buildPreviewCinematic(
     fatalMistakes: 0,
   };
 
-  if (cgId === 'outro_win_escape') {
+  if (endingId === 'outro_win_escape') {
     state.survived = true;
     state.player.x = 20.8;
     return {
@@ -1399,7 +1464,7 @@ export function buildPreviewCinematic(
       sequence: getOutroCaseCinematic(state, { ...baseMetrics, survived: true, activeWinGoal: 'reach_exit' }),
     };
   }
-  if (cgId === 'outro_win_shelter') {
+  if (endingId === 'outro_win_shelter') {
     state.survived = true;
     state.called119 = true;
     state.balconyWindowOpen = true;
@@ -1416,7 +1481,7 @@ export function buildPreviewCinematic(
       }),
     };
   }
-  if (cgId === 'outro_fail_backdraft') {
+  if (endingId === 'outro_fail_backdraft') {
     state.player = { ...state.player, x: -5.5, z: -1.0, yaw: 0, eyeY: 1.55 };
     return {
       state,
@@ -1428,7 +1493,7 @@ export function buildPreviewCinematic(
       }),
     };
   }
-  if (cgId === 'outro_fail_electric') {
+  if (endingId === 'outro_fail_electric') {
     state.player = { ...state.player, x: 6.1, z: 0.5, yaw: -Math.PI / 2, eyeY: 1.55 };
     return {
       state,
@@ -1440,7 +1505,7 @@ export function buildPreviewCinematic(
       }),
     };
   }
-  if (cgId === 'outro_fail_elevator') {
+  if (endingId === 'outro_fail_elevator') {
     state.player = { ...state.player, x: 0, z: -1.0, yaw: 0, eyeY: 1.55 };
     return {
       state,
@@ -1452,7 +1517,7 @@ export function buildPreviewCinematic(
       }),
     };
   }
-  if (cgId === 'outro_fail_burn') {
+  if (endingId === 'outro_fail_burn') {
     state.player = { ...state.player, x: 7.4, z: -0.1, yaw: -Math.PI / 2, eyeY: 1.45 };
     return {
       state,

@@ -494,12 +494,56 @@ export function buildDormArchitecture(): {
     }
   }
 
-  // 伸向 402 阳台的银色钢架消防救援云梯！
-  const ladder = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.22, 9.2), chromeMat);
-  ladder.position.set(-1.6, 3.6, -3.5);
-  ladder.rotation.x = 0.44;
-  ladder.rotation.y = 0.24;
-  truckGroup.add(ladder);
+  // 伸向 402 阳台的镂空银色钢架液压云梯（双纵梁 + 16 级横档 + 两侧护栏 + 顶部黄色救援吊篮，彻底告别实心灰板！）
+  const ladderGroup = new THREE.Group();
+  ladderGroup.position.set(-1.35, 3.35, -3.25);
+  ladderGroup.rotation.x = 0.44;
+  ladderGroup.rotation.y = 0.24;
+
+  const ladderLen = 8.8;
+  const railGeo = new THREE.BoxGeometry(0.08, 0.14, ladderLen);
+  const topRailGeo = new THREE.BoxGeometry(0.05, 0.05, ladderLen);
+  for (const rx of [-0.42, 0.42]) {
+    const mainRail = new THREE.Mesh(railGeo, chromeMat);
+    mainRail.position.set(rx, 0, 0);
+    ladderGroup.add(mainRail);
+    const guardRail = new THREE.Mesh(topRailGeo, chromeMat);
+    guardRail.position.set(rx, 0.42, 0);
+    ladderGroup.add(guardRail);
+  }
+  const rungGeo = new THREE.BoxGeometry(0.84, 0.05, 0.06);
+  const postGeo = new THREE.BoxGeometry(0.04, 0.42, 0.04);
+  for (let i = 0; i < 16; i++) {
+    const rz = -ladderLen * 0.46 + (i / 15) * (ladderLen * 0.92);
+    const rung = new THREE.Mesh(rungGeo, chromeMat);
+    rung.position.set(0, -0.02, rz);
+    ladderGroup.add(rung);
+    if (i % 3 === 0) {
+      for (const rx of [-0.42, 0.42]) {
+        const post = new THREE.Mesh(postGeo, chromeMat);
+        post.position.set(rx, 0.21, rz);
+        ladderGroup.add(post);
+      }
+    }
+  }
+  // 梯顶贴近 402 窗台的黄银消防救援吊篮（镂空栏杆框）
+  const basketBase = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.1, 1.05), truckStripe);
+  basketBase.position.set(0, 0.05, -ladderLen * 0.5 - 0.38);
+  ladderGroup.add(basketBase);
+  for (const bx of [-0.56, 0.56]) {
+    const bBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 1.05), truckStripe);
+    bBar.position.set(bx, 0.44, -ladderLen * 0.5 - 0.38);
+    ladderGroup.add(bBar);
+  }
+  const bFront = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.12, 0.06), truckStripe);
+  bFront.position.set(0, 0.74, -ladderLen * 0.5 - 0.88);
+  ladderGroup.add(bFront);
+  truckGroup.add(ladderGroup);
+
+  // 云梯底座液压转盘与撑杆
+  const turntable = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.45, 16), chromeMat);
+  turntable.position.set(0.3, 2.38, 0);
+  truckGroup.add(turntable);
 
   // 消防车顶红蓝爆闪警灯光源
   const truckRedBeacon = new THREE.PointLight(0xef4444, 6.5, 22, 1.4);

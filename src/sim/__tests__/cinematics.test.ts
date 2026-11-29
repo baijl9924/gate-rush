@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPreviewCinematic,
+  ENDING_CATALOG,
   getIntroCinematic,
   getOutroCaseCinematic,
   sampleCinematicFrame,
-  SPECIAL_CG_CATALOG,
 } from '../../config/cinematics';
 import { FIXED_DT } from '../../config/constants';
 import { SCENARIOS } from '../../config/scenarios';
@@ -128,7 +128,7 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     expect(sBalc.survived).toBe(true);
     expect(getOutroCaseCinematic(sBalc, computeMetrics(sBalc)).id).toBe('outro_win_shelter');
 
-    // 4. Shelter-in-place success (outdoor aerial ladder rescue finale + firefighter megaphone voice)
+    // 4. Shelter-in-place success (outdoor aerial ladder rescue finale + bespoke firefighter ladder voice)
     const sShelterWin = createInitialState('shelter_in_place');
     sShelterWin.finished = true;
     sShelterWin.survived = true;
@@ -137,7 +137,7 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     const shelterOutro = getOutroCaseCinematic(sShelterWin, computeMetrics(sShelterWin));
     expect(shelterOutro.id).toBe('outro_win_shelter');
     expect(shelterOutro.kind).toBe('outro_win');
-    expect(shelterOutro.voiceClip).toBe('firefighter_ladder');
+    expect(shelterOutro.voiceClip).toBe('ending_he02_ladder');
     expect(shelterOutro.voiceMode).toBe('megaphone');
     expect(sampleCinematicFrame(shelterOutro, shelterOutro.durationSec).camPos.z).toBeGreaterThan(20);
 
@@ -149,7 +149,7 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     const escOutro = getOutroCaseCinematic(sEscWin, computeMetrics(sEscWin));
     expect(escOutro.id).toBe('outro_win_escape');
     expect(escOutro.kind).toBe('outro_win');
-    expect(escOutro.voiceClip).toBe('firefighter_win');
+    expect(escOutro.voiceClip).toBe('ending_he01_escape');
     expect(escOutro.voiceMode).toBe('megaphone');
     expect(sampleCinematicFrame(escOutro, escOutro.durationSec).camPos.z).toBeGreaterThan(20);
   });
@@ -164,16 +164,27 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     expect(s.player.health).toBeLessThan(70);
   });
 
-  it('CG Gallery catalog covers all 8 special CGs and buildPreviewCinematic renders valid frames for every entry', () => {
-    expect(SPECIAL_CG_CATALOG).toHaveLength(8);
-    for (const item of SPECIAL_CG_CATALOG) {
+  it('Ending Codex catalog covers all 7 branchable 3D endings with 7 UNIQUE voiceovers, 7 UNIQUE fxThemes, and valid frames', () => {
+    expect(ENDING_CATALOG).toHaveLength(7);
+    expect(ENDING_CATALOG.filter((e) => e.category === 'win')).toHaveLength(2);
+    expect(ENDING_CATALOG.filter((e) => e.category === 'fail')).toHaveLength(5);
+    const seenVoices = new Set<string>();
+    const seenThemes = new Set<string>();
+    for (const item of ENDING_CATALOG) {
       const { state, sequence } = buildPreviewCinematic(item.id, createInitialState('corridor_escape'));
       expect(sequence.id).toBe(item.id);
-      expect(sequence.beats.length).toBeGreaterThanOrEqual(2);
+      expect(sequence.kind).not.toBe('intro');
+      expect(sequence.voiceClip).toBeTruthy();
+      expect(sequence.fxTheme).toBeTruthy();
+      seenVoices.add(sequence.voiceClip!);
+      seenThemes.add(sequence.fxTheme!);
+      expect(sequence.beats.length).toBeGreaterThanOrEqual(3);
       const mid = sampleCinematicFrame(sequence, sequence.durationSec * 0.5);
       expect(Number.isFinite(mid.camPos.x)).toBe(true);
       expect(Number.isFinite(mid.camPos.y)).toBe(true);
       expect(Number.isFinite(state.player.x)).toBe(true);
     }
+    expect(seenVoices.size).toBe(7);
+    expect(seenThemes.size).toBe(7);
   });
 });

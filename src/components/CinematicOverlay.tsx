@@ -16,6 +16,8 @@ interface CinematicOverlayProps {
   frame: SampledCinematicFrame;
   /** 前期科普导入锁定倒计时秒数（> 0 时不可跳过；= 0 时仅支持按 Space / Enter 跳过，杜绝误点鼠标跳过！） */
   skipLockedSec?: number;
+  /** 是否从「火场结局图鉴」直接预览放映（右上角按钮改为「返回结局图鉴」） */
+  previewMode?: boolean;
   onSkip: () => void;
 }
 
@@ -29,6 +31,7 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   sequence,
   frame,
   skipLockedSec = 0,
+  previewMode = false,
   onSkip,
 }) => {
   const { beat, visualMode, eyelid, blurPx, staticNoise, progress, elapsedSec } = frame;
@@ -296,22 +299,117 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   }
 
   // =========================================================================
-  // 模式 3：演练结束后的真实昏迷倒地警示 CG / 室外消防云梯获救大结局（case_replay）
+  // 模式 3：7 大结局全实时 3D 实景演绎（每个结局独立视效主题 fxTheme + 独立音效 + 独立讲解！）
   // =========================================================================
   const isWin = sequence.kind === 'outro_win';
+  const fx = sequence.fxTheme ?? (isWin ? 'rescue_escape' : 'smoke');
   const lidPct = Math.max(0, Math.min(52, eyelid * 52));
   const tunnelAlpha = !isWin && frame.chokeExposure > 0.35 ? Math.min(0.92, (frame.chokeExposure - 0.3) * 1.35) : 0;
+
+  // 各结局专属物理氛围屏效（轰燃炽白火浪 / 220V 蓝白高压电弧频闪 / 断梯幽暗红闪 / 500°C 热浪灼红 / 夜空红蓝警灯！）
+  const backdraftFlash =
+    fx === 'backdraft' && elapsedSec < 1.9
+      ? Math.max(0, 1 - elapsedSec / 1.9) * (elapsedSec < 0.45 ? 0.92 : 0.62)
+      : 0;
+  const electricArcFlash =
+    fx === 'electric' && elapsedSec < 2.1
+      ? Math.max(0, Math.sin(elapsedSec * 46) * 0.5 + 0.5) * (1 - elapsedSec / 2.2) * 0.72
+      : 0;
+  const elevatorRedPulse =
+    fx === 'elevator' && elapsedSec < 4.2
+      ? (0.2 + 0.25 * (Math.sin(elapsedSec * 7.5) * 0.5 + 0.5)) * (1 - eyelid * 0.6)
+      : 0;
+  const burnHeatGlow =
+    fx === 'burn' && elapsedSec < 4.1
+      ? (0.35 + 0.25 * Math.sin(elapsedSec * 9.0)) * (1 - eyelid * 0.55)
+      : 0;
+  const rescueStrobeRed =
+    (fx === 'rescue_escape' || fx === 'rescue_ladder') && frame.forceRescueLights
+      ? Math.sin(elapsedSec * 9.0) > 0
+      : false;
+
   const badgeTone = isWin
     ? 'border-emerald-400/60 bg-emerald-950/85 text-emerald-300'
-    : 'border-rose-500/70 bg-rose-950/85 text-rose-300';
+    : fx === 'electric'
+      ? 'border-sky-400/70 bg-sky-950/85 text-sky-200'
+      : fx === 'backdraft' || fx === 'burn'
+        ? 'border-orange-400/70 bg-orange-950/85 text-orange-200'
+        : 'border-rose-500/70 bg-rose-950/85 text-rose-300';
   const factTone = isWin
     ? 'border-emerald-400/40 bg-emerald-950/75 text-emerald-200'
-    : 'border-rose-500/45 bg-rose-950/75 text-rose-200';
-  const barColor = isWin ? 'bg-emerald-400' : 'bg-rose-500';
+    : fx === 'electric'
+      ? 'border-sky-400/45 bg-sky-950/75 text-sky-200'
+      : fx === 'backdraft' || fx === 'burn'
+        ? 'border-orange-400/45 bg-orange-950/75 text-orange-200'
+        : 'border-rose-500/45 bg-rose-950/75 text-rose-200';
+  const barColor = isWin
+    ? 'bg-emerald-400'
+    : fx === 'electric'
+      ? 'bg-sky-400'
+      : fx === 'backdraft' || fx === 'burn'
+        ? 'bg-orange-400'
+        : 'bg-rose-500';
 
   return (
     <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between overflow-hidden">
-      {/* 真实缺氧昏迷前光学失焦模糊 */}
+      {/* BE 02 专属：600°C 轰燃炽白→橙红冲击波爆闪 */}
+      {backdraftFlash > 0.02 && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            background:
+              elapsedSec < 0.45
+                ? `radial-gradient(circle at center, rgba(255,252,235,${backdraftFlash.toFixed(2)}) 0%, rgba(255,115,22,${(backdraftFlash * 0.85).toFixed(2)}) 62%, rgba(185,28,28,0.88) 100%)`
+                : `radial-gradient(circle at center, rgba(251,146,60,${(backdraftFlash * 0.45).toFixed(2)}) 15%, rgba(185,28,28,${backdraftFlash.toFixed(2)}) 85%, rgba(69,10,10,0.92) 100%)`,
+          }}
+        />
+      )}
+
+      {/* BE 03 专属：220V 高压青白电弧高频频闪 + 电击扫描线 */}
+      {electricArcFlash > 0.02 && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle at 60% 48%, rgba(224,242,254,${electricArcFlash.toFixed(2)}) 0%, rgba(56,189,248,${(electricArcFlash * 0.72).toFixed(2)}) 48%, rgba(12,74,110,${(electricArcFlash * 0.45).toFixed(2)}) 100%)`,
+            backgroundImage:
+              'repeating-linear-gradient(0deg, rgba(186,230,253,0.16) 0px, transparent 2px, transparent 5px)',
+          }}
+        />
+      )}
+
+      {/* BE 04 专属：断电电梯井应急红灯微闪 */}
+      {elevatorRedPulse > 0.02 && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            background: `radial-gradient(circle at 50% 25%, rgba(220,38,38,${elevatorRedPulse.toFixed(2)}) 0%, rgba(9,9,11,0.58) 70%, rgba(0,0,0,0.94) 100%)`,
+          }}
+        />
+      )}
+
+      {/* BE 05 专属：500°C 明火灼红热浪边缘脉动 */}
+      {burnHeatGlow > 0.02 && (
+        <div
+          className="fixed inset-0 pointer-events-none"
+          style={{
+            boxShadow: `inset 0 0 130px rgba(234,88,12,${burnHeatGlow.toFixed(2)}), inset 0 0 42px rgba(239,68,68,${Math.min(0.95, burnHeatGlow * 1.4).toFixed(2)})`,
+          }}
+        />
+      )}
+
+      {/* HE 01 / HE 02 专属：夜空广场红蓝消防警灯柔和氛围扫光 */}
+      {frame.forceRescueLights && isWin && (
+        <div
+          className="fixed inset-0 pointer-events-none transition-colors duration-150"
+          style={{
+            boxShadow: rescueStrobeRed
+              ? 'inset 0 48px 110px -40px rgba(239,68,68,0.28)'
+              : 'inset 0 48px 110px -40px rgba(56,189,248,0.28)',
+          }}
+        />
+      )}
+
+      {/* 真实缺氧/昏迷前光学失焦模糊 */}
       {blurPx > 0.3 && (
         <div
           className="fixed inset-0 pointer-events-none"
@@ -367,7 +465,7 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
           onClick={onSkip}
           className="pointer-events-auto btn-hardware shrink-0 px-3.5 py-2 rounded-full bg-slate-950/85 hover:bg-slate-900 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl backdrop-blur-md"
         >
-          <span>跳过看勘验档案</span>
+          <span>{previewMode ? '返回结局图鉴' : '跳过看勘验档案'}</span>
           <span className="text-[10px] font-mono text-amber-300">(Space)</span>
           <FastForward className="w-3.5 h-3.5 text-amber-300" />
         </button>
