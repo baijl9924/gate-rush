@@ -626,6 +626,21 @@ function dispatchEscapeSounds(state: SimState): void {
       case 'wake_roommate':
         soundEngine.playWakeRoommate();
         break;
+      case 'neighbor_warned':
+        soundEngine.playNeighborKnock();
+        break;
+      case 'breaker_cut':
+        soundEngine.playBreakerPull();
+        break;
+      case 'water_shock':
+        soundEngine.playWaterShock();
+        break;
+      case 'ceiling_warn':
+        soundEngine.playCeilingWarn();
+        break;
+      case 'ceiling_fall':
+        soundEngine.playCeilingCrash();
+        break;
       case 'door_test_cool':
         soundEngine.playDoorTestCool();
         break;

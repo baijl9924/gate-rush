@@ -295,6 +295,34 @@ export class SoundEngine {
     this.playTone(660, 940, 0.34, 'sine', 0.06, 0.72);
   }
 
+  public playBreakerPull(): void {
+    this.playTone(320, 90, 0.12, 'square', 0.11, 0);
+    this.playTone(140, 50, 0.18, 'triangle', 0.09, 0.08);
+  }
+
+  public playWaterShock(): void {
+    // 强电弧触电滋滋声 + 爆闪低频轰鸣
+    this.playTone(2100, 320, 0.18, 'sawtooth', 0.15, 0);
+    this.playTone(160, 34, 0.45, 'square', 0.14, 0.02);
+    this.playTone(1700, 480, 0.22, 'sawtooth', 0.11, 0.14);
+  }
+
+  public playNeighborKnock(): void {
+    this.playTone(240, 140, 0.06, 'triangle', 0.09, 0);
+    this.playTone(260, 150, 0.06, 'triangle', 0.09, 0.1);
+    this.playTone(540, 780, 0.16, 'sine', 0.07, 0.2);
+  }
+
+  public playCeilingWarn(): void {
+    this.playTone(980, 420, 0.18, 'sawtooth', 0.07, 0);
+    this.playTone(760, 360, 0.15, 'triangle', 0.06, 0.16);
+  }
+
+  public playCeilingCrash(): void {
+    this.playTone(180, 40, 0.32, 'sawtooth', 0.14, 0);
+    this.playTone(620, 180, 0.22, 'square', 0.08, 0.03);
+  }
+
   public playWin(): void {
     [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
       this.playTone(f, f, 0.24, 'triangle', 0.095, idx * 0.085);

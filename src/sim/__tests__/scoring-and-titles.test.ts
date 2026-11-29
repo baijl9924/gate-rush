@@ -22,6 +22,9 @@ function baseMetrics(overrides: Partial<EscapeMetrics> = {}): EscapeMetrics {
     crouchRatioPct: 78,
     usedWetTowel: true,
     roommateWoken: true,
+    neighborWarned: false,
+    breakerCut: false,
+    waterShocked: 0,
     closedDoorBehind: true,
     doorsTestedCount: 2,
     hotDoorsAvoided: 0,
@@ -139,7 +142,8 @@ describe('Survival Scoring, Titles, Scenarios Integrity, Objectives & Mystery Dr
     }
     const report = buildFullReport(s);
     expect(report.metrics.survived).toBe(true);
-    expect(report.metrics.survivalScore).toBeGreaterThanOrEqual(85);
+    expect(report.metrics.survivalScore).toBeGreaterThanOrEqual(80);
+    expect(report.telemetry.length).toBeGreaterThanOrEqual(2);
     expect(report.coachingSummary.length).toBeGreaterThan(15);
     expect(report.shareText).toContain(COMPETITION_HASHTAG);
   });

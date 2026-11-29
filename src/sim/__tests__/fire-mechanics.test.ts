@@ -241,4 +241,66 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s2.finished).toBe(true);
     expect(s2.survived).toBe(true);
   });
+
+  it('waking Dorm 402 roommate activates living 3D companion following behind the player', () => {
+    let s = createInitialState('corridor_escape');
+    s.player = { ...s.player, x: -1.0, z: 5.4, yaw: Math.PI / 2 };
+    s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(s.companion.active).toBe(true);
+    const startX = s.companion.x;
+    // 玩家向右走到东墙，室友跟着向右靠近
+    s.player = { ...s.player, x: 2.2, z: 5.4, yaw: 0 };
+    for (let i = 0; i < 90; i++) {
+      s = step(s, EMPTY_INPUT, FIXED_DT);
+    }
+    expect(s.companion.x).toBeGreaterThan(startX + 1.2);
+  });
+
+  it('pulling breaker box cuts live electrical fire power while splashing water on live fire causes fatal electric shock', () => {
+    // 1. 未断总闸直接泼水盆 (6.1, 1.45) → 触发触电爆闪扣血 + fatal mistake
+    let shock = createInitialState('corridor_escape');
+    shock.player = { ...shock.player, x: 6.1, z: 0.3, yaw: Math.PI };
+    shock = step(shock, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(shock.waterShocked).toBe(1);
+    expect(shock.player.health).toBeLessThan(80);
+    expect(shock.events.some((e) => e.type === 'water_shock')).toBe(true);
+    expect(shock.decisions.some((d) => d.fatal && d.id === 'fatal_water_electric')).toBe(true);
+
+    // 2. 先拉北墙配电箱总闸 (6.3, -2.25) → 成功断电并记录正确决策
+    let safe = createInitialState('corridor_escape');
+    safe.player = { ...safe.player, x: 6.3, z: -1.0, yaw: 0 };
+    safe = step(safe, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(safe.breakerCut).toBe(true);
+    expect(safe.powerOut).toBe(true);
+    expect(safe.player.flashlightOn).toBe(true);
+    expect(safe.events.some((e) => e.type === 'breaker_cut')).toBe(true);
+  });
+
+  it('warning Neighbor 403 in the corridor logs rescue decision with world coordinates', () => {
+    let s = createInitialState('corridor_escape');
+    // 面向 403 房门 (7.5, 1.9)，站在 (7.5, 0.7) 面向南 yaw = Math.PI
+    s.player = { ...s.player, x: 7.5, z: 0.7, yaw: Math.PI };
+    s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(s.neighborWarned).toBe(true);
+    expect(s.events.some((e) => e.type === 'neighbor_warned')).toBe(true);
+    const rec = s.decisions.find((d) => d.id === 'warn_neighbor_403');
+    expect(rec?.x).toBeDefined();
+    expect(rec?.z).toBeDefined();
+  });
+
+  it('corridor falling ceiling fixture triggers warning event and rewards dodging outside its radius', () => {
+    let s = createInitialState('corridor_escape');
+    s.player = { ...s.player, x: 2.6, z: 0.0, yaw: -Math.PI / 2 };
+    s = step(s, EMPTY_INPUT, FIXED_DT);
+    expect(s.fallingHazard?.phase).toBe('warning');
+    expect(s.events.some((e) => e.type === 'ceiling_warn')).toBe(true);
+
+    // 停在预警圈外等待 2.1s 坠落，无伤且记录避险决策
+    for (let i = 0; i < 60 * 2.1; i++) {
+      s = step(s, EMPTY_INPUT, FIXED_DT);
+    }
+    expect(s.fallingHazard?.phase).toBe('impacted');
+    expect(s.player.health).toBe(100);
+    expect(s.decisions.some((d) => d.id === 'dodged_ceiling_debris')).toBe(true);
+  });
 });

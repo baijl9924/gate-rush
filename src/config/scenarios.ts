@@ -31,11 +31,20 @@ export interface FireSpec {
   radius: number;
   intensity: number; // 0..1
   extinguishable: boolean;
+  electrical?: boolean;
 }
 
 export interface InteractableSpec {
   id: string;
-  kind: 'sink_towel' | 'alarm_box' | 'extinguisher' | 'balcony_window' | 'roommate';
+  kind:
+    | 'sink_towel'
+    | 'alarm_box'
+    | 'extinguisher'
+    | 'balcony_window'
+    | 'roommate'
+    | 'breaker_box'
+    | 'water_bucket'
+    | 'neighbor_403';
   label: string;
   x: number;
   z: number;
@@ -169,13 +178,16 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
       },
     ],
     fires: [
-      { id: 'fire_east_hall', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 2.35, intensity: 1.0, extinguishable: true },
+      { id: 'fire_east_hall', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 2.35, intensity: 1.0, extinguishable: true, electrical: true },
     ],
     interactables: [
       ROOMMATE_402,
       { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
       { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
       { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
+      { id: 'breaker_hall', kind: 'breaker_box', label: '4F 走廊配电总闸箱', x: 6.3, z: -2.25, y: 1.35 },
+      { id: 'water_hall', kind: 'water_bucket', label: '走廊接水盆（切勿直接泼带电火！）', x: 6.1, z: 1.45, y: 0.35 },
+      { id: 'neighbor_403', kind: 'neighbor_403', label: '403 寝室门（室内拍门求救！）', x: 7.5, z: 1.9, y: 1.2 },
       { id: 'window_402', kind: 'balcony_window', label: '402 阳台透气窗', x: 0, z: 9.5, y: 1.3 },
     ],
   },
@@ -209,6 +221,8 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
       { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
       { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
       { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
+      { id: 'breaker_hall', kind: 'breaker_box', label: '4F 走廊配电总闸箱', x: 6.3, z: -2.25, y: 1.35 },
+      { id: 'neighbor_403', kind: 'neighbor_403', label: '403 寝室门（室内拍门求救！）', x: 7.5, z: 1.9, y: 1.2 },
       { id: 'window_402', kind: 'balcony_window', label: '402 阳台透气窗', x: 0, z: 9.5, y: 1.3 },
     ],
   },
@@ -271,6 +285,8 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
       { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
       { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
       { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
+      { id: 'breaker_hall', kind: 'breaker_box', label: '4F 走廊配电总闸箱', x: 6.3, z: -2.25, y: 1.35 },
+      { id: 'neighbor_403', kind: 'neighbor_403', label: '403 寝室门（室内拍门求救！）', x: 7.5, z: 1.9, y: 1.2 },
       { id: 'window_402', kind: 'balcony_window', label: '402 阳台透气窗', x: 0, z: 9.5, y: 1.3 },
     ],
   },

@@ -37,6 +37,8 @@ export const BACKDRAFT_HEALTH_DAMAGE = 36; // 未测门温强推高温门触发�
 export const BACKDRAFT_O2_DAMAGE = 20;
 export const ELEVATOR_TRAP_O2_PENALTY = 22; // 误乘火场电梯断电受困扣氧
 export const ELEVATOR_TRAP_TIME_PENALTY = 15;
+export const WATER_ELECTRICAL_SHOCK_DAMAGE = 28; // 未断电直接泼水灭电器/电瓶火触发触电与爆闪灼伤！
+export const CEILING_DEBRIS_DAMAGE = 16; // 未躲开走廊受热坠落灯罩/火星砸伤
 
 // 干粉灭火器（PASS 提拔握压）与火势复燃
 export const EXTINGUISHER_MAX_AMMO = 100;
@@ -44,7 +46,8 @@ export const EXTINGUISHER_DRAIN_PER_SEC = 23;
 export const EXTINGUISHER_RANGE = 5.4;
 export const EXTINGUISHER_CONE_COS = 0.84; // ~33° 扇形喷射锥
 export const FIRE_SUPPRESS_RATE = 0.65; // 对准火源根部约 1.55 秒彻底扑灭初期明火
-export const FIRE_REGROW_RATE = 0.065; // 中途停手不彻底扑灭时火势缓慢复燃！
+export const FIRE_REGROW_RATE = 0.06; // 已断电或普通余火复燃速率
+export const ELECTRICAL_LIVE_REGROW_RATE = 0.16; // 未拉总闸的带电火源持续短路复燃更快！
 
 // 场景 3（固守待援）等待救援与主动挥手引导参数
 export const RESCUE_WAIT_DURATION_SEC = 14.0;

@@ -118,18 +118,26 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
 
         {state.interactables.map((it) => {
           if (it.used && it.kind !== 'balcony_window') return null;
+          if (it.kind === 'water_bucket') return null;
           const col =
             it.kind === 'roommate'
               ? '#c084fc'
               : it.kind === 'sink_towel'
                 ? '#38bdf8'
-                : it.kind === 'extinguisher'
+                : it.kind === 'extinguisher' || it.kind === 'breaker_box'
                   ? '#facc15'
-                  : it.kind === 'alarm_box'
-                    ? '#f87171'
-                    : '#34d399';
-          return <circle key={it.id} cx={mapX(it.x)} cy={mapY(it.z)} r={it.kind === 'roommate' ? 2.8 : 2.3} fill={col} />;
+                  : it.kind === 'neighbor_403'
+                    ? '#fb923c'
+                    : it.kind === 'alarm_box'
+                      ? '#f87171'
+                      : '#34d399';
+          return <circle key={it.id} cx={mapX(it.x)} cy={mapY(it.z)} r={it.kind === 'roommate' || it.kind === 'neighbor_403' ? 2.8 : 2.3} fill={col} />;
         })}
+
+        {/* 跟随跑动的室友实时位置小紫点 */}
+        {state.companion.active && (
+          <circle cx={mapX(state.companion.x)} cy={mapY(state.companion.z)} r="2.6" fill="#c084fc" stroke="#ffffff" strokeWidth="0.6" />
+        )}
 
         {state.fires.map((f) => {
           if (f.intensity <= 0.05) return null;
@@ -364,6 +372,12 @@ export const GameHud: React.FC<GameHudProps> = ({
               )}
             </div>
           )}
+
+          {state.companion.callout && (
+            <div className="px-3 py-1 rounded-full bg-indigo-950/80 border border-indigo-400/50 text-indigo-100 text-[11px] font-semibold backdrop-blur-md shadow">
+              {state.companion.callout}
+            </div>
+          )}
         </div>
 
         {/* 右上：紧凑荧光绿疏散小地图 */}
@@ -396,9 +410,13 @@ export const GameHud: React.FC<GameHudProps> = ({
                 ? '✓ 压制根部中… 按住 Space 别松手'
                 : p.hasExtinguisher
                   ? state.aimedFire.inRange
-                    ? '按住 Space 喷射灭火'
+                    ? state.aimedFire.electricalLive
+                      ? '⚡ 带电火源！先拉总闸或持续按住 Space 压制'
+                      : '按住 Space 喷射灭火'
                     : '靠近至 5m 内按住 Space 灭火'
-                  : '先取走廊干粉灭火器 (F)'}
+                  : state.aimedFire.electricalLive
+                    ? '⚡ 带电电瓶起火！先拉北墙总闸+拿干粉灭火器（严禁泼水）'
+                    : '先取走廊干粉灭火器 (F)'}
             </span>
           </div>
         )}

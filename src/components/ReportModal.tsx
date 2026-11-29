@@ -1,18 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import confetti from 'canvas-confetti';
 import {
-  AlertOctagon,
+  AlertTriangle,
   Check,
-  CheckCircle2,
   ChevronRight,
   Copy,
   Download,
   Film,
   Home,
   RotateCcw,
-  ShieldCheck,
 } from 'lucide-react';
-import { SCENARIOS, ScenarioId } from '../config/scenarios';
+import { getScenarioConfig, SCENARIOS, ScenarioId } from '../config/scenarios';
 import { renderEscapeReportDataUrl } from '../render/reportCardCanvas';
 import { FullEscapeReport } from '../sim/types';
 
@@ -34,7 +32,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const [copied, setCopied] = useState(false);
 
   const posterDataUrl = useMemo(() => renderEscapeReportDataUrl(report), [report]);
-  const { metrics, titleRule, decisions } = report;
+  const { metrics, decisions, missedPoints, coachingSummary } = report;
+  const cfg = getScenarioConfig(metrics.scenarioId);
 
   const currentIdx = SCENARIOS.findIndex((s) => s.id === metrics.scenarioId);
   const nextScenario = SCENARIOS[(currentIdx + 1) % SCENARIOS.length];
@@ -42,10 +41,10 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   useEffect(() => {
     if (metrics.survived) {
       confetti({
-        particleCount: 75,
-        spread: 70,
+        particleCount: 55,
+        spread: 60,
         origin: { y: 0.55 },
-        colors: ['#22c55e', '#38bdf8', '#f59e0b'],
+        colors: ['#15803d', '#0369a1', '#b91c1c'],
       });
     }
   }, [metrics.survived]);
@@ -53,7 +52,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const handleDownload = () => {
     const a = document.createElement('a');
     a.href = posterDataUrl;
-    a.download = `火场逃生体检单-${titleRule.title}.png`;
+    a.download = `4F火场勘验档案-${metrics.elapsedSec}s.png`;
     a.click();
   };
 
@@ -68,91 +67,116 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-md overflow-y-auto p-3 sm:p-6 flex items-center justify-center">
-      <div className="w-full max-w-5xl rounded-2xl bg-[#0b1019] border border-white/15 shadow-2xl overflow-hidden my-auto">
+    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-md overflow-y-auto p-3 sm:p-6 flex items-center justify-center">
+      <div className="w-full max-w-5xl rounded-2xl bg-[#F5F0E6] text-[#1C1917] border border-stone-400/50 shadow-[0_28px_80px_rgba(0,0,0,0.8)] overflow-hidden my-auto">
+        {/* 顶部勘验档案双道红黑装订条 */}
+        <div className="h-2 bg-[#B91C1C]" />
+        <div className="h-0.5 bg-[#1C1917]" />
+
         <div className="grid grid-cols-1 md:grid-cols-12">
-          {/* 左侧高清可保存火场体检单 PNG */}
-          <div className="md:col-span-5 bg-[#060910] p-4 sm:p-5 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-white/10">
+          {/* 左侧：纸质勘验复盘档案图（含你的真实 4F 轨迹平面图 + O2 血氧曲线 + 朱红印章） */}
+          <div className="md:col-span-5 bg-[#E7DFD1] p-4 sm:p-5 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-300">
             <img
               src={posterDataUrl}
-              alt={`高校宿舍火场逃生实战体检单 - ${titleRule.title}`}
-              className="w-full max-w-[330px] rounded-xl shadow-2xl border border-white/10"
+              alt="4F 宿舍火场演练勘验档案"
+              className="w-full max-w-[345px] rounded-md shadow-[0_12px_32px_rgba(28,25,23,0.28)] border border-stone-400/60"
             />
-            <p className="mt-2.5 text-[11px] text-slate-400">
-              电脑点右侧下载，手机/微信长按上方图片即可转发室友
+            <p className="mt-2.5 text-[11px] text-stone-600 font-medium">
+              电脑点击下载高清档案图 · 手机长按上方档案直接转发室友对比轨迹
             </p>
           </div>
 
-          {/* 右侧：逐项生死决策复盘清单（真正带走救命知识！） */}
+          {/* 右侧：真人教官复盘 + 与轨迹图编号①②③对应的简洁时间轴（绝不重复贴 AI 废话！） */}
           <div className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4">
-            <div className="space-y-3.5">
-              <div className="flex items-center justify-between">
-                <span
-                  className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full ${
-                    metrics.survived
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/50'
-                      : 'bg-rose-500/20 text-rose-300 border border-rose-500/50'
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  {metrics.survived
-                    ? `成功脱险 · 规范分 ${metrics.survivalScore}/100`
-                    : `演练遇险 · ${metrics.failReason}`}
-                </span>
-                <div className="flex items-center gap-2">
-                  {onReplayCase && (
-                    <button
-                      type="button"
-                      onClick={onReplayCase}
-                      className="btn-hardware px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 font-bold text-[11px] inline-flex items-center gap-1"
+            <div className="space-y-4">
+              {/* 顶部结果行 */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-300">
+                <div>
+                  <div className="text-[11px] font-mono font-bold text-stone-500 uppercase tracking-wider">
+                    {cfg.name} · 演练记录
+                  </div>
+                  <div className="flex items-baseline gap-3 mt-0.5">
+                    <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-[#18181B]">
+                      {metrics.survived ? `平安脱险 · ${metrics.elapsedSec}s` : `演练遇险 · ${metrics.elapsedSec}s`}
+                    </h2>
+                    <span
+                      className={`font-mono font-black text-xl ${
+                        metrics.survived ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                      }`}
                     >
-                      <Film className="w-3.5 h-3.5" />
-                      重看案例动画
-                    </button>
-                  )}
-                  <span className="text-xs font-mono text-slate-400">用时 {metrics.elapsedSec}s</span>
+                      {metrics.survivalScore}
+                      <span className="text-xs text-stone-500 font-bold">/100</span>
+                    </span>
+                  </div>
                 </div>
+
+                {onReplayCase && (
+                  <button
+                    type="button"
+                    onClick={onReplayCase}
+                    className="btn-hardware px-3 py-1.5 rounded-lg bg-[#1C1917] hover:bg-stone-800 text-[#F5F0E6] font-bold text-xs inline-flex items-center gap-1.5 shadow"
+                  >
+                    <Film className="w-3.5 h-3.5 text-amber-400" />
+                    重看案例 3D 动画
+                  </button>
+                )}
               </div>
 
-              <div>
-                <h2 className="text-2xl sm:text-3xl font-black" style={{ color: titleRule.badgeColor }}>
-                  {titleRule.title}
-                </h2>
-                <p className="text-sm text-slate-300 mt-1 leading-relaxed">{report.coachingSummary}</p>
+              {/* 教官简评 + 实操可补细节 */}
+              <div className="border-l-4 border-[#B91C1C] pl-3.5 space-y-2">
+                <p className="text-sm font-semibold text-stone-800 leading-relaxed">
+                  {coachingSummary}
+                </p>
+                {missedPoints.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {missedPoints.map((mp) => (
+                      <span
+                        key={mp}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-900/10 border border-amber-800/25 text-[11px] font-bold text-amber-950"
+                      >
+                        <AlertTriangle className="w-3 h-3 text-amber-700 shrink-0" />
+                        {mp}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              {/* 逐项火场行为审计清单 */}
+              {/* 编号动作时间轴（与左侧轨迹图 ①②③ 坐标针一一对应，干练不啰嗦） */}
               <div className="space-y-1.5">
-                <div className="text-xs font-bold text-amber-300">
-                  本次火场关键生死动作审计（{decisions.length} 项记录）
+                <div className="flex items-center justify-between text-xs font-bold text-stone-600">
+                  <span>关键动作时间轴（对应左侧平面图编号）</span>
+                  <span className="font-mono text-[11px] text-stone-500">共 {decisions.length} 项</span>
                 </div>
-                <div className="max-h-[240px] overflow-y-auto space-y-2 pr-1">
+
+                <div className="max-h-[215px] overflow-y-auto divide-y divide-stone-300/70 border border-stone-300 rounded-lg bg-[#FBF8F2] px-3">
                   {decisions.length === 0 ? (
-                    <div className="rounded-xl bg-slate-900/90 border border-white/10 p-3 text-xs text-slate-400">
-                      本局尚未记录到关键消防设施交互。记住：进走廊先浸湿毛巾、推门前先按 T 试门温、弯腰低姿贴地撤离！
+                    <div className="py-4 text-xs text-stone-500">
+                      未记录到消防设施交互。记住进走廊前先浸湿毛巾、按 T 试门温、按 C 弯腰低姿。
                     </div>
                   ) : (
-                    decisions.map((d) => (
-                      <div
-                        key={d.id}
-                        className={`rounded-xl p-3 border text-xs ${
-                          d.good
-                            ? 'bg-emerald-950/50 border-emerald-500/35 text-emerald-100'
-                            : 'bg-rose-950/60 border-rose-500/45 text-rose-100'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 font-bold">
-                          <span className="flex items-center gap-1.5">
-                            {d.good ? (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                            ) : (
-                              <AlertOctagon className="w-4 h-4 text-rose-400 shrink-0" />
-                            )}
-                            {d.title}
-                          </span>
-                          <span className="font-mono text-[10px] opacity-75">{d.timeSec}s</span>
+                    decisions.map((d, idx) => (
+                      <div key={d.id} className="py-2 flex items-start gap-2.5 text-xs">
+                        <span
+                          className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center font-mono font-bold text-[10px] text-white mt-0.5 ${
+                            d.good ? 'bg-[#15803D]' : 'bg-[#B91C1C]'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`font-bold ${d.good ? 'text-stone-900' : 'text-[#B91C1C]'}`}>
+                              {d.title}
+                            </span>
+                            <span className="font-mono text-[11px] text-stone-500 shrink-0">
+                              {d.timeSec.toFixed(1)}s
+                            </span>
+                          </div>
+                          {!d.good && (
+                            <div className="text-[11px] text-red-900/80 mt-0.5">{d.detail}</div>
+                          )}
                         </div>
-                        <p className="mt-1 text-[11px] opacity-90 leading-relaxed">{d.detail}</p>
                       </div>
                     ))
                   )}
@@ -161,23 +185,23 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             </div>
 
             {/* 底部行动按钮组 */}
-            <div className="space-y-2">
+            <div className="space-y-2 pt-1">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={handleDownload}
-                  className="btn-hardware h-11 rounded-xl bg-emerald-500 text-slate-950 font-black text-sm flex items-center justify-center gap-1.5 shadow-[0_4px_0_#065f46]"
+                  className="btn-hardware h-11 rounded-xl bg-[#B91C1C] hover:bg-red-800 text-white font-black text-sm flex items-center justify-center gap-1.5 shadow"
                 >
                   <Download className="w-4 h-4" />
-                  保存逃生体检单
+                  保存勘验档案 PNG
                 </button>
                 <button
                   type="button"
                   onClick={handleCopyShare}
-                  className="btn-hardware h-11 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 font-bold text-sm flex items-center justify-center gap-1.5"
+                  className="btn-hardware h-11 rounded-xl bg-[#1C1917] hover:bg-stone-800 text-[#F5F0E6] font-bold text-sm flex items-center justify-center gap-1.5"
                 >
                   {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                  {copied ? '已复制科普文案' : '复制分享给室友'}
+                  {copied ? '已复制分享文案' : '复制分享给室友'}
                 </button>
               </div>
 
@@ -185,7 +209,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <button
                   type="button"
                   onClick={onReplay}
-                  className="btn-hardware h-10 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-xs flex items-center justify-center gap-1"
+                  className="btn-hardware h-10 rounded-xl bg-stone-200 hover:bg-stone-300 text-stone-900 font-bold text-xs flex items-center justify-center gap-1"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   再练一次
@@ -193,7 +217,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <button
                   type="button"
                   onClick={() => onNextScenario(nextScenario.id)}
-                  className="btn-hardware h-10 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1"
+                  className="btn-hardware h-10 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-xs flex items-center justify-center gap-1"
                 >
                   <span>下一场景</span>
                   <ChevronRight className="w-3.5 h-3.5" />
@@ -201,7 +225,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                 <button
                   type="button"
                   onClick={onBackHome}
-                  className="btn-hardware h-10 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-xs flex items-center justify-center gap-1"
+                  className="btn-hardware h-10 rounded-xl bg-stone-200/70 hover:bg-stone-300 text-stone-700 font-bold text-xs flex items-center justify-center gap-1"
                 >
                   <Home className="w-3.5 h-3.5" />
                   换场景

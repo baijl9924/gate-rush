@@ -1,10 +1,12 @@
 import {
   BACKDRAFT_HEALTH_DAMAGE,
   BACKDRAFT_O2_DAMAGE,
+  CEILING_DEBRIS_DAMAGE,
   CLEAN_AIR_O2_REGEN,
   CLOSED_DOOR_SMOKE_FACTOR,
   CROUCH_EYE_Y,
   CROUCH_SPEED,
+  ELECTRICAL_LIVE_REGROW_RATE,
   ELEVATOR_TRAP_O2_PENALTY,
   ELEVATOR_TRAP_TIME_PENALTY,
   EXTINGUISHER_CONE_COS,
@@ -31,6 +33,7 @@ import {
   STAND_EYE_Y,
   TIME_LIMIT_SEC,
   WALK_SPEED,
+  WATER_ELECTRICAL_SHOCK_DAMAGE,
   WET_TOWEL_SMOKE_REDUCTION,
 } from '../config/constants';
 import { DoorSpec, FireSpec, getScenarioConfig, InteractableSpec, ScenarioId } from '../config/scenarios';
@@ -68,11 +71,14 @@ function buildMysteryLayout(seed: number): {
   interactables: InteractableSpec[];
 } {
   const roll = nextRandomInt(seed, 0, 3);
-  const baseInteractables: InteractableSpec[] = [
+  const corridorExtras: InteractableSpec[] = [
     { id: 'roommate_402', kind: 'roommate', label: '下铺熟睡室友（快叫醒！）', x: -2.4, z: 5.4, y: 0.72 },
     { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
     { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
     { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
+    { id: 'breaker_hall', kind: 'breaker_box', label: '4F 走廊配电总闸箱', x: 6.3, z: -2.25, y: 1.35 },
+    { id: 'water_hall', kind: 'water_bucket', label: '走廊接水盆（切勿直接泼带电火！）', x: 6.1, z: 1.45, y: 0.35 },
+    { id: 'neighbor_403', kind: 'neighbor_403', label: '403 寝室门（室内拍门求救！）', x: 7.5, z: 1.9, y: 1.2 },
     { id: 'window_402', kind: 'balcony_window', label: '402 阳台透气窗', x: 0, z: 9.5, y: 1.3 },
   ];
 
@@ -88,9 +94,9 @@ function buildMysteryLayout(seed: number): {
         { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit', blockedByClutter: true },
       ],
       fires: [
-        { id: 'fire_mystery_east', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 2.35, intensity: 1.0, extinguishable: true },
+        { id: 'fire_mystery_east', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 2.35, intensity: 1.0, extinguishable: true, electrical: true },
       ],
-      interactables: baseInteractables,
+      interactables: corridorExtras,
     };
   }
 
@@ -109,7 +115,7 @@ function buildMysteryLayout(seed: number): {
         { id: 'fire_mystery_west', label: '走廊杂物起火点', x: -9.0, z: -0.2, radius: 1.9, intensity: 1.0, extinguishable: true },
         { id: 'fire_mystery_east_edge', label: '东侧漫延火舌', x: 12.5, z: 0.85, radius: 1.4, intensity: 0.85, extinguishable: true },
       ],
-      interactables: baseInteractables,
+      interactables: corridorExtras,
     };
   }
 
@@ -170,8 +176,11 @@ export function createInitialState(
     smokeCeilingY: cfg.initialSmokeY,
     powerOut: false,
     powerOutageAtSec: cfg.powerOutageAtSec,
+    breakerCut: false,
     alarmActive: true,
     roommateWoken: false,
+    neighborWarned: false,
+    waterShocked: 0,
     closedDoorBehind: false,
     balconyWindowOpen: false,
     called119: false,
@@ -203,6 +212,16 @@ export function createInitialState(
       handActionTimer: 0,
       handActionType: 'none',
     },
+    companion: {
+      active: false,
+      x: -2.1,
+      z: 5.4,
+      yaw: 0,
+      crouching: false,
+      callout: null,
+      calloutTtl: 0,
+    },
+    fallingHazard: null,
     doors: doorsSpec.map((d) => ({
       ...d,
       tested: false,
@@ -215,6 +234,18 @@ export function createInitialState(
     focused: null,
     aimedFire: null,
     decisions: [],
+    telemetry: [
+      {
+        t: 0,
+        x: cfg.spawn.x,
+        z: cfg.spawn.z,
+        crouching: false,
+        inSmoke: false,
+        o2: MAX_OXYGEN,
+        hp: MAX_HEALTH,
+        smokeY: cfg.initialSmokeY,
+      },
+    ],
     smokeTicksTotal: 0,
     smokeTicksCrouched: 0,
     doorsTestedCount: 0,
@@ -227,11 +258,11 @@ export function createInitialState(
       id: 1,
       text:
         scenarioId === 'mystery_drill'
-          ? '突发盲演火警！门外火情完全未知！'
-          : `${cfg.clockText} 火警骤响！走廊已出现浓烟！`,
+          ? '突发盲演火警！门外火情完全未知'
+          : `${cfg.clockText} 火警骤响，走廊浓烟已起`,
       subtext: cfg.objectiveBrief,
       tone: 'amber',
-      ttl: 5.2,
+      ttl: 4.5,
     },
     toastSeq: 1,
     events: [],
@@ -247,7 +278,7 @@ function pushToast(
   text: string,
   tone: 'emerald' | 'amber' | 'rose' | 'cyan',
   subtext?: string,
-  ttl = 3.6
+  ttl = 3.5
 ): void {
   state.toastSeq += 1;
   state.toast = { id: state.toastSeq, text, subtext, tone, ttl };
@@ -255,11 +286,36 @@ function pushToast(
 
 function recordDecision(state: SimState, rec: Omit<DecisionRecord, 'timeSec'>): void {
   if (state.decisions.some((d) => d.id === rec.id)) return;
-  state.decisions.push({ ...rec, timeSec: Number(state.elapsedSec.toFixed(1)) });
+  state.decisions.push({
+    ...rec,
+    timeSec: Number(state.elapsedSec.toFixed(1)),
+    x: rec.x ?? Number(state.player.x.toFixed(2)),
+    z: rec.z ?? Number(state.player.z.toFixed(2)),
+  });
+}
+
+function pushCompanionCallout(state: SimState, text: string, ttl = 3.4): void {
+  if (!state.companion.active || state.companion.calloutTtl > 0.2) return;
+  state.companion.callout = text;
+  state.companion.calloutTtl = ttl;
+}
+
+function appendTelemetryPoint(state: SimState): void {
+  const p = state.player;
+  state.telemetry.push({
+    t: Number(state.elapsedSec.toFixed(2)),
+    x: Number(p.x.toFixed(2)),
+    z: Number(p.z.toFixed(2)),
+    crouching: p.crouching,
+    inSmoke: p.inSmoke,
+    o2: Math.round(p.oxygen),
+    hp: Math.round(p.health),
+    smokeY: Number(state.smokeCeilingY.toFixed(2)),
+  });
 }
 
 /**
- * 视野锥内寻找最近的交互对象（门 / 熟睡室友 / 洗手台湿毛巾 / 报警器 / 灭火器 / 阳台窗）。
+ * 视野锥内寻找最近的交互对象（门 / 熟睡室友 / 洗手台 / 配电总闸 / 接水盆 / 403 邻居 / 报警器 / 灭火器 / 阳台窗）。
  */
 function findFocusedTarget(state: SimState): FocusedTarget | null {
   const p = state.player;
@@ -269,7 +325,6 @@ function findFocusedTarget(state: SimState): FocusedTarget | null {
   let best: FocusedTarget | null = null;
   let bestScore = Infinity;
 
-  // 1. 检测所有门（允许对已打开的 402 房门回身按 F 随手关门阻烟！）
   for (const d of state.doors) {
     const canCloseOpenDorm =
       d.role === 'dorm' && d.isOpen && Math.abs(p.z - d.z) > 0.52;
@@ -286,30 +341,30 @@ function findFocusedTarget(state: SimState): FocusedTarget | null {
     if (score < bestScore) {
       bestScore = score;
       let primaryHint = '按 F 打开门';
-      let secondaryHint: string | undefined = d.tested ? undefined : '按 T 用手背先试门温（防轰燃！）';
+      let secondaryHint: string | undefined = d.tested ? undefined : '按 T 用手背先试门温（防轰燃）';
 
       if (canCloseOpenDorm) {
-        primaryHint = '按 F 随手关闭 402 房门（阻隔浓烟蔓延！）';
+        primaryHint = '按 F 随手关闭 402 房门阻烟';
         secondaryHint = undefined;
       } else if (d.role === 'elevator') {
-        primaryHint = '按 F 乘坐电梯下楼（危险！）';
-        secondaryHint = '提示：火场切勿乘电梯，请寻找绿色安全出口楼梯！';
+        primaryHint = '按 F 乘坐电梯下楼';
+        secondaryHint = '火场切勿乘电梯，请找安全出口楼梯';
       } else if (d.blockedByClutter) {
-        primaryHint = '按 F 尝试推开安全门（前方有杂物堆积）';
-        secondaryHint = d.tested ? '通道已被杂物锁堵，请迅速转向另一侧楼梯！' : '可按 T 测温或按 F 确认门体状态';
+        primaryHint = '按 F 尝试推开安全门';
+        secondaryHint = d.tested ? '通道被杂物锁堵，请转东侧楼梯' : '前方堆满杂物';
       } else if (d.tested && d.isHot) {
         if (d.role === 'dorm' && !d.sealedWithWetTowel) {
           primaryHint = p.hasWetTowel
-            ? '按 F 用湿毛巾封堵门缝（阻止浓烟渗入！）'
-            : `门体 ${d.hotTempC}°C 滚烫！先去东墙洗手台浸湿毛巾再封门缝`;
+            ? '按 F 用湿毛巾封堵门缝'
+            : `门温 ${d.hotTempC}°C 滚烫！先去洗手台浸湿毛巾`;
         } else if (d.sealedWithWetTowel) {
-          primaryHint = '门缝已用湿布严密封堵（请速去南阳台呼救 119！）';
+          primaryHint = '门缝已封堵（去南阳台打 119）';
         } else {
-          primaryHint = `门后烈火滚烫 (${d.hotTempC}°C)！绝不可推开，立刻转向备用楼梯！`;
+          primaryHint = `门后 ${d.hotTempC}°C 滚烫！立刻转向备用楼梯`;
         }
         secondaryHint = undefined;
       } else if (d.tested && !d.isHot) {
-        primaryHint = `门温正常 (${d.hotTempC}°C) · 按 F 推门通过`;
+        primaryHint = `门温 ${d.hotTempC}°C 安全 · 按 F 推门`;
       }
 
       best = {
@@ -325,7 +380,6 @@ function findFocusedTarget(state: SimState): FocusedTarget | null {
     }
   }
 
-  // 2. 检测室内与走廊交互设施（含下铺熟睡室友）
   for (const it of state.interactables) {
     if (it.used && it.kind !== 'balcony_window') continue;
     const dx = it.x - p.x;
@@ -340,21 +394,30 @@ function findFocusedTarget(state: SimState): FocusedTarget | null {
       bestScore = score;
       let primaryHint = `按 F 使用：${it.label}`;
       if (it.kind === 'roommate') {
-        primaryHint = '按 F 摇醒熟睡室友共同撤离！';
+        primaryHint = '按 F 摇醒熟睡室友一起走';
       } else if (it.kind === 'sink_towel') {
-        primaryHint = '按 F 拧开水龙头浸湿毛巾捂口鼻（大幅抗烟！）';
+        primaryHint = '按 F 浸湿毛巾捂口鼻';
       } else if (it.kind === 'extinguisher') {
-        primaryHint = '按 F 提起干粉灭火器（对准火源根部按住 Space 喷射）';
+        primaryHint = '按 F 提起干粉灭火器';
       } else if (it.kind === 'alarm_box') {
-        primaryHint = '按 F 击碎玻璃拉响全楼手动火警！';
+        primaryHint = '按 F 拉响全楼手动火警';
+      } else if (it.kind === 'breaker_box') {
+        primaryHint = '按 F 拉断 4F 配电总闸（切断带电火源）';
+      } else if (it.kind === 'water_bucket') {
+        primaryHint = '按 F 端起水盆泼向火源';
+      } else if (it.kind === 'neighbor_403') {
+        const eastActive = state.fires.some((f) => f.x > 3 && f.intensity > 0.15);
+        primaryHint = eastActive
+          ? '按 F 隔门大喊：外面有火别开！湿布封缝打 119'
+          : '按 F 敲门通知 403：火已灭，快湿巾弯腰撤离！';
       } else if (it.kind === 'balcony_window') {
         if (state.called119 && state.activeWinGoal === 'shelter_rescue') {
           primaryHint =
             state.waveCooldownSec > 0.05
-              ? `云梯正加速逼近（${Math.ceil(state.rescueTimerSec)}s）· 保持在窗边呼吸新鲜空气`
-              : '按 F 挥动湿毛巾 / 晃手机灯光引导消防云梯加速定位！';
+              ? `云梯逼近中 (${Math.ceil(state.rescueTimerSec)}s)`
+              : '按 F 挥动湿巾 / 晃手电引导消防云梯';
         } else {
-          primaryHint = '按 F 推开阳台窗呼吸新鲜空气并拨打 119 挥手呼救';
+          primaryHint = '按 F 开窗透气并拨打 119 呼救';
         }
       }
       best = {
@@ -388,10 +451,13 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     remainingSec: Math.max(0, prev.remainingSec - dt),
     waveCooldownSec: Math.max(0, prev.waveCooldownSec - dt),
     player: { ...prev.player },
+    companion: { ...prev.companion },
+    fallingHazard: prev.fallingHazard ? { ...prev.fallingHazard } : null,
     doors: prev.doors.map((d) => ({ ...d })),
     fires: prev.fires.map((f) => ({ ...f })),
     interactables: prev.interactables.map((it) => ({ ...it })),
     decisions: [...prev.decisions],
+    telemetry: [...prev.telemetry],
     toast: prev.toast ? { ...prev.toast, ttl: prev.toast.ttl - dt } : null,
     events,
   };
@@ -403,16 +469,21 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
   if (p.handActionTimer === 0) p.handActionType = 'none';
   state.coughCooldown = Math.max(0, state.coughCooldown - dt);
 
+  if (state.companion.calloutTtl > 0) {
+    state.companion.calloutTtl = Math.max(0, state.companion.calloutTtl - dt);
+    if (state.companion.calloutTtl === 0) state.companion.callout = null;
+  }
+
   // 0. 突发火场跳闸断电事件 + 手机手电筒开关 (L)
   if (!state.powerOut && state.powerOutageAtSec > 0 && state.elapsedSec >= state.powerOutageAtSec) {
     state.powerOut = true;
     p.flashlightOn = true;
     pushToast(
       state,
-      '⚡ 线路过载跳闸断电！走廊陷入黑暗！',
+      '⚡ 线路过载跳闸断电！手机手电已自动点亮',
       'amber',
-      '已自动点亮手机手电筒（按 L 开关）· 紧跟贴地荧光绿「安全出口」撤离！',
-      4.5
+      '按 L 可开关手电 · 紧跟贴地荧光绿安全出口撤离',
+      4.2
     );
     events.push({ type: 'power_outage', x: p.x, y: p.eyeY, z: p.z, label: '走廊跳闸断电' });
   }
@@ -437,7 +508,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
   const targetEyeY = p.crouching ? CROUCH_EYE_Y : STAND_EYE_Y;
   p.eyeY += (targetEyeY - p.eyeY) * Math.min(1, dt * 11);
 
-  // 2. 水平移动（支持 Shift 疾跑与低姿快行）+ 墙体/门板滑动碰撞
+  // 2. 水平移动 + 墙体/门板滑动碰撞
   const fwdX = -Math.sin(p.yaw);
   const fwdZ = -Math.cos(p.yaw);
   const rightX = Math.cos(p.yaw);
@@ -465,6 +536,80 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     p.z = resolved.z;
   }
 
+  // 2.5 活体 3D 室友 AI 跟随与临场语音提示！
+  if (state.companion.active) {
+    const c = state.companion;
+    const dx = p.x - c.x;
+    const dz = p.z - c.z;
+    const dist = Math.hypot(dx, dz);
+    c.crouching = p.crouching || c.z < 2.2;
+    if (dist > 1.55) {
+      const spd = Math.min(3.5, dist * 2.0);
+      const nx = c.x + (dx / dist) * spd * dt;
+      const nz = c.z + (dz / dist) * spd * dt;
+      const res = resolvePlayerMovement(nx, nz, PLAYER_RADIUS, state.doors);
+      c.x = res.x;
+      c.z = res.z;
+      c.yaw = Math.atan2(-(p.x - c.x), -(p.z - c.z));
+    }
+    // 临场语音提醒（自然短句，绝不刷屏）
+    if (p.inSmoke && !p.crouching && state.tick % 90 === 0) {
+      pushCompanionCallout(state, '室友：“烟压下来了！快按 C 弯腰低姿！”', 3.0);
+    } else if (!state.breakerCut && p.z < 2.0 && p.x > 2.2 && p.x < 7.5 && state.fires.some((f) => f.electrical && f.intensity > 0.2)) {
+      pushCompanionCallout(state, '室友：“那是带电电瓶火！先去北墙拉总闸，千万别泼水！”', 3.4);
+    } else if (!state.neighborWarned && p.z < 2.0 && p.x > 4.2 && p.x < 8.5) {
+      pushCompanionCallout(state, '室友：“听见没？403 里面在拍门求救！”', 3.2);
+    }
+  }
+
+  // 2.6 动态走廊突发险情：头顶灯具受热爆裂坠落预警（走位躲避增加走廊互动张力！）
+  if (
+    !state.fallingHazard &&
+    state.activeWinGoal === 'reach_exit' &&
+    p.z < 1.8 &&
+    Math.abs(p.x) > 1.8 &&
+    Math.abs(p.x) < 9.5
+  ) {
+    const dir = p.x >= 0 ? 1 : -1;
+    let hx = clamp(p.x + dir * 2.4, -11.5, 11.5);
+    // 避开直接叠加在明火正中
+    for (const f of state.fires) {
+      if (Math.abs(hx - f.x) < 2.1) {
+        hx = clamp(p.x - dir * 1.4, -11.5, 11.5);
+      }
+    }
+    state.fallingHazard = {
+      id: 'ceiling_fixture_drop',
+      x: Number(hx.toFixed(2)),
+      z: clamp(p.z, -1.3, 1.1),
+      radius: 1.15,
+      phase: 'warning',
+      timerSec: 1.9,
+    };
+    pushToast(state, '⚠ 头顶走廊灯罩受热爆裂！注意脚下红圈错步躲避！', 'amber', '1.9 秒后坠落灼热碎片', 2.4);
+    events.push({ type: 'ceiling_warn', x: hx, y: 2.9, z: state.fallingHazard.z, label: '灯罩坠落预警' });
+  } else if (state.fallingHazard) {
+    const hz = state.fallingHazard;
+    hz.timerSec = Math.max(0, hz.timerSec - dt);
+    if (hz.phase === 'warning' && hz.timerSec <= 0) {
+      hz.phase = 'impacted';
+      hz.timerSec = 2.4;
+      events.push({ type: 'ceiling_fall', x: hz.x, y: 0.2, z: hz.z, label: '灼热灯罩坠落' });
+      const dHaz = Math.hypot(p.x - hz.x, p.z - hz.z);
+      if (dHaz < hz.radius) {
+        p.health = Math.max(0, p.health - CEILING_DEBRIS_DAMAGE);
+        pushToast(state, `被坠落灼热灯罩擦伤 -${CEILING_DEBRIS_DAMAGE} HP！`, 'rose', '穿烟时注意听头顶异响并贴墙错步！', 2.8);
+      } else {
+        recordDecision(state, {
+          id: 'dodged_ceiling_debris',
+          good: true,
+          title: '听声错步避开坠落的灼热走廊灯罩',
+          detail: '走廊高温下顶棚灯具易爆裂坠落，及时错步避开了落点。',
+        });
+      }
+    }
+  }
+
   // 3. 门板平滑开启 / 关闭动画
   for (const d of state.doors) {
     if (d.isOpen && d.openProgress < 1) {
@@ -474,7 +619,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     }
   }
 
-  // 4. 真实分层浓烟下沉物理（随手关门 & 扑灭火源都能真实减缓浓烟压顶！）
+  // 4. 真实分层浓烟下沉物理
   const dormDoor = state.doors.find((d) => d.role === 'dorm');
   const inDormRoom = p.z > 2.25;
   const sealedProtection = Boolean(inDormRoom && dormDoor && dormDoor.sealedWithWetTowel && !dormDoor.isOpen);
@@ -522,10 +667,10 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       if (!state.toast) {
         pushToast(
           state,
-          p.sprinting ? '浓烟中疾跑剧烈喘息！血氧狂掉！' : '浓烟刺眼呛咳！血氧暴跌！',
+          p.sprinting ? '浓烟中疾跑喘息！血氧狂掉' : '浓烟呛咳！血氧骤降',
           'rose',
-          '立刻按 C 弯腰低姿贴地，下方空气更清净且能看清绿色出口灯！',
-          2.8
+          '立刻按 C 弯腰低姿贴地',
+          2.6
         );
       }
     }
@@ -534,7 +679,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     p.oxygen = Math.max(0, p.oxygen - lowDrain * dt);
   }
 
-  // 5. 明火高温灼伤、火势复燃 & 干粉灭火器（PASS 提拔握压）瞄准压制反馈
+  // 5. 明火高温灼伤、带电火源加速复燃 & 干粉灭火器瞄准压制
   p.spraying = Boolean(p.hasExtinguisher && input.sprayHeld && p.extinguisherAmmo > 0);
   if (p.spraying) {
     p.extinguisherAmmo = Math.max(0, p.extinguisherAmmo - EXTINGUISHER_DRAIN_PER_SEC * dt);
@@ -553,25 +698,32 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
 
     const dot = dist > 0.01 ? (dx * fwdX + dz * fwdZ) / dist : 1;
     const inRange = dist <= EXTINGUISHER_RANGE && dot >= EXTINGUISHER_CONE_COS;
+    const electricalLive = Boolean(fire.electrical && !state.breakerCut);
     let beingSuppressed = false;
 
     if (p.spraying && fire.extinguishable && inRange) {
       beingSuppressed = true;
-      fire.intensity = Math.max(0, fire.intensity - FIRE_SUPPRESS_RATE * dt);
+      // 切断电源后干粉压制效率更高
+      const suppressBonus = fire.electrical && state.breakerCut ? 1.18 : 1.0;
+      fire.intensity = Math.max(0, fire.intensity - FIRE_SUPPRESS_RATE * suppressBonus * dt);
       if (fire.intensity === 0) {
         state.firesExtinguished += 1;
         recordDecision(state, {
           id: `ext_${fire.id}`,
           good: true,
-          title: `成功扑灭「${fire.label}」`,
-          detail: `规范使用干粉灭火器对准火焰根部持续扫射扑灭，防止复燃并开辟安全逃生通道！`,
+          title: `扑灭走廊「${fire.label}」`,
+          detail: state.breakerCut
+            ? '先断总闸再以干粉扫射火焰根部，彻底清除复燃风险并打通东楼梯通道。'
+            : '持干粉灭火器持续扫射火焰根部，成功扑灭阻路明火。',
+          x: fire.x,
+          z: fire.z,
         });
-        pushToast(state, '初期明火已彻底扑灭！', 'emerald', '快保持低姿沿绿色安全出口指示撤离！', 3.4);
+        pushToast(state, '明火已彻底扑灭！通道打通', 'emerald', '保持低姿冲向绿色安全楼梯（可顺便提醒 403 撤离）', 3.2);
         events.push({ type: 'fire_extinguished', x: fire.x, y: 0.6, z: fire.z, label: '明火扑灭' });
       }
     } else if (fire.extinguishable && fire.intensity > 0.05 && fire.intensity < 1.0) {
-      // 未彻底扑灭的余火会缓慢复燃！
-      fire.intensity = Math.min(1.0, fire.intensity + FIRE_REGROW_RATE * dt);
+      const regrow = electricalLive ? ELECTRICAL_LIVE_REGROW_RATE : FIRE_REGROW_RATE;
+      fire.intensity = Math.min(1.0, fire.intensity + regrow * dt);
     }
 
     if (fire.intensity > 0.01 && fire.extinguishable && dist < 8.0 && dot >= 0.72) {
@@ -583,11 +735,11 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
           distance: dist,
           inRange,
           sprayingHit: beingSuppressed,
+          electricalLive,
         };
       }
     }
 
-    // 贴近活跃明火造成剧烈热灼伤 + 全宽封路热浪阻挡（未用灭火器压制至 30% 以下前无法直接硬穿火海！）
     if (fire.intensity > 0.12) {
       if (fire.radius >= 2.2 && fire.intensity > 0.3 && Math.abs(p.z - fire.z) < 2.4 && Math.abs(p.x - fire.x) < 1.45) {
         const pushDir = p.x >= fire.x ? 1 : -1;
@@ -597,7 +749,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
         p.health = Math.max(0, p.health - FIRE_HEAT_DPS * fire.intensity * dt);
         if (state.tick % 20 === 0) {
           events.push({ type: 'burn', x: p.x, y: p.eyeY, z: p.z, label: '烈火灼伤！' });
-          pushToast(state, '前方烈火封路剧烈灼伤！不可硬闯！', 'rose', '先取走廊消防箱干粉灭火器(F)，对准火焰根部按住 Space 扑灭！', 2.4);
+          pushToast(state, '烈火封路不可硬闯！', 'rose', '用走廊干粉灭火器(Space)扑灭后再通过', 2.4);
         }
       }
     }
@@ -626,7 +778,12 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     }
   }
 
-  // 7. 固守待援倒计时推进（必须封堵门缝 + 阳台开窗呼救 119）
+  // 每 0.25s 采集一次真实轨迹与血氧遥测点（用于复盘档案平面图与 O2 曲线！）
+  if (state.tick % 15 === 0) {
+    appendTelemetryPoint(state);
+  }
+
+  // 7. 固守待援倒计时推进
   if (state.activeWinGoal === 'shelter_rescue' && state.called119) {
     const sealed = Boolean(dormDoor?.sealedWithWetTowel && !dormDoor.isOpen);
     if (sealed && p.z > 6.0) {
@@ -637,16 +794,17 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
         recordDecision(state, {
           id: 'shelter_success',
           good: true,
-          title: '教科书级「固守待援」成功获救',
-          detail: '面对滚烫封门烈火冷静退回室内，湿布封门缝并在阳台上风口呼救 119 等到消防云梯抵达。',
+          title: '封门待援并引导 119 云梯获救',
+          detail: '面对高温封门未盲目硬冲，封堵门缝并在南阳台呼救坚持至消防云梯抵达。',
         });
+        appendTelemetryPoint(state);
         events.push({ type: 'rescue_win', x: p.x, y: p.eyeY, z: p.z, label: '消防救援抵达！' });
         return state;
       }
     }
   }
 
-  // 8. 疏散逃生成功判定（成功推开安全门并跨入东/西安全疏散楼梯间！）
+  // 8. 疏散逃生成功判定
   if (state.activeWinGoal === 'reach_exit' && (p.x >= 15.55 || p.x <= -15.55)) {
     state.finished = true;
     state.survived = true;
@@ -654,29 +812,36 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       recordDecision(state, {
         id: 'good_low_crawl',
         good: true,
-        title: '全程坚持弯腰低姿穿行浓烟',
-        detail: '充分利用“烟气上浮、下部空气较洁净”的物理规律，大幅减少有毒 CO 吸入。',
+        title: '浓烟段坚持弯腰低姿撤离',
+        detail: '保持 0.78m 贴地视线穿行浓烟，避开了顶棚高浓度一氧化碳层。',
       });
     }
+    appendTelemetryPoint(state);
     events.push({ type: 'escape_win', x: p.x, y: p.eyeY, z: p.z, label: '成功进入安全疏散楼梯！' });
     return state;
   }
 
-  // 9. 失败判定（血氧归零窒息 / 严重灼伤 / 3 分钟超时）
+  // 9. 失败判定
   if (p.oxygen <= 0) {
     state.finished = true;
     state.survived = false;
     state.failReason = '吸入过量有毒浓烟导致窒息昏迷';
+    appendTelemetryPoint(state);
     events.push({ type: 'fail_asphyxia', x: p.x, y: p.eyeY, z: p.z, label: '浓烟窒息昏迷' });
   } else if (p.health <= 0) {
     state.finished = true;
     state.survived = false;
-    state.failReason = '遭遇严重火场热辐射与轰燃灼伤';
-    events.push({ type: 'fail_burn', x: p.x, y: p.eyeY, z: p.z, label: '重度热灼伤' });
+    state.failReason =
+      state.waterShocked > 0
+        ? '带电火源泼水触电及高温灼伤'
+        : '遭遇严重火场热辐射与轰燃灼伤';
+    appendTelemetryPoint(state);
+    events.push({ type: 'fail_burn', x: p.x, y: p.eyeY, z: p.z, label: '重度伤亡' });
   } else if (state.remainingSec <= 0) {
     state.finished = true;
     state.survived = false;
     state.failReason = '超过 3 分钟黄金逃生窗口，火势全面蔓延';
+    appendTelemetryPoint(state);
     events.push({ type: 'fail_timeout', x: p.x, y: p.eyeY, z: p.z, label: '逃生超时' });
   }
 
@@ -696,27 +861,31 @@ function handleTestDoor(state: SimState, door: DoorState, events: SimEvent[]): v
     recordDecision(state, {
       id: `test_hot_${door.id}`,
       good: true,
-      title: `用手背测出「${door.label}」滚烫 (${door.hotTempC}°C)`,
-      detail: '关键一秒救了自己！门后已有猛烈明火，绝不可推门（防止吸入冷空气引发致命轰燃）。',
+      title: `手背测出「${door.label}」发烫 (${door.hotTempC}°C)`,
+      detail: '确认门后已有烈火，避免推门灌氧引发轰燃。',
+      x: door.x,
+      z: door.z,
     });
     const advice =
       door.role === 'dorm'
-        ? '立刻退回室内：叫醒室友、去洗手台浸湿毛巾封堵门缝，到南阳台开窗呼救 119！'
-        : '该侧楼梯已被烈火封锁！立刻掉头向另一侧备用防烟楼梯撤离！';
-    pushToast(state, `烫手警告！门温高达 ${door.hotTempC}°C！`, 'rose', advice, 4.8);
+        ? '切勿开门：浸湿毛巾封堵门缝，退守南阳台打 119'
+        : '此楼梯已被烈火封死，立刻转另一侧备用楼梯';
+    pushToast(state, `烫手警告！门温 ${door.hotTempC}°C`, 'rose', advice, 4.4);
     events.push({ type: 'door_test_hot', x: door.x, y: 1.2, z: door.z, label: '门体滚烫危险！' });
   } else {
     p.handActionType = 'test_cool';
     recordDecision(state, {
       id: `test_cool_${door.id}`,
       good: true,
-      title: `推门前规范试温「${door.label}」(${door.hotTempC}°C)`,
-      detail: '先用手背轻触门把与门板确认未过热，再低姿开启，符合标准消防逃生规范。',
+      title: `推门前手背试温「${door.label}」(${door.hotTempC}°C)`,
+      detail: '确认门把与门体未过热后再推门，操作规范。',
+      x: door.x,
+      z: door.z,
     });
     const sub = door.blockedByClutter
-      ? '门温正常，但前方似乎堆满杂物，按 F 确认是否能推开！'
-      : '按 F 打开门，切记在走廊保持弯腰低姿(C)并可随手关门阻烟！';
-    pushToast(state, `门体微凉 (${door.hotTempC}°C) · 确认无明火`, 'emerald', sub, 3.2);
+      ? '门体未过热，但通道堆满杂物，按 F 确认是否推得开'
+      : '门温正常，按 F 打开后切记弯腰低姿(C)';
+    pushToast(state, `门温 ${door.hotTempC}°C · 未过热`, 'emerald', sub, 3.0);
     events.push({ type: 'door_test_cool', x: door.x, y: 1.2, z: door.z, label: '门温正常安全' });
   }
 }
@@ -724,7 +893,6 @@ function handleTestDoor(state: SimState, door: DoorState, events: SimEvent[]): v
 function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]): void {
   const p = state.player;
 
-  // 随手关闭已打开的 402 房门阻隔浓烟蔓延！
   if (door.role === 'dorm' && door.isOpen) {
     door.isOpen = false;
     p.handActionTimer = 0.55;
@@ -734,18 +902,19 @@ function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]
       recordDecision(state, {
         id: 'close_door_behind',
         good: true,
-        title: '离开寝室后随手关闭 402 房门',
-        detail: '“关门阻烟”可有效切断空气对流、延缓火势与有毒浓烟蔓延速度（真实火场黄金习惯）。',
+        title: '出廊后随手带回关闭 402 房门',
+        detail: '切断空气对流，实测使走廊浓烟下沉速率减缓近四成。',
+        x: door.x,
+        z: door.z,
       });
-      pushToast(state, '已随手关门阻烟！烟雾扩散显著减缓', 'emerald', '继续保持弯腰低姿沿贴地绿灯寻找安全出口！', 3.4);
+      pushToast(state, '已随手关门阻烟，烟雾下压减缓', 'emerald', '沿贴地绿灯撤离', 3.0);
     } else {
-      pushToast(state, '已关闭 402 宿舍门', 'cyan', undefined, 2.2);
+      pushToast(state, '已关闭 402 宿舍门', 'cyan', undefined, 2.0);
     }
     events.push({ type: 'door_close', x: door.x, y: 1.2, z: door.z, label: '随手关门阻烟' });
     return;
   }
 
-  // 陷阱：火场严禁乘电梯！
   if (door.role === 'elevator') {
     state.elevatorTrapped += 1;
     p.oxygen = Math.max(5, p.oxygen - ELEVATOR_TRAP_O2_PENALTY);
@@ -754,45 +923,41 @@ function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]
       id: 'fatal_elevator',
       good: false,
       fatal: true,
-      title: '致命误区：试图乘坐火场电梯',
-      detail: '火灾极易导致断电困梯，且电梯井产生强烈“烟囱效应”灌满毒烟！必须走绿色安全疏散楼梯。',
+      title: '致命失误：火场试图乘坐电梯',
+      detail: '电梯断电卡死且竖井烟囱效应倒灌毒烟，耽误 15s 并损失大量血氧。',
+      x: door.x,
+      z: door.z,
     });
     pushToast(
       state,
-      '警告！电梯断电卡死并倒灌浓烟！',
+      '电梯断电卡死并倒灌浓烟！',
       'rose',
-      `扣氧 -${ELEVATOR_TRAP_O2_PENALTY}% · 耽误 ${ELEVATOR_TRAP_TIME_PENALTY}s！快沿绿色地脚箭头找楼梯间！`,
-      4.6
+      `扣氧 -${ELEVATOR_TRAP_O2_PENALTY}% · 耽误 ${ELEVATOR_TRAP_TIME_PENALTY}s，快找绿色疏散楼梯`,
+      4.4
     );
     events.push({ type: 'elevator_trap', x: door.x, y: 1.4, z: door.z, label: '误乘火场电梯！' });
     return;
   }
 
-  // 违规杂物锁堵的安全出口门（不可推开，科普校园消防隐患！）
   if (door.blockedByClutter) {
     door.tested = true;
     recordDecision(state, {
       id: `blocked_${door.id}`,
       good: true,
-      title: '发现西侧安全出口被违规杂物锁堵，果断折返',
-      detail: '真实警示：严禁在宿舍楼道堆放快递纸箱与杂物锁闭安全出口！此刻请取用灭火器扑灭东走廊初火突围！',
+      title: '探明西侧出口被纸箱杂物锁堵，立即折返',
+      detail: '走廊违规堆物锁闭安全门，果断改由东侧灭火突围。',
+      x: door.x,
+      z: door.z,
     });
-    pushToast(
-      state,
-      '推不开！安全出口被违规堆放的杂物彻底锁堵！',
-      'amber',
-      '请立刻折返：去走廊消防箱取干粉灭火器，扑灭东侧明火从东楼梯撤离！',
-      4.6
-    );
+    pushToast(state, '西楼梯门被纸箱杂物锁堵推不开！', 'amber', '折返用干粉扑灭东走廊初火突围', 4.2);
     events.push({ type: 'door_blocked', x: door.x, y: 1.2, z: door.z, label: '通道被杂物锁堵' });
     return;
   }
 
-  // 已测出高温的 402 宿舍门 → 按 F 变为「湿毛巾封堵门缝」！
   if (door.tested && door.isHot) {
     if (door.role === 'dorm') {
       if (!p.hasWetTowel) {
-        pushToast(state, '需要先浸湿毛巾才能封堵门缝！', 'amber', '转身去宿舍东墙洗手台按 F 浸湿毛巾与床单！', 3.2);
+        pushToast(state, '需要先浸湿毛巾再封堵门缝', 'amber', '去东墙洗手台按 F 浸湿毛巾', 3.0);
         return;
       }
       if (!door.sealedWithWetTowel) {
@@ -803,18 +968,19 @@ function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]
           id: 'seal_door_gap',
           good: true,
           title: '用浸湿毛巾严密封堵 402 门缝',
-          detail: '有效阻断走廊有毒浓烟向室内渗透，为等待消防救援争取宝贵清净空气！',
+          detail: '成功阻隔走廊毒烟渗入，保住室内清净空气等待救援。',
+          x: door.x,
+          z: door.z,
         });
-        pushToast(state, '门缝已严密封堵！浓烟阻隔成功！', 'emerald', '快转身前往南侧阳台窗(F)开窗透气并拨打 119 挥手呼救！', 4.5);
+        pushToast(state, '门缝封堵完成！', 'emerald', '转身去南阳台开窗呼吸并打 119 挥手引梯', 4.2);
         events.push({ type: 'door_seal', x: door.x, y: 0.4, z: door.z, label: '门缝封堵完成' });
       }
     } else {
-      pushToast(state, '已确认门后烈火滚烫！严禁推开！', 'rose', '请立刻掉头前往另一侧防烟疏散楼梯！', 3.2);
+      pushToast(state, '已确认门后高温烈火，严禁推开', 'rose', '转向另一侧安全楼梯', 3.0);
     }
     return;
   }
 
-  // 致命失误：未测门温盲目强开高温火门 → 触发轰燃爆燃冲击波（BACKDRAFT）！
   if (door.isHot && !door.tested) {
     door.tested = true;
     state.backdraftTriggered += 1;
@@ -824,27 +990,24 @@ function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]
       id: `fatal_backdraft_${door.id}`,
       good: false,
       fatal: true,
-      title: `致命失误：未测门温盲目推开「${door.label}」触发轰燃！`,
-      detail: `门后温度高达 ${door.hotTempC}°C，贸然推门灌入氧气瞬间爆燃冲击！开门前务必先按 T 用手背测温。`,
+      title: `致命失误：未试温盲推「${door.label}」触发轰燃`,
+      detail: `门后 ${door.hotTempC}°C 富燃烟气遇冷空气瞬间爆燃冲击，造成严重灼伤。`,
+      x: door.x,
+      z: door.z,
     });
-    pushToast(
-      state,
-      `轰燃爆燃冲击！！门后高达 ${door.hotTempC}°C！`,
-      'rose',
-      `严重灼伤 -${BACKDRAFT_HEALTH_DAMAGE} HP！火速撤离此门，切记以后推门前先按 T 测温！`,
-      4.8
-    );
+    pushToast(state, `轰燃冲击！！门后高达 ${door.hotTempC}°C`, 'rose', `灼伤 -${BACKDRAFT_HEALTH_DAMAGE} HP，以后推门前务必先按 T 测温`, 4.6);
     events.push({ type: 'backdraft', x: door.x, y: 1.4, z: door.z, label: '轰燃爆燃！' });
     return;
   }
 
-  // 安全门正常推开
   if (!door.tested) {
     recordDecision(state, {
       id: `untested_open_${door.id}`,
       good: false,
-      title: `未测门温直接推开「${door.label}」`,
-      detail: '虽然这次门外温度较低侥幸未轰燃，但真实火场每次推门前都应先用手背轻触门把测温。',
+      title: `未试门温直接推开「${door.label}」`,
+      detail: '本次侥幸门外未达轰燃温度，真实火场切忌省去试温步骤。',
+      x: door.x,
+      z: door.z,
     });
   }
   door.isOpen = true;
@@ -852,10 +1015,8 @@ function handleInteractDoor(state: SimState, door: DoorState, events: SimEvent[]
     state,
     `已推开 ${door.label}`,
     'cyan',
-    door.role === 'dorm'
-      ? '走廊浓烟弥漫，立刻按 C 弯腰低姿前进（出廊后回身按 F 可随手关门阻烟）！'
-      : '快步进入安全楼梯间！',
-    3.2
+    door.role === 'dorm' ? '按 C 弯腰低姿前进（出廊后回身按 F 可关门阻烟）' : '跨入安全疏散楼梯',
+    2.8
   );
   events.push({ type: 'door_open', x: door.x, y: 1.2, z: door.z, label: `打开 ${door.label}` });
 }
@@ -868,22 +1029,106 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
   if (it.kind === 'roommate') {
     it.used = true;
     state.roommateWoken = true;
+    state.companion.active = true;
+    state.companion.x = -1.95;
+    state.companion.z = 5.4;
+    state.companion.callout = '室友：“我起来了！快去湿毛巾，我紧跟着你！”';
+    state.companion.calloutTtl = 3.8;
     p.handActionTimer = 0.7;
     p.handActionType = 'wave';
     recordDecision(state, {
       id: 'wake_roommate',
       good: true,
-      title: '第一时间摇醒 402 下铺熟睡室友',
-      detail: '凌晨火灾致死率高的一大主因是熟睡中被一氧化碳迷晕——及时叫醒同伴共同疏散挽救了一条生命！',
+      title: '摇醒 402 下铺室友结伴撤离',
+      detail: '避免室友在熟睡中吸入 CO 昏迷，室友已起身低姿紧随行动。',
+      x: it.x,
+      z: it.z,
+    });
+    pushToast(state, '下铺室友已起身跟随你撤离！', 'emerald', '去东墙洗手台浸湿毛巾，再按 T 测 402 门温', 3.4);
+    events.push({ type: 'wake_roommate', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
+    return;
+  }
+
+  if (it.kind === 'neighbor_403') {
+    it.used = true;
+    state.neighborWarned = true;
+    p.handActionTimer = 0.7;
+    p.handActionType = 'wave';
+    const eastActive = state.fires.some((f) => f.x > 3 && f.intensity > 0.15);
+    recordDecision(state, {
+      id: 'warn_neighbor_403',
+      good: true,
+      title: eastActive ? '隔门稳住 403 室友，劝阻盲目冲进火海' : '通知 403 室友沿已清障通道低姿撤离',
+      detail: eastActive
+        ? '走廊明火未灭，大喊指挥 403 湿布封门缝去阳台打 119，保住隔壁整寝安全。'
+        : '明火已扑灭，敲门指引 403 室友湿巾弯腰沿东安全楼梯疏散。',
+      x: it.x,
+      z: it.z,
     });
     pushToast(
       state,
-      '室友已惊醒！“谢了哥们！我马上湿毛巾跟你走！”',
+      eastActive ? '已隔门拦住 403！“好！我们马上封门缝去阳台！”' : '已通知 403 撤离！“马上捂湿毛巾跟上！”',
       'emerald',
-      '别忘去东墙洗手台浸湿毛巾，并先按 T 测 402 房门温度！',
-      3.8
+      undefined,
+      3.4
     );
-    events.push({ type: 'wake_roommate', x: it.x, y: it.y, z: it.z, label: '叫醒熟睡室友' });
+    events.push({ type: 'neighbor_warned', x: it.x, y: it.y, z: it.z, label: '驰援隔壁 403' });
+    return;
+  }
+
+  if (it.kind === 'breaker_box') {
+    it.used = true;
+    state.breakerCut = true;
+    state.powerOut = true;
+    p.flashlightOn = true;
+    p.handActionTimer = 0.65;
+    p.handActionType = 'seal';
+    recordDecision(state, {
+      id: 'cut_breaker',
+      good: true,
+      title: '拉断 4F 走廊配电箱总闸',
+      detail: '切断违规充电电瓶的持续短路供电，大幅减缓复燃并消除泼水触电隐患。',
+      x: it.x,
+      z: it.z,
+    });
+    pushToast(state, '已拉断 4F 总电闸！电火花停止，手机手电已亮', 'emerald', '现在用干粉灭火器压制电瓶火效率更高且不易复燃', 3.6);
+    events.push({ type: 'breaker_cut', x: it.x, y: it.y, z: it.z, label: '切断配电总闸' });
+    return;
+  }
+
+  if (it.kind === 'water_bucket') {
+    it.used = true;
+    const liveElectricalFire = state.fires.find((f) => f.electrical && f.intensity > 0.1 && !state.breakerCut);
+    if (liveElectricalFire) {
+      state.waterShocked += 1;
+      p.health = Math.max(0, p.health - WATER_ELECTRICAL_SHOCK_DAMAGE);
+      liveElectricalFire.intensity = 1.0;
+      recordDecision(state, {
+        id: 'fatal_water_electric',
+        good: false,
+        fatal: true,
+        title: '致命误区：未断电直接泼水扑救带电电瓶火',
+        detail: '自来水导电引发触电电弧与高温蒸汽爆闪！带电火灾必须先断总闸并使用干粉灭火器。',
+        x: it.x,
+        z: it.z,
+      });
+      pushToast(
+        state,
+        `⚡ 触电爆闪 -${WATER_ELECTRICAL_SHOCK_DAMAGE} HP！带电起火严禁泼水！`,
+        'rose',
+        '必须先拉北墙配电总闸断电，并用红色干粉灭火器(Space)扑救！',
+        4.8
+      );
+      events.push({ type: 'water_shock', x: it.x, y: it.y, z: it.z, label: '泼水灭带电火触电！' });
+    } else {
+      pushToast(
+        state,
+        '虽已断电，但锂电池起火泼少量水仍易复燃！',
+        'amber',
+        '请改用走廊干粉灭火器对准火焰根部持续压制',
+        3.4
+      );
+    }
     return;
   }
 
@@ -893,10 +1138,12 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
     recordDecision(state, {
       id: 'wet_towel',
       good: true,
-      title: '在洗手台浸湿毛巾捂住口鼻',
-      detail: '折叠浸湿毛巾可过滤部分高温烟尘并降低呼吸道灼伤风险（但仍须配合弯腰低姿，不可依赖湿巾直立穿烟）。',
+      title: '洗手台浸湿毛巾捂住口鼻',
+      detail: '配合低姿行走过滤高温烟尘，降低呼吸道灼伤风险。',
+      x: it.x,
+      z: it.z,
     });
-    pushToast(state, '已装备浸湿毛巾！抗烟能力大幅提升', 'emerald', '靠近 402 房门先按 T 用手背试门温！', 3.4);
+    pushToast(state, '已装备湿毛巾', 'emerald', '靠近 402 房门先按 T 试门温', 3.0);
     events.push({ type: 'wet_towel', x: it.x, y: it.y, z: it.z, label: '装备湿毛巾' });
     return;
   }
@@ -907,10 +1154,12 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
     recordDecision(state, {
       id: 'manual_alarm',
       good: true,
-      title: '拉响走廊手动火灾报警按钮',
-      detail: '第一时间触发整栋楼声光警报与消防控制室联动，为全楼同学争取黄金撤离时间！',
+      title: '击碎玻璃拉响走廊手动报警器',
+      detail: '触发全楼消防声光联动，为整栋宿舍争取撤离时间。',
+      x: it.x,
+      z: it.z,
     });
-    pushToast(state, '全楼消防联动警报已拉响！', 'emerald', '已通知整栋宿舍疏散，继续向安全出口前进！', 3.2);
+    pushToast(state, '全楼手动消防联动警报已拉响', 'emerald', undefined, 2.8);
     events.push({ type: 'alarm_pull', x: it.x, y: it.y, z: it.z, label: '触发手动火警' });
     return;
   }
@@ -922,10 +1171,12 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
     recordDecision(state, {
       id: 'pickup_ext',
       good: true,
-      title: '果断取用走廊干粉灭火器',
-      detail: '牢记「提、拔、握、压」四字口诀：站在上风侧距离 2–4 米对准火焰根部持续扫射至彻底熄灭。',
+      title: '取用走廊消防箱干粉灭火器',
+      detail: '拔销就绪，对准火焰根部持续扫射压制。',
+      x: it.x,
+      z: it.z,
     });
-    pushToast(state, '已提起干粉灭火器（拔销就绪）', 'cyan', '对准明火根部持续按住 Space 扫射（中途停手会复燃！）', 3.8);
+    pushToast(state, '已提起干粉灭火器', 'cyan', '先拉总闸断电再按住 Space 压制电瓶火根部', 3.4);
     events.push({ type: 'pickup_extinguisher', x: it.x, y: it.y, z: it.z, label: '装备干粉灭火器' });
     return;
   }
@@ -938,13 +1189,7 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
     if (state.activeWinGoal === 'shelter_rescue') {
       const dormDoor = state.doors.find((d) => d.role === 'dorm');
       if (!dormDoor?.sealedWithWetTowel) {
-        pushToast(
-          state,
-          '已开窗换气！但 402 门缝尚未封堵！',
-          'amber',
-          '快先浸湿毛巾并去 402 房门按 F 封堵门缝，再回阳台呼叫 119 等待云梯！',
-          4.2
-        );
+        pushToast(state, '已开窗换气，但 402 门缝尚未封堵！', 'amber', '先湿毛巾封门缝，再回阳台打 119', 3.8);
         return;
       }
       if (!state.called119) {
@@ -953,32 +1198,22 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
         recordDecision(state, {
           id: 'call_119',
           good: true,
-          title: '在阳台上风口拨打 119 报清位置并挥手呼救',
-          detail: '准确报出“4 号宿舍楼 402 室、有人被困、门外浓烟大火”，并持续挥舞鲜艳衣物与手机灯光引导云梯！',
+          title: '南阳台上风口拨打 119 报清门牌',
+          detail: '清晰报出 4 号楼 402 室位置并挥灯引导消防云梯。',
+          x: it.x,
+          z: it.z,
         });
-        pushToast(
-          state,
-          '119 已接警！消防云梯正火速赶来！',
-          'emerald',
-          `留在窗边呼吸清净空气，再次按 F 挥手/晃手机手电可加速引导云梯定位！`,
-          4.8
-        );
+        pushToast(state, '119 已接警！云梯正赶来', 'emerald', '继续按 F 挥手晃手电加速定位', 4.2);
         events.push({ type: 'window_call_119', x: it.x, y: it.y, z: it.z, label: '已拨打 119 呼救' });
       } else if (state.waveCooldownSec <= 0.05) {
         state.waveCooldownSec = RESCUE_WAVE_COOLDOWN_SEC;
         state.waveCount += 1;
         state.rescueTimerSec = Math.max(0.1, state.rescueTimerSec - RESCUE_WAVE_TIME_BONUS);
-        pushToast(
-          state,
-          `挥手并晃动手机灯光成功！云梯定位提前 ${RESCUE_WAVE_TIME_BONUS.toFixed(1)} 秒！`,
-          'emerald',
-          `消防员已看到 402 窗口光信号，剩余抵达时间 ${Math.ceil(state.rescueTimerSec)} 秒！`,
-          2.6
-        );
+        pushToast(state, `挥手晃灯成功！云梯定位提前 ${RESCUE_WAVE_TIME_BONUS.toFixed(1)}s`, 'emerald', `预计 ${Math.ceil(state.rescueTimerSec)} 秒抵达`, 2.4);
         events.push({ type: 'wave_rescue', x: it.x, y: it.y, z: it.z, label: '灯光挥手引梯' });
       }
     } else {
-      pushToast(state, '阳台窗已打开换气（切勿跳楼！）', 'cyan', '4 层跳楼极易致命！门温若正常请优先沿安全疏散楼梯撤离！', 3.6);
+      pushToast(state, '阳台窗已打开换气（切勿跳楼）', 'cyan', '4 层跳楼极易致命，请沿安全楼梯撤离', 3.2);
     }
   }
 }

@@ -9,11 +9,15 @@ import { SimState } from '../sim/types';
 import { GameFeelController, ParticleBurstSystem } from './gameFeel';
 import {
   buildDormArchitecture,
+  CompanionRig,
+  createCompanionMesh,
   createDoorMesh,
+  createFallingHazardMesh,
   createFireMesh,
   createFirstPersonHandsRig,
   createInteractableMesh,
   DoorRig,
+  FallingHazardRig,
   FireRig,
   FirstPersonHandsRig,
   InteractableRig,
@@ -48,6 +52,8 @@ export class ThreeEscapeRenderer {
   private readonly smokeCeilingMat: THREE.ShaderMaterial;
   private readonly chokeMat: THREE.ShaderMaterial;
   private readonly hands: FirstPersonHandsRig;
+  private readonly companionRig: CompanionRig;
+  private readonly hazardRig: FallingHazardRig;
   private readonly particles: ParticleBurstSystem;
 
   private readonly doorRigs = new Map<string, DoorRig>();
@@ -145,6 +151,12 @@ export class ThreeEscapeRenderer {
     this.hands = createFirstPersonHandsRig();
     this.camera.add(this.hands.root);
 
+    // 叫醒后真正弯腰跟随撤离的 3D 室友 + 走廊受热坠落灯罩危险区
+    this.companionRig = createCompanionMesh();
+    this.scene.add(this.companionRig.group);
+    this.hazardRig = createFallingHazardMesh();
+    this.scene.add(this.hazardRig.group);
+
     // 第一视角浓烟窒息与轰燃红边 Shader Quad
     this.chokeMat = createChokeVignetteShader();
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 1.15), this.chokeMat);
@@ -222,6 +234,20 @@ export class ThreeEscapeRenderer {
         this.particles.emit(ev.x, 0.9, ev.z, [0x38bdf8, 0xe0f2fe], 14, 5);
       } else if (ev.type === 'wake_roommate') {
         this.particles.emit(ev.x, 1.1, ev.z, [0xa855f7, 0xfde047, 0x38bdf8], 20, 5.5);
+      } else if (ev.type === 'neighbor_warned') {
+        this.particles.emit(ev.x, 1.4, ev.z, [0x22c55e, 0xfef08a], 20, 5.5);
+      } else if (ev.type === 'breaker_cut') {
+        this.feel.triggerTier('small');
+        this.particles.emit(ev.x, 1.4, ev.z, [0x38bdf8, 0xfacc15], 18, 6);
+      } else if (ev.type === 'water_shock') {
+        this.feel.triggerTier('large');
+        this.dangerPulse = 1.0;
+        this.particles.emit(ev.x, 0.9, ev.z, [0x38bdf8, 0xffffff, 0xfacc15, 0xff4500], 46, 12);
+      } else if (ev.type === 'ceiling_warn') {
+        this.particles.emit(ev.x, 2.8, ev.z, [0xfacc15, 0xff6b00], 16, 4.5);
+      } else if (ev.type === 'ceiling_fall') {
+        this.feel.triggerTier('medium');
+        this.particles.emit(ev.x, 0.35, ev.z, [0xff5500, 0xfacc15, 0x94a3b8], 32, 8.5);
       } else if (ev.type === 'power_outage') {
         this.feel.triggerTier('small');
         this.particles.emit(ev.x, 2.4, ev.z, [0xfacc15, 0x38bdf8], 16, 6);
@@ -343,8 +369,39 @@ export class ThreeEscapeRenderer {
         if (Math.random() < 0.28 * effIntensity) {
           this.particles.emit(f.x, 0.7, f.z, [0xff6b00, 0xfacc15], 1, 3.6);
         }
+        // 未断总闸的带电电瓶持续爆出蓝白短路电火花，直观提示先拉配电箱总闸！
+        if (f.electrical && !state.breakerCut && Math.random() < 0.14 * effIntensity) {
+          this.particles.emit(f.x, 0.55, f.z, [0x38bdf8, 0xffffff, 0xfef08a], 2, 5.2);
+        }
       } else {
         rig.light.intensity = 0;
+      }
+    }
+
+    // 3.5 更新活体跟随 3D 室友位置/弯腰姿态 + 走廊坠落灯罩预警与落火
+    this.companionRig.group.visible = !previewMode && state.companion.active;
+    if (this.companionRig.group.visible) {
+      this.companionRig.group.position.set(state.companion.x, 0, state.companion.z);
+      this.companionRig.group.rotation.y = state.companion.yaw;
+      const targetScaleY = state.companion.crouching ? 0.64 : 1.0;
+      this.companionRig.bodyGroup.scale.y += (targetScaleY - this.companionRig.bodyGroup.scale.y) * Math.min(1, dt * 8);
+      this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.elapsedVisual * 7)) * 0.04;
+    }
+
+    const hz = state.fallingHazard;
+    this.hazardRig.group.visible = Boolean(!previewMode && !cinematic && hz && hz.timerSec > 0);
+    if (this.hazardRig.group.visible && hz) {
+      this.hazardRig.group.position.set(hz.x, 0, hz.z);
+      if (hz.phase === 'warning') {
+        const pulse = 0.85 + 0.22 * Math.sin(this.elapsedVisual * 18);
+        this.hazardRig.ring.scale.set(pulse, pulse, 1);
+        this.hazardRig.ring.visible = true;
+        this.hazardRig.debris.position.y = 2.85 - (1 - Math.min(1, hz.timerSec / 1.9)) * 0.45;
+        this.hazardRig.debris.rotation.z = Math.sin(this.elapsedVisual * 26) * 0.14;
+      } else {
+        this.hazardRig.ring.visible = false;
+        this.hazardRig.debris.position.y = 0.09;
+        this.hazardRig.debris.rotation.set(0.15, 0.6, 0.12);
       }
     }
 

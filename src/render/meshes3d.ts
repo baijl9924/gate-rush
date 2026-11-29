@@ -140,7 +140,7 @@ export function buildDormArchitecture(): {
   nightSky.position.set(0, 3.0, 13.5);
   group.add(nightSky);
 
-  // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 404 / 405）营造真实高校宿舍走廊沉浸感
+  // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 404 / 405）+ 真实中国高校宿舍楼生活道具（宿管公告栏、走廊饮水机、消火栓柜、踢脚线）
   const fakeDormDoors = [
     { x: -7.5, z: 2.02, num: '401' },
     { x: 7.5, z: 2.02, num: '403' },
@@ -156,6 +156,48 @@ export function buildDormArchitecture(): {
     panel.position.set(fd.x, 1.1, fd.z);
     group.add(panel);
   }
+
+  // 宿管安全公告栏（走廊北墙西段 x=-6.0）
+  const noticeFrame = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.0, 0.06), darkMetalMat);
+  noticeFrame.position.set(-6.0, 1.62, -2.36);
+  group.add(noticeFrame);
+  const noticeBoard = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 0.86),
+    new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('4号楼 · 严禁飞线充电', '#1e3a5f', '#e0f2fe') })
+  );
+  noticeBoard.position.set(-6.0, 1.62, -2.32);
+  group.add(noticeBoard);
+
+  // 走廊公用开水饮水机（西走廊北墙 x=-12.5）
+  const dispenser = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.38, 0.56), ceramicMat);
+  dispenser.position.set(-12.5, 0.69, -2.05);
+  group.add(dispenser);
+  const dispPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.54, 0.34, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3 })
+  );
+  dispPanel.position.set(-12.5, 1.08, -1.76);
+  group.add(dispPanel);
+  const redDot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.032, 8, 8),
+    new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 2.0 })
+  );
+  redDot.position.set(-12.62, 1.15, -1.72);
+  group.add(redDot);
+
+  // 走廊墙面红色消火栓箱（东段北墙 x=11.4）
+  const hydrantBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.76, 1.05, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.45, metalness: 0.25 })
+  );
+  hydrantBox.position.set(11.4, 1.32, -2.34);
+  group.add(hydrantBox);
+  const hydrantLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.64, 0.32),
+    new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('消火栓', '#7f1d1d', '#fef08a') })
+  );
+  hydrantLabel.position.set(11.4, 1.56, -2.26);
+  group.add(hydrantLabel);
 
   // 5. 高位 + 贴地 0.45m 荧光绿「安全出口 EXIT」指示灯箱（弯腰低姿时的救命指路明灯！）
   for (const sign of CORRIDOR_EXIT_SIGNS) {
@@ -334,18 +376,46 @@ export function createFireMesh(fire: FireState): FireRig {
   const group = new THREE.Group();
   group.position.set(fire.x, 0, fire.z);
 
-  // 焦黑起火杂物/电瓶底座
-  const debris = new THREE.Mesh(
-    new THREE.BoxGeometry(1.1, 0.38, 0.72),
-    new THREE.MeshStandardMaterial({
-      color: 0x18181b,
-      emissive: 0x7c2d12,
-      emissiveIntensity: 0.85,
-      roughness: 0.9,
-    })
-  );
-  debris.position.y = 0.19;
-  group.add(debris);
+  // 焦黑起火杂物 / 带电飞线违规电动车造型
+  const charredMat = new THREE.MeshStandardMaterial({
+    color: 0x18181b,
+    emissive: 0x7c2d12,
+    emissiveIntensity: 0.85,
+    roughness: 0.9,
+  });
+
+  if (fire.electrical) {
+    // 识别度拉满的“走廊违规飞线充电电动车 + 橘色拖线板飞线”！
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.34, 0.44), charredMat);
+    body.position.set(0, 0.42, 0);
+    group.add(body);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.95 });
+    for (const wx of [-0.52, 0.52]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 12), wheelMat);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(wx, 0.24, 0);
+      group.add(w);
+    }
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.78, 8), charredMat);
+    stem.position.set(0.48, 0.82, 0);
+    stem.rotation.z = -0.18;
+    group.add(stem);
+    const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 8), charredMat);
+    handlebar.rotation.x = Math.PI / 2;
+    handlebar.position.set(0.54, 1.18, 0);
+    group.add(handlebar);
+    // 从 405 房门缝拖出的橙色违规飞线电缆！
+    const cord = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.03, 2.25),
+      new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.85 })
+    );
+    cord.position.set(0.15, 0.025, -1.12);
+    group.add(cord);
+  } else {
+    const debris = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.38, 0.78), charredMat);
+    debris.position.y = 0.19;
+    group.add(debris);
+  }
 
   // 3 片交叉 3D 体积火焰面片（任何角度看都饱满熊熊燃烧！）
   const shaderMat = createVolumetricFireShader();
@@ -375,11 +445,11 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
   group.position.set(it.x, 0, it.z);
 
   const ringColor =
-    it.kind === 'sink_towel'
+    it.kind === 'sink_towel' || it.kind === 'water_bucket'
       ? 0x38bdf8
       : it.kind === 'roommate'
         ? 0xa855f7
-        : it.kind === 'extinguisher'
+        : it.kind === 'extinguisher' || it.kind === 'breaker_box' || it.kind === 'neighbor_403'
           ? 0xf59e0b
           : it.kind === 'alarm_box'
             ? 0xef4444
@@ -507,6 +577,68 @@ export function createInteractableMesh(it: InteractableState): InteractableRig {
     );
     sign.position.set(0, 1.75, -0.12);
     group.add(sign);
+  } else if (it.kind === 'breaker_box') {
+    // 4F 走廊配电总闸箱（灰钢箱体 + 黄色闪电标 + 红色拉闸手柄）
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.72, 0.16),
+      new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.4 })
+    );
+    box.position.set(0, 1.38, -0.08);
+    group.add(box);
+    const lever = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.08, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.9 })
+    );
+    lever.position.set(0, 1.35, 0.05);
+    group.add(lever);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.84, 0.34),
+      new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('⚡ 配电总闸', '#854d0e', '#fef08a') })
+    );
+    sign.position.set(0, 1.94, -0.06);
+    group.add(sign);
+    removableMesh = lever;
+  } else if (it.kind === 'water_bucket') {
+    // 走廊蓝色塑料接水盆（诱惑玩家直接泼水灭电瓶火的真实反面陷阱！）
+    const bucketGroup = new THREE.Group();
+    const tub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.25, 0.28, 16),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.45 })
+    );
+    tub.position.y = 0.14;
+    bucketGroup.add(tub);
+    const water = new THREE.Mesh(
+      new THREE.CircleGeometry(0.28, 16),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.6, roughness: 0.15 })
+    );
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = 0.27;
+    bucketGroup.add(water);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.76, 0.3),
+      new THREE.MeshBasicMaterial({
+        map: createSignPlaqueTexture('接水盆', '#1e3a8a', '#bae6fd'),
+        side: THREE.DoubleSide,
+      })
+    );
+    sign.position.set(0, 0.66, 0);
+    sign.rotation.y = -Math.PI / 2;
+    bucketGroup.add(sign);
+    group.add(bucketGroup);
+    removableMesh = bucketGroup;
+  } else if (it.kind === 'neighbor_403') {
+    // 403 寝室拍门求救提示牌（面对走廊北向）
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.36),
+      new THREE.MeshBasicMaterial({
+        map: createSignPlaqueTexture('403 拍门求救', '#9a3412', '#fef08a'),
+        side: THREE.DoubleSide,
+      })
+    );
+    sign.position.set(0, 1.62, 0.04);
+    sign.rotation.y = Math.PI;
+    group.add(sign);
+    removableMesh = sign;
   } else if (it.kind === 'balcony_window') {
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.1, 0.42),
@@ -609,4 +741,95 @@ export function createFirstPersonHandsRig(): FirstPersonHandsRig {
   root.add(actionHandGroup);
 
   return { root, wetTowelGroup, extinguisherGroup, actionHandGroup, actionHandMat };
+}
+
+export interface CompanionRig {
+  group: THREE.Group;
+  bodyGroup: THREE.Group;
+}
+
+/**
+ * 叫醒后真正起身弯腰跟随玩家逃生的 3D 室友模型（连帽卫衣 + 捂口鼻蓝湿毛巾）
+ */
+export function createCompanionMesh(): CompanionRig {
+  const group = new THREE.Group();
+  const bodyGroup = new THREE.Group();
+
+  const hoodieMat = new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.8 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65 });
+  const towelMat = new THREE.MeshStandardMaterial({
+    color: 0xbae6fd,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.35,
+  });
+
+  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.72, 10), pantsMat);
+  legs.position.y = 0.36;
+  bodyGroup.add(legs);
+
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.17, 0.64, 10), hoodieMat);
+  torso.position.y = 0.98;
+  bodyGroup.add(torso);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), skinMat);
+  head.position.set(0, 1.44, -0.02);
+  bodyGroup.add(head);
+
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.155, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 })
+  );
+  hair.position.set(0, 1.47, 0.01);
+  bodyGroup.add(hair);
+
+  // 捂在口鼻上的湿毛巾
+  const mouthTowel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.1), towelMat);
+  mouthTowel.position.set(0, 1.38, -0.15);
+  bodyGroup.add(mouthTowel);
+
+  group.add(bodyGroup);
+  group.visible = false;
+  return { group, bodyGroup };
+}
+
+export interface FallingHazardRig {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  debris: THREE.Mesh;
+}
+
+/**
+ * 走廊突发受热坠落灯罩预警环 + 灼热灯管碎片模型
+ */
+export function createFallingHazardMesh(): FallingHazardRig {
+  const group = new THREE.Group();
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.78, 1.15, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  group.add(ring);
+
+  const debris = new THREE.Mesh(
+    new THREE.BoxGeometry(0.95, 0.12, 0.24),
+    new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      emissive: 0xff5500,
+      emissiveIntensity: 1.6,
+      roughness: 0.4,
+    })
+  );
+  debris.position.y = 2.9;
+  group.add(debris);
+
+  group.visible = false;
+  return { group, ring, debris };
 }

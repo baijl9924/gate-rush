@@ -23,6 +23,36 @@ export interface PlayerState {
   handActionType: 'none' | 'test_cool' | 'test_hot' | 'seal' | 'wave';
 }
 
+export interface CompanionState {
+  active: boolean; // 叫醒后真正起身弯腰跟随玩家一起逃生！
+  x: number;
+  z: number;
+  yaw: number;
+  crouching: boolean;
+  callout: string | null;
+  calloutTtl: number;
+}
+
+export interface FallingHazardState {
+  id: string;
+  x: number;
+  z: number;
+  radius: number;
+  phase: 'idle' | 'warning' | 'impacted';
+  timerSec: number; // 预警倒计时 (1.8s -> 0) 或 落火余温持续时间
+}
+
+export interface TelemetryPoint {
+  t: number;
+  x: number;
+  z: number;
+  crouching: boolean;
+  inSmoke: boolean;
+  o2: number;
+  hp: number;
+  smokeY: number;
+}
+
 export interface DoorState {
   id: string;
   label: string;
@@ -33,11 +63,11 @@ export interface DoorState {
   isHot: boolean;
   hotTempC: number;
   role: 'dorm' | 'east_exit' | 'west_exit' | 'elevator';
-  blockedByClutter?: boolean; // 违规堆放杂物锁堵的安全门（无法推开，科普消防通道禁堵！）
+  blockedByClutter?: boolean;
   tested: boolean;
   openProgress: number; // 0=闭合, 1=敞开
   isOpen: boolean;
-  sealedWithWetTowel: boolean; // 固守待援：用湿布封堵门缝阻止浓烟渗入！
+  sealedWithWetTowel: boolean;
 }
 
 export interface FireState {
@@ -46,13 +76,22 @@ export interface FireState {
   x: number;
   z: number;
   radius: number;
-  intensity: number; // 0..1 (降到 0 即彻底扑灭；中途停手会缓慢复燃！)
+  intensity: number; // 0..1
   extinguishable: boolean;
+  electrical?: boolean; // 是否为带电起火源（未拉电闸前复燃更快且严禁泼水！）
 }
 
 export interface InteractableState {
   id: string;
-  kind: 'sink_towel' | 'alarm_box' | 'extinguisher' | 'balcony_window' | 'roommate';
+  kind:
+    | 'sink_towel'
+    | 'alarm_box'
+    | 'extinguisher'
+    | 'balcony_window'
+    | 'roommate'
+    | 'breaker_box'
+    | 'water_bucket'
+    | 'neighbor_403';
   label: string;
   x: number;
   z: number;
@@ -78,6 +117,7 @@ export interface AimedFireInfo {
   distance: number;
   inRange: boolean;
   sprayingHit: boolean;
+  electricalLive: boolean;
 }
 
 export interface ObjectiveStep {
@@ -94,24 +134,31 @@ export interface DecisionRecord {
   fatal?: boolean;
   title: string;
   detail: string;
+  x?: number;
+  z?: number;
 }
 
 export interface EscapeInput {
-  forward: number; // -1..+1
-  strafe: number; // -1 (左)..+1 (右)
-  turnYaw: number; // 本帧鼠标/键盘水平视角增量（弧度）
-  turnPitch: number; // 本帧俯仰视角增量（弧度）
-  sprintHeld?: boolean; // Shift 按住疾跑（非弯腰时生效）
+  forward: number;
+  strafe: number;
+  turnYaw: number;
+  turnPitch: number;
+  sprintHeld?: boolean;
   crouchTogglePressed: boolean;
-  interactPressed: boolean; // F 键 / 主交互按钮
-  testDoorPressed: boolean; // T 键 / 用手背测门温
-  flashlightTogglePressed?: boolean; // L 键 / 手机手电筒开关
-  sprayHeld: boolean; // Space / 喷射灭火器
+  interactPressed: boolean;
+  testDoorPressed: boolean;
+  flashlightTogglePressed?: boolean;
+  sprayHeld: boolean;
 }
 
 export type SimEventType =
   | 'wet_towel'
   | 'wake_roommate'
+  | 'neighbor_warned'
+  | 'breaker_cut'
+  | 'water_shock'
+  | 'ceiling_warn'
+  | 'ceiling_fall'
   | 'door_test_cool'
   | 'door_test_hot'
   | 'door_open'
@@ -155,9 +202,12 @@ export interface EscapeMetrics {
   survivalScore: number; // 0..100
   finalOxygen: number;
   finalHealth: number;
-  crouchRatioPct: number; // 烟雾中低姿弯腰时间占比
+  crouchRatioPct: number;
   usedWetTowel: boolean;
   roommateWoken: boolean;
+  neighborWarned: boolean;
+  breakerCut: boolean;
+  waterShocked: number;
   closedDoorBehind: boolean;
   doorsTestedCount: number;
   hotDoorsAvoided: number;
@@ -184,7 +234,9 @@ export interface FullEscapeReport {
   metrics: EscapeMetrics;
   titleRule: SurvivalTitle;
   decisions: DecisionRecord[];
+  telemetry: TelemetryPoint[];
   coachingSummary: string;
+  missedPoints: string[];
   shareText: string;
 }
 
@@ -197,27 +249,33 @@ export interface SimState {
   tick: number;
   elapsedSec: number;
   remainingSec: number;
-  smokeCeilingY: number; // 实时分层烟雾下沿高度（米）
-  powerOut: boolean; // 走廊线路是否已过载跳闸断电
-  powerOutageAtSec: number; // 预设跳闸触发时间（秒）
+  smokeCeilingY: number;
+  powerOut: boolean;
+  powerOutageAtSec: number;
+  breakerCut: boolean; // 是否已手动拉断走廊配电箱总闸
   alarmActive: boolean;
   roommateWoken: boolean;
+  neighborWarned: boolean;
+  waterShocked: number;
   closedDoorBehind: boolean;
   balconyWindowOpen: boolean;
   called119: boolean;
-  rescueTimerSec: number; // 固守待援呼救后等待消防云梯抵达倒计时
-  waveCooldownSec: number; // 阳台挥手引导云梯冷却
+  rescueTimerSec: number;
+  waveCooldownSec: number;
   waveCount: number;
   finished: boolean;
   survived: boolean;
   failReason: string | null;
   player: PlayerState;
+  companion: CompanionState;
+  fallingHazard: FallingHazardState | null;
   doors: DoorState[];
   fires: FireState[];
   interactables: InteractableState[];
   focused: FocusedTarget | null;
   aimedFire: AimedFireInfo | null;
   decisions: DecisionRecord[];
+  telemetry: TelemetryPoint[];
   // 统计
   smokeTicksTotal: number;
   smokeTicksCrouched: number;
