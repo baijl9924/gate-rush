@@ -84,8 +84,28 @@ export default function App() {
     pitchDelta: 0,
   });
   const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
+  const hoverLookRef = useRef({ hasLast: false, lastX: 0, lastY: 0, edgeTurn: 0 });
+  const wasLockedRef = useRef(false);
+  const intentionalUnlockRef = useRef(false);
+
+  const requestGamePointerLock = useCallback(() => {
+    const el = mountRef.current;
+    if (!el || typeof document === 'undefined' || document.pointerLockElement === el) return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) return;
+    try {
+      const res = el.requestPointerLock?.() as unknown as Promise<void> | undefined;
+      if (res && typeof res.catch === 'function') {
+        res.catch(() => {});
+      }
+    } catch {
+      // 受限环境自动由无点击悬停视角接管
+    }
+  }, []);
 
   const releasePointerLock = useCallback(() => {
+    intentionalUnlockRef.current = true;
+    hoverLookRef.current.hasLast = false;
+    hoverLookRef.current.edgeTurn = 0;
     if (typeof document !== 'undefined' && document.pointerLockElement) {
       try {
         document.exitPointerLock?.();
@@ -124,14 +144,18 @@ export default function App() {
       cinematicSeqRef.current = null;
       setActiveCinematic(null);
       setCinematicFrame(null);
+      hoverLookRef.current.hasLast = false;
+      hoverLookRef.current.edgeTurn = 0;
       setScreen('playing');
+      // 跳过开场属于实时用户交互，立即自动锁定 FPS 视野锚点（无需再额外点一下画面！）
+      requestGamePointerLock();
     } else if (mode === 'outro') {
       cinematicSeqRef.current = null;
       setActiveCinematic(null);
       setCinematicFrame(null);
       setScreen('report');
     }
-  }, []);
+  }, [requestGamePointerLock]);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -210,6 +234,8 @@ export default function App() {
             cinematicSeqRef.current = null;
             setActiveCinematic(null);
             setCinematicFrame(null);
+            hoverLookRef.current.hasLast = false;
+            hoverLookRef.current.edgeTurn = 0;
             setScreen(curScreen === 'intro' ? 'playing' : 'report');
           }
           return;
@@ -224,7 +250,9 @@ export default function App() {
           accum -= FIXED_DT;
           const k = keysRef.current;
           const tm = touchMoveRef.current;
-          const keyYaw = ((k.q ? 1 : 0) - (k.e ? 1 : 0)) * KEY_TURN_SPEED * FIXED_DT;
+          const edgeYaw =
+            !document.pointerLockElement ? hoverLookRef.current.edgeTurn * KEY_TURN_SPEED * 0.9 * FIXED_DT : 0;
+          const keyYaw = ((k.q ? 1 : 0) - (k.e ? 1 : 0)) * KEY_TURN_SPEED * FIXED_DT + edgeYaw;
 
           const input: EscapeInput = {
             forward: tm.forward !== 0 ? tm.forward : (k.w ? 1 : 0) - (k.s ? 1 : 0),
@@ -331,23 +359,88 @@ export default function App() {
   useEffect(() => {
     const onPointerLockChange = () => {
       const locked = Boolean(mountRef.current && document.pointerLockElement === mountRef.current);
+      const wasLocked = wasLockedRef.current;
+      wasLockedRef.current = locked;
       setPointerLocked(locked);
-      if (locked) dragRef.current.active = false;
-    };
+      hoverLookRef.current.hasLast = false;
+      hoverLookRef.current.edgeTurn = 0;
 
-    const onMouseMove = (e: MouseEvent) => {
-      if (screenRef.current !== 'playing' || pausedRef.current) return;
-      if (mountRef.current && document.pointerLockElement === mountRef.current) {
-        pulseRef.current.yawDelta -= e.movementX * 0.0024;
-        pulseRef.current.pitchDelta -= e.movementY * 0.0021;
+      if (locked) {
+        intentionalUnlockRef.current = false;
+        dragRef.current.active = false;
+      } else if (
+        wasLocked &&
+        !intentionalUnlockRef.current &&
+        screenRef.current === 'playing' &&
+        !pausedRef.current &&
+        !simRef.current.finished
+      ) {
+        // 标准 PC FPS 手感：锁视角状态下按 Esc 释放鼠标时同步进入暂停菜单！
+        setPaused(true);
+      }
+      if (!locked) {
+        intentionalUnlockRef.current = false;
       }
     };
 
+    const onPointerMoveWindow = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
+      if (screenRef.current !== 'playing' || pausedRef.current) {
+        hoverLookRef.current.hasLast = false;
+        hoverLookRef.current.edgeTurn = 0;
+        return;
+      }
+
+      // 1. 已锁定原生 Pointer Lock：无限 360° 精准 FPS 视角锚点
+      if (mountRef.current && document.pointerLockElement === mountRef.current) {
+        pulseRef.current.yawDelta -= e.movementX * 0.0024;
+        pulseRef.current.pitchDelta -= e.movementY * 0.0021;
+        hoverLookRef.current.edgeTurn = 0;
+        return;
+      }
+
+      // 2. 尚未锁定时（例如自动播完开场或浏览器暂未锁指针）：免点击直接跟随鼠标转视角，像正常游戏一样丝滑！
+      if (e.target instanceof HTMLElement && e.target.closest('button')) {
+        hoverLookRef.current.hasLast = false;
+        hoverLookRef.current.edgeTurn = 0;
+        return;
+      }
+
+      const hl = hoverLookRef.current;
+      if (hl.hasLast) {
+        const dx = Math.max(-72, Math.min(72, e.clientX - hl.lastX));
+        const dy = Math.max(-72, Math.min(72, e.clientY - hl.lastY));
+        pulseRef.current.yawDelta -= dx * 0.0038;
+        pulseRef.current.pitchDelta -= dy * 0.0028;
+      }
+      hl.lastX = e.clientX;
+      hl.lastY = e.clientY;
+      hl.hasLast = true;
+
+      // 靠近左右屏幕边缘时平滑持续转向，不锁指针也能 360° 自由环顾！
+      const edgeZone = 44;
+      const w = window.innerWidth || 1280;
+      if (e.clientX <= edgeZone) {
+        hl.edgeTurn = (edgeZone - e.clientX) / edgeZone;
+      } else if (e.clientX >= w - edgeZone) {
+        hl.edgeTurn = -((e.clientX - (w - edgeZone)) / edgeZone);
+      } else {
+        hl.edgeTurn = 0;
+      }
+    };
+
+    const onMouseLeaveDoc = () => {
+      hoverLookRef.current.hasLast = false;
+      hoverLookRef.current.edgeTurn = 0;
+    };
+
     document.addEventListener('pointerlockchange', onPointerLockChange);
-    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('pointermove', onPointerMoveWindow);
+    document.addEventListener('mouseleave', onMouseLeaveDoc);
     return () => {
       document.removeEventListener('pointerlockchange', onPointerLockChange);
-      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('pointermove', onPointerMoveWindow);
+      document.removeEventListener('mouseleave', onMouseLeaveDoc);
     };
   }, []);
 
@@ -389,10 +482,16 @@ export default function App() {
 
   const handleTogglePause = useCallback(() => {
     setPaused((p) => {
-      if (!p) releasePointerLock();
+      if (!p) {
+        releasePointerLock();
+      } else if (screenRef.current === 'playing') {
+        hoverLookRef.current.hasLast = false;
+        hoverLookRef.current.edgeTurn = 0;
+        requestGamePointerLock();
+      }
       return !p;
     });
-  }, [releasePointerLock]);
+  }, [releasePointerLock, requestGamePointerLock]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -419,6 +518,21 @@ export default function App() {
       if (code === 'Space') {
         if (mode === 'playing') e.preventDefault();
         keysRef.current.spray = true;
+      }
+
+      if (mode === 'playing' && !pausedRef.current && !document.pointerLockElement) {
+        // 自动播完开场进入游戏后，首次按任意移动/交互键即静默锁定原生 FPS 视野锚点！
+        if (
+          code === 'KeyW' ||
+          code === 'KeyA' ||
+          code === 'KeyS' ||
+          code === 'KeyD' ||
+          code === 'KeyC' ||
+          code === 'KeyF' ||
+          code === 'KeyT'
+        ) {
+          requestGamePointerLock();
+        }
       }
 
       if (e.repeat) return;
@@ -469,6 +583,8 @@ export default function App() {
       };
       touchMoveRef.current = { forward: 0, strafe: 0 };
       touchSprayRef.current = false;
+      hoverLookRef.current.hasLast = false;
+      hoverLookRef.current.edgeTurn = 0;
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -479,25 +595,20 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [handleToggleMute, handleTogglePause, skipCinematic, startScenario]);
+  }, [handleToggleMute, handleTogglePause, requestGamePointerLock, skipCinematic, startScenario]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (screen !== 'playing' || paused) return;
-    if (e.pointerType === 'mouse' && e.button === 0 && mountRef.current && !document.pointerLockElement) {
-      try {
-        const res = mountRef.current.requestPointerLock?.() as unknown as Promise<void> | undefined;
-        if (res && typeof res.catch === 'function') {
-          res.catch(() => {});
-        }
-      } catch {
-        // 降级为拖拽视角
-      }
+    if (e.pointerType === 'mouse' && e.button === 0) {
+      requestGamePointerLock();
+      return;
     }
     dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (document.pointerLockElement === mountRef.current) return;
+    // 桌面鼠标视角已由全局 pointermove 接管（支持原生锁鼠标 + 免点击直控），这里仅处理触屏/手写笔滑动
+    if (e.pointerType === 'mouse') return;
     if (!dragRef.current.active || screen !== 'playing' || paused) return;
     const dx = e.clientX - dragRef.current.lastX;
     const dy = e.clientY - dragRef.current.lastY;

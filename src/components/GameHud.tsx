@@ -528,8 +528,8 @@ export const GameHud: React.FC<GameHudProps> = ({
             pointerLocked ? 'opacity-45' : 'opacity-85'
           }`}
         >
-          <span className={pointerLocked ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
-            {pointerLocked ? '自由视角 (Esc 释放)' : '点画面锁鼠标'}
+          <span className={pointerLocked ? 'text-emerald-300 font-semibold' : 'text-sky-300 font-semibold'}>
+            {pointerLocked ? 'FPS 自由视角 · Esc 暂停' : '鼠标直控视角 · Esc 暂停'}
           </span>
           <span className="opacity-40">|</span>
           <span>
