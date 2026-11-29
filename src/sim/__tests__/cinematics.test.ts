@@ -96,6 +96,36 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     sElec.waterShocked = 1;
     expect(getOutroCaseCinematic(sElec, computeMetrics(sElec)).id).toBe('outro_fail_electric');
 
+    // 3.6 Fire burn failure -> dedicated heat burn collapse CG
+    const sBurn = createInitialState('corridor_escape');
+    sBurn.finished = true;
+    sBurn.survived = false;
+    sBurn.player.health = 0;
+    sBurn.player.oxygen = 75;
+    expect(getOutroCaseCinematic(sBurn, computeMetrics(sBurn)).id).toBe('outro_fail_burn');
+
+    // 3.7 Verify BOTH alternate endings & hot 404 door are reachable inside the unified single scenario (`corridor_escape`)!
+    // (a) Blindly opening Door 404 (-5.5, -2.36) triggers fatal backdraft CG directly!
+    let sHot404 = createInitialState('corridor_escape');
+    sHot404.player = { ...sHot404.player, x: -5.5, z: -1.1, yaw: 0 };
+    sHot404 = step(sHot404, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(sHot404.finished).toBe(true);
+    expect(sHot404.backdraftTriggered).toBe(1);
+    expect(getOutroCaseCinematic(sHot404, computeMetrics(sHot404)).id).toBe('outro_fail_backdraft');
+
+    // (b) Wetting towel + closing Door 402 + calling 119 at South Balcony triggers the hidden aerial-ladder rescue CG!
+    let sBalc = createInitialState('corridor_escape');
+    sBalc.player = { ...sBalc.player, hasWetTowel: true, x: 0, z: 8.2, yaw: Math.PI };
+    sBalc = step(sBalc, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
+    expect(sBalc.called119).toBe(true);
+    expect(sBalc.activeWinGoal).toBe('shelter_rescue');
+    for (let i = 0; i < 60 * 15; i++) {
+      sBalc = step(sBalc, EMPTY_INPUT, FIXED_DT);
+      if (sBalc.finished) break;
+    }
+    expect(sBalc.survived).toBe(true);
+    expect(getOutroCaseCinematic(sBalc, computeMetrics(sBalc)).id).toBe('outro_win_shelter');
+
     // 4. Shelter-in-place success (outdoor aerial ladder rescue finale + firefighter megaphone voice)
     const sShelterWin = createInitialState('shelter_in_place');
     sShelterWin.finished = true;

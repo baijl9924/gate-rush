@@ -896,22 +896,23 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     appendTelemetryPoint(state);
   }
 
-  // 7. 固守待援倒计时推进
-  if (state.activeWinGoal === 'shelter_rescue' && state.called119) {
+  // 7. 固守待援倒计时推进（含单一场景隐藏分支结局：关门湿布封缝 + 阳台拨打 119 挥手引梯获救！）
+  if (state.called119) {
     const sealed = Boolean(dormDoor?.sealedWithWetTowel && !dormDoor.isOpen);
     if (sealed && p.z > 6.0) {
       state.rescueTimerSec = Math.max(0, state.rescueTimerSec - dt);
       if (state.rescueTimerSec <= 0) {
+        state.activeWinGoal = 'shelter_rescue';
         state.finished = true;
         state.survived = true;
         recordDecision(state, {
           id: 'shelter_success',
           good: true,
-          title: '封门待援并引导 119 云梯获救',
-          detail: '面对高温封门未盲目硬冲，封堵门缝并在南阳台呼救坚持至消防云梯抵达。',
+          title: '湿布封门待援并引导 119 云梯从阳台获救',
+          detail: '紧闭房门用湿毛巾严密封堵门缝，在南阳台上风口呼救挥灯坚持至消防云梯抵达。',
         });
         appendTelemetryPoint(state);
-        events.push({ type: 'rescue_win', x: p.x, y: p.eyeY, z: p.z, label: '消防救援抵达！' });
+        events.push({ type: 'rescue_win', x: p.x, y: p.eyeY, z: p.z, label: '消防云梯抵达！' });
         return state;
       }
     }
@@ -1352,14 +1353,29 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
     p.handActionTimer = 1.1;
     p.handActionType = 'wave';
 
-    if (state.activeWinGoal === 'shelter_rescue') {
-      const dormDoor = state.doors.find((d) => d.role === 'dorm');
+    const dormDoor = state.doors.find((d) => d.role === 'dorm');
+    // 在统一场景中同样支持「湿布封门 + 阳台拨打 119 挥手引导消防云梯」隐藏获救结局！
+    if (dormDoor && !dormDoor.isOpen && p.hasWetTowel && !dormDoor.sealedWithWetTowel && state.activeWinGoal === 'reach_exit') {
+      dormDoor.sealedWithWetTowel = true;
+      recordDecision(state, {
+        id: 'seal_door_gap',
+        good: true,
+        title: '紧闭 402 房门并用湿毛巾封堵门缝退守阳台',
+        detail: '选择固守待援路线：湿毛巾堵缝阻烟，在南阳台上风口等待 119 云梯救援。',
+        x: dormDoor.x,
+        z: dormDoor.z,
+      });
+    }
+
+    const canShelterRescue = Boolean(dormDoor && !dormDoor.isOpen && dormDoor.sealedWithWetTowel);
+    if (state.activeWinGoal === 'shelter_rescue' || canShelterRescue) {
       if (!dormDoor?.sealedWithWetTowel) {
-        pushToast(state, '已开窗换气，但 402 门缝尚未封堵！', 'amber', '先湿毛巾封门缝，再回阳台打 119', 3.8);
+        pushToast(state, '已开窗换气，但 402 门缝尚未封堵！', 'amber', '先湿毛巾封门缝，再回阳台呼救 119', 3.8);
         return;
       }
       if (!state.called119) {
         state.called119 = true;
+        state.activeWinGoal = 'shelter_rescue';
         state.waveCooldownSec = 1.2;
         recordDecision(state, {
           id: 'call_119',
@@ -1369,7 +1385,7 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
           x: it.x,
           z: it.z,
         });
-        pushToast(state, '119 已接警！云梯正赶来', 'emerald', '继续按 F 挥手晃手电加速定位', 4.2);
+        pushToast(state, '119 已接警！消防云梯正赶往 402 阳台', 'emerald', '继续在阳台挥手晃手电加速云梯定位', 4.2);
         events.push({ type: 'window_call_119', x: it.x, y: it.y, z: it.z, label: '已拨打 119 呼救' });
       } else if (state.waveCooldownSec <= 0.05) {
         state.waveCooldownSec = RESCUE_WAVE_COOLDOWN_SEC;
@@ -1379,7 +1395,13 @@ function handleInteractObject(state: SimState, id: string, events: SimEvent[]): 
         events.push({ type: 'wave_rescue', x: it.x, y: it.y, z: it.z, label: '灯光挥手引梯' });
       }
     } else {
-      pushToast(state, '阳台窗已打开换气（切勿跳楼）', 'cyan', '4 层跳楼极易致命，请沿安全楼梯撤离', 3.2);
+      pushToast(
+        state,
+        '阳台窗已打开换气（切勿跳楼！）',
+        'cyan',
+        '若想退守阳台呼叫 119 云梯：需先浸湿毛巾并确保 402 房门紧闭',
+        3.6
+      );
     }
   }
 }

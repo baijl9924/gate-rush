@@ -44,7 +44,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({ onStart }) => {
               <Hand className="w-4 h-4 text-amber-300 shrink-0" />
               <div>
                 <div className="font-bold text-white leading-tight">手背试温防轰燃</div>
-                <div className="text-[10px] text-slate-400">避开 94°C 405 火门</div>
+                <div className="text-[10px] text-slate-400">避开 94°C 404 火门</div>
               </div>
             </div>
             <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2.5 flex items-center gap-2">

@@ -24,7 +24,11 @@ import {
   FirstPersonHandsRig,
   InteractableRig,
 } from './meshes3d';
-import { createChokeVignetteShader, createSmokeCeilingShader } from './shaders3d';
+import {
+  createChokeVignetteShader,
+  createSmokeCeilingShader,
+  createVolumetricSmokePuffShader,
+} from './shaders3d';
 
 /**
  * 《3 分钟宿舍火场浓烟逃生 3D · SMOKE ESCAPE 3D》第一人称渲染引擎：
@@ -58,6 +62,18 @@ export class ThreeEscapeRenderer {
 
   private readonly smokeCeilingMesh: THREE.Mesh;
   private readonly smokeCeilingMat: THREE.ShaderMaterial;
+  private readonly smokePuffsMesh: THREE.InstancedMesh;
+  private readonly smokePuffsMat: THREE.ShaderMaterial;
+  private readonly smokePuffMeta: Array<{
+    baseX: number;
+    baseZ: number;
+    yOffset: number;
+    scale: number;
+    driftSpeed: number;
+    isPlume: boolean;
+    phase: number;
+  }> = [];
+  private readonly smokeDummy = new THREE.Object3D();
   private readonly chokeMat: THREE.ShaderMaterial;
   private readonly hands: FirstPersonHandsRig;
   private readonly companionRig: CompanionRig;
@@ -235,15 +251,56 @@ export class ThreeEscapeRenderer {
     this.truckRedBeacon = arch.truckRedBeacon;
     this.truckBlueBeacon = arch.truckBlueBeacon;
 
-    // 真实分层下沉的天花板翻滚浓烟层（严格限定在走廊 Z ∈ [-2.35, +2.15] 内，绝不穿出 402 隔墙！）
+    // 真实分层下沉的 3D 体积翻滚浓烟系统（波浪羽化顶棚 + 68 朵 3D 翻滚浓烟团与起火点升腾黑烟柱，彻底告别平板切面！）
     this.smokeCeilingMat = createSmokeCeilingShader();
     this.smokeCeilingMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(30.4, 4.45),
+      new THREE.PlaneGeometry(30.2, 4.4, 36, 8),
       this.smokeCeilingMat
     );
     this.smokeCeilingMesh.rotation.x = Math.PI / 2;
-    this.smokeCeilingMesh.position.set(0, 2.4, -0.1);
+    this.smokeCeilingMesh.position.set(0, 2.75, -0.1);
     this.scene.add(this.smokeCeilingMesh);
+
+    const puffCount = 68;
+    const puffGeo = new THREE.PlaneGeometry(1, 1);
+    const seeds = new Float32Array(puffCount);
+    for (let i = 0; i < puffCount; i++) {
+      const s = ((i * 0.61803398875) % 1 + 1) % 1;
+      seeds[i] = s;
+      const isPlume = i >= 56;
+      if (isPlume) {
+        // 12 朵从燃烧电瓶正上方源源不断升腾翻滚的黑烟柱
+        this.smokePuffMeta.push({
+          baseX: 9.2 + (Math.sin(i * 4.1) * 0.55),
+          baseZ: -0.1 + (Math.cos(i * 3.7) * 0.55),
+          yOffset: (i - 56) / 12,
+          scale: 1.35 + (i % 4) * 0.34,
+          driftSpeed: 0.42 + (i % 3) * 0.14,
+          isPlume: true,
+          phase: (i - 56) / 12,
+        });
+      } else {
+        // 56 朵铺满整条走廊顶部、随 smokeCeilingY 动态下压的 3D 蓬松黑烟云团
+        const t = i / 56;
+        const bx = -13.8 + t * 27.6 + Math.sin(i * 2.7) * 0.55;
+        const bz = -1.6 + ((i * 7) % 11) / 10 * 3.0;
+        this.smokePuffMeta.push({
+          baseX: bx,
+          baseZ: bz,
+          yOffset: 0.18 + (i % 5) * 0.22,
+          scale: 2.15 + (i % 4) * 0.48,
+          driftSpeed: (i % 2 === 0 ? -1 : 1) * (0.25 + (i % 4) * 0.09),
+          isPlume: false,
+          phase: s * Math.PI * 2,
+        });
+      }
+    }
+    puffGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
+    this.smokePuffsMat = createVolumetricSmokePuffShader();
+    this.smokePuffsMesh = new THREE.InstancedMesh(puffGeo, this.smokePuffsMat, puffCount);
+    this.smokePuffsMesh.frustumCulled = false;
+    this.smokePuffsMesh.renderOrder = 4;
+    this.scene.add(this.smokePuffsMesh);
 
     // 第一人称双手装备挂载在独立 Viewmodel 相机下（绝不穿模进墙壁/门板！）
     this.hands = createFirstPersonHandsRig();
@@ -549,10 +606,49 @@ export class ThreeEscapeRenderer {
       }
     }
 
-    // 5. 更新分层浓烟天花板高度与翻滚 Shader
-    this.smokeCeilingMesh.position.y = cinematic ? cinematic.smokeY : state.smokeCeilingY;
+    // 5. 更新 3D 体积翻滚浓烟云团 + 升腾黑烟柱（按 smokeCeilingY 实时下沉，底部染上真实火光反照！）
+    const effSmokeY = cinematic ? cinematic.smokeY : state.smokeCeilingY;
+    this.smokeCeilingMesh.position.y = Math.min(CEILING_HEIGHT - 0.14, effSmokeY + 0.42);
     this.smokeCeilingMat.uniforms.uTime.value = this.elapsedVisual;
     this.smokeCeilingMat.uniforms.uGlowPos.value.copy(mainFirePos);
+
+    let maxFireIntensity = 0;
+    for (const f of state.fires) {
+      maxFireIntensity = Math.max(maxFireIntensity, f.intensity * fireScaleMult);
+    }
+    this.smokePuffsMat.uniforms.uTime.value = this.elapsedVisual;
+    this.smokePuffsMat.uniforms.uGlowPos.value.copy(mainFirePos);
+    this.smokePuffsMat.uniforms.uFireStrength.value = Math.max(0.15, maxFireIntensity);
+
+    for (let i = 0; i < this.smokePuffMeta.length; i++) {
+      const m = this.smokePuffMeta[i];
+      if (m.isPlume) {
+        if (maxFireIntensity < 0.08) {
+          this.smokeDummy.position.set(0, -30, 0);
+          this.smokeDummy.scale.set(0.001, 0.001, 0.001);
+        } else {
+          const cycle = (this.elapsedVisual * m.driftSpeed + m.phase) % 1;
+          const py = 0.65 + cycle * (CEILING_HEIGHT - 0.85);
+          const swayX = Math.sin(this.elapsedVisual * 1.4 + m.phase * 6.28) * 0.45 * cycle;
+          const swayZ = Math.cos(this.elapsedVisual * 1.1 + m.phase * 6.28) * 0.35 * cycle;
+          const sc = m.scale * (0.55 + cycle * 1.05) * maxFireIntensity;
+          this.smokeDummy.position.set(mainFirePos.x + swayX, py, mainFirePos.z + swayZ);
+          this.smokeDummy.scale.set(sc, sc * 0.9, 1);
+        }
+      } else {
+        // 走廊浓烟云团缓慢向两端翻涌扩散，底部略微起伏在 smokeCeilingY 附近
+        const driftX = Math.sin(this.elapsedVisual * 0.22 + m.phase) * 0.95;
+        const bobY = Math.sin(this.elapsedVisual * 0.85 + m.phase) * 0.12;
+        const py = Math.min(CEILING_HEIGHT - 0.18, effSmokeY + m.yOffset + bobY);
+        const px = Math.max(-14.2, Math.min(14.2, m.baseX + driftX));
+        const pulseScale = m.scale * (0.94 + 0.08 * Math.sin(this.elapsedVisual * 0.6 + m.phase));
+        this.smokeDummy.position.set(px, py, m.baseZ);
+        this.smokeDummy.scale.set(pulseScale, pulseScale * 0.66, 1);
+      }
+      this.smokeDummy.updateMatrix();
+      this.smokePuffsMesh.setMatrixAt(i, this.smokeDummy.matrix);
+    }
+    this.smokePuffsMesh.instanceMatrix.needsUpdate = true;
 
     // 6. 干粉灭火器喷射清晰干粉束（从右下喷嘴向前喷射至火源，绝不挡住第一人称准星视野！）
     if (p.spraying && !previewMode) {

@@ -166,11 +166,11 @@ export function buildDormArchitecture(): {
   balconyGlassRight.position.set(0.69, 2.0, 9.82);
   group.add(balconyGlassRight);
 
-  // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 404；405 已升级为真实可试温/轰燃高温起火门！）
+  // 4. 走廊装饰性隔壁寝室门牌（401 / 403 / 405；404 已移至西走廊 x=-5.5 升级为真实可试温/轰燃高温起火门！）
   const fakeDormDoors = [
     { x: -7.5, z: 2.02, num: '401' },
     { x: 7.5, z: 2.02, num: '403' },
-    { x: -9.5, z: -2.38, num: '404' },
+    { x: 9.5, z: -2.38, num: '405' },
   ];
   for (const fd of fakeDormDoors) {
     const tex = createDoorSurfaceTexture(fd.num, 'wood');
@@ -182,15 +182,15 @@ export function buildDormArchitecture(): {
     group.add(panel);
   }
 
-  // 宿管安全公告栏（走廊北墙西段 x=-6.0）
+  // 宿管安全公告栏（走廊北墙西段 x=-9.5，避让 x=-5.5 的 404 真实高温起火门！）
   const noticeFrame = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.0, 0.06), darkMetalMat);
-  noticeFrame.position.set(-6.0, 1.62, -2.36);
+  noticeFrame.position.set(-9.5, 1.62, -2.36);
   group.add(noticeFrame);
   const noticeBoard = new THREE.Mesh(
     new THREE.PlaneGeometry(1.5, 0.86),
     new THREE.MeshBasicMaterial({ map: createSignPlaqueTexture('4号楼 · 严禁飞线充电', '#1e3a5f', '#e0f2fe') })
   );
-  noticeBoard.position.set(-6.0, 1.62, -2.32);
+  noticeBoard.position.set(-9.5, 1.62, -2.32);
   group.add(noticeBoard);
 
   // 走廊公用开水饮水机（西走廊北墙 x=-12.5）
@@ -633,7 +633,7 @@ export function createDoorMesh(door: DoorState): DoorRig {
       : door.role === 'dorm' || door.role === 'hot_room'
         ? 'wood'
         : 'fire_exit';
-  const doorCode = door.role === 'dorm' ? '402' : door.role === 'hot_room' ? '405' : door.label;
+  const doorCode = door.role === 'dorm' ? '402' : door.role === 'hot_room' ? '404' : door.label;
   const tex = createDoorSurfaceTexture(doorCode, variant);
 
   const panelW = door.width;

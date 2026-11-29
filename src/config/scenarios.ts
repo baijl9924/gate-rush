@@ -158,9 +158,9 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
     name: '4号宿舍楼 4F · 凌晨火场逃生实景',
     clockText: '02:15',
     difficulty: '真实高压演练',
-    summary: '凌晨 02:15，402 门外违规飞线电瓶爆燃断电、浓烟急剧压顶！叫醒室友、浸湿毛巾、手背测温避开滚烫 405 火门与电梯陷阱，拉断总闸干粉灭火并冲下 1F 安全门！',
-    realLesson: '核心要点：叫醒室友 → 浸湿毛巾 → 试门温防轰燃 → 随手关门低姿避毒烟 → 先断总闸再干粉灭火 → 绝不乘电梯与泼水灭带电火',
-    objectiveBrief: '叫醒室友 + 湿巾 → 测 402 门温 → 低姿出廊避开电梯/405火门 → 断闸灭火冲下 1F 防烟楼梯',
+    summary: '凌晨 02:15，402 门外违规飞线电瓶爆燃断电、浓烟急剧压顶！叫醒室友、浸湿毛巾、手背测温避开滚烫 404 火门与电梯陷阱，拉断总闸干粉灭火冲下 1F（或湿巾封门退守南阳台呼叫 119 等云梯）！',
+    realLesson: '核心要点：叫醒室友 → 浸湿毛巾 → 试门温防轰燃 → 随手关门低姿避毒烟 → 先断总闸再干粉灭火（或封门退守阳台呼救 119）',
+    objectiveBrief: '叫醒室友 + 湿巾 → 测 402 门温 → 断闸灭火冲下 1F 楼梯（亦可封门退守南阳台打 119）',
     defaultSeed: 20261191,
     smokeDescentRate: 0.044,
     initialSmokeY: 2.08,
@@ -170,7 +170,7 @@ export const SCENARIOS: readonly ScenarioConfig[] = [
     doors: [
       { id: 'door_402', label: '402 宿舍门', x: 0, z: 2.2, width: 1.7, axis: 'x', isHot: false, hotTempC: 27, role: 'dorm' },
       { id: 'door_elevator', label: '宿舍楼电梯', x: 0, z: -2.4, width: 2.2, axis: 'x', isHot: false, hotTempC: 32, role: 'elevator' },
-      { id: 'door_405_hot', label: '405 起火寝室门', x: 9.5, z: -2.36, width: 1.5, axis: 'x', isHot: true, hotTempC: 94, role: 'hot_room' },
+      { id: 'door_404_hot', label: '404 起火寝室门', x: -5.5, z: -2.36, width: 1.5, axis: 'x', isHot: true, hotTempC: 94, role: 'hot_room' },
       { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 24, role: 'east_exit' },
       {
         id: 'door_west_exit',
