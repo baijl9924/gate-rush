@@ -226,31 +226,31 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   ctx.strokeRect(toMapX(-1.5), toMapY(-3.9), toMapX(1.5) - toMapX(-1.5), toMapY(-2.4) - toMapY(-3.9));
 
   ctx.fillStyle = '#B91C1C';
-  ctx.font = 'bold 13px "PingFang SC", sans-serif';
+  ctx.font = 'bold 15px "PingFang SC", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('电梯(禁)', toMapX(0), toMapY(-2.95));
+  ctx.fillText('电梯(禁)', toMapX(0), toMapY(-2.9));
 
   // 404 起火高温寝室门标注
   ctx.fillStyle = 'rgba(234, 88, 12, 0.22)';
-  ctx.fillRect(toMapX(-7.4), toMapY(-3.75), toMapX(-3.6) - toMapX(-7.4), toMapY(-2.4) - toMapY(-3.75));
+  ctx.fillRect(toMapX(-7.6), toMapY(-3.85), toMapX(-3.4) - toMapX(-7.6), toMapY(-2.4) - toMapY(-3.85));
   ctx.strokeStyle = '#EA580C';
   ctx.lineWidth = 1.3;
-  ctx.strokeRect(toMapX(-7.4), toMapY(-3.75), toMapX(-3.6) - toMapX(-7.4), toMapY(-2.4) - toMapY(-3.75));
+  ctx.strokeRect(toMapX(-7.6), toMapY(-3.85), toMapX(-3.4) - toMapX(-7.6), toMapY(-2.4) - toMapY(-3.85));
   ctx.fillStyle = '#C2410C';
-  ctx.font = 'bold 11px "PingFang SC", sans-serif';
+  ctx.font = 'bold 14px "PingFang SC", sans-serif';
   ctx.fillText('404(起火)', toMapX(-5.5), toMapY(-2.9));
 
   // 标注房间与楼梯间
-  ctx.fillStyle = '#78716C';
-  ctx.font = 'bold 14px "PingFang SC", sans-serif';
+  ctx.fillStyle = '#57534E';
+  ctx.font = 'bold 17px "PingFang SC", sans-serif';
   ctx.fillText('402 宿舍', toMapX(0), toMapY(8.4));
-  ctx.fillText('403 室', toMapX(7.5), toMapY(3.3));
+  ctx.fillText('403 室', toMapX(7.5), toMapY(3.4));
   ctx.fillStyle = '#166534';
-  ctx.font = 'bold 12px "PingFang SC", sans-serif';
+  ctx.font = 'bold 15px "PingFang SC", sans-serif';
   ctx.fillText('西楼梯', toMapX(-18.4), toMapY(-0.5));
-  ctx.fillText('4F→1F', toMapX(-18.4), toMapY(0.8));
+  ctx.fillText('4F→1F', toMapX(-18.4), toMapY(0.95));
   ctx.fillText('东楼梯', toMapX(18.4), toMapY(-0.5));
-  ctx.fillText('4F→1F', toMapX(18.4), toMapY(0.8));
+  ctx.fillText('4F→1F', toMapX(18.4), toMapY(0.95));
 
   // 绘制玩家真实轨迹折线（低姿绿线 / 室内蓝线 / 站立吸烟红线！）
   if (telemetry.length >= 2) {
@@ -313,16 +313,16 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
 
   // 平面图底栏图例
   ctx.textAlign = 'left';
-  ctx.font = 'bold 13px "PingFang SC", sans-serif';
-  const legY = mapBoxY + mapBoxH - 12;
+  ctx.font = 'bold 15px "PingFang SC", sans-serif';
+  const legY = mapBoxY + mapBoxH - 11;
   ctx.fillStyle = '#15803D';
-  ctx.fillText('━ 弯腰低姿 (0.78m)', mapBoxX + 18, legY);
+  ctx.fillText('━ 弯腰低姿(0.78m)', mapBoxX + 14, legY);
   ctx.fillStyle = '#0369A1';
-  ctx.fillText('━ 净气直立', mapBoxX + 180, legY);
+  ctx.fillText('━ 净气直立', mapBoxX + 188, legY);
   ctx.fillStyle = '#DC2626';
-  ctx.fillText('━ 站立吸入浓烟（高危）', mapBoxX + 290, legY);
+  ctx.fillText('━ 站立吸烟(高危)', mapBoxX + 302, legY);
   ctx.fillStyle = '#44403C';
-  ctx.fillText('①② 对应右侧关键动作编号', mapBoxX + 490, legY);
+  ctx.fillText('①② 对应右侧动作编号', mapBoxX + 478, legY);
 
   // 4. 核心视觉二：血氧 O₂ 与 烟层压顶高度时间曲线图
   ctx.textAlign = 'left';
@@ -394,17 +394,17 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   }
 
   ctx.fillStyle = '#57534E';
-  ctx.font = 'bold 12px ui-monospace, monospace';
+  ctx.font = 'bold 15px ui-monospace, monospace';
   ctx.textAlign = 'left';
   ctx.fillText('100%', chartX + 8, chartY + 24);
-  ctx.fillText('50%', chartX + 12, chartY + chartH * 0.5 + 4);
+  ctx.fillText('50%', chartX + 12, chartY + chartH * 0.5 + 5);
   ctx.fillText('0s', chartX + 44, chartY + chartH - 6);
   ctx.textAlign = 'right';
   ctx.fillText(`${metrics.elapsedSec}s`, chartX + chartW - 18, chartY + chartH - 6);
   ctx.fillStyle = '#0369A1';
-  ctx.fillText('— 血氧 O₂ (%)', chartX + chartW - 180, chartY + 22);
+  ctx.fillText('— 血氧 O₂ (%)', chartX + chartW - 210, chartY + 24);
   ctx.fillStyle = '#57534E';
-  ctx.fillText('--- 浓烟顶棚高度 (m)', chartX + chartW - 18, chartY + 22);
+  ctx.fillText('--- 烟层高度 (m)', chartX + chartW - 18, chartY + 24);
 
   // 5. 紧凑制表数据栏（印刷级细线表，把 119 报警放在首位）
   const tblY = 790;
@@ -454,32 +454,32 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
       ctx.stroke();
     }
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#78716C';
-    ctx.font = 'bold 14px "PingFang SC", sans-serif';
-    ctx.fillText(c.k, cx + 14, cy + 24);
+    ctx.fillStyle = '#57534E';
+    ctx.font = 'bold 16px "PingFang SC", sans-serif';
+    ctx.fillText(c.k, cx + 14, cy + 23);
     ctx.fillStyle = c.warn ? '#B91C1C' : '#18181B';
-    ctx.font = '900 22px ui-monospace, "PingFang SC", sans-serif';
-    ctx.fillText(c.v, cx + 14, cy + 52);
+    ctx.font = '900 24px ui-monospace, "PingFang SC", sans-serif';
+    ctx.fillText(c.v, cx + 14, cy + 54);
   });
 
   // 6. 现场教官口头复盘区（左侧朱红竖杠，克制直白，不说 AI 套话！）
   const noteY = 954;
   ctx.fillStyle = '#B91C1C';
-  ctx.fillRect(52, noteY, 5, 198);
+  ctx.fillRect(52, noteY, 5, 206);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#B91C1C';
-  ctx.font = '900 18px "PingFang SC", sans-serif';
-  ctx.fillText('03 / 现场教官口头复盘', 72, noteY + 20);
+  ctx.font = '900 20px "PingFang SC", sans-serif';
+  ctx.fillText('03 / 现场教官口头复盘', 72, noteY + 22);
 
   ctx.fillStyle = '#1C1917';
-  ctx.font = '600 22px "PingFang SC", sans-serif';
-  const afterSummaryY = wrapText(ctx, coachingSummary, 72, noteY + 58, W - 130, 34, 3);
+  ctx.font = '600 24px "PingFang SC", sans-serif';
+  const afterSummaryY = wrapText(ctx, coachingSummary, 72, noteY + 60, W - 130, 36, 3);
 
   if (missedPoints.length > 0) {
-    ctx.fillStyle = '#78716C';
-    ctx.font = 'bold 17px "PingFang SC", sans-serif';
-    wrapText(ctx, `下次可补细节：${missedPoints.join('；')}`, 72, afterSummaryY + 12, W - 130, 26, 2);
+    ctx.fillStyle = '#57534E';
+    ctx.font = 'bold 19px "PingFang SC", sans-serif';
+    wrapText(ctx, `下次可补细节：${missedPoints.join('；')}`, 72, afterSummaryY + 12, W - 130, 28, 2);
   }
 
   // 页脚

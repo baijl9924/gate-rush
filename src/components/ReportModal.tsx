@@ -14,6 +14,8 @@ import {
   RotateCcw,
   ShieldCheck,
   Trophy,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import { ENDING_CATALOG, resolveEndingItem } from '../config/cinematics';
 import { getScenarioConfig } from '../config/scenarios';
@@ -68,6 +70,19 @@ export const ReportModal: React.FC<ReportModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [preventionOpen, setPreventionOpen] = useState(true);
+  const [posterZoomed, setPosterZoomed] = useState(false);
+
+  useEffect(() => {
+    if (!posterZoomed) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        setPosterZoomed(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [posterZoomed]);
 
   const posterDataUrl = useMemo(() => renderEscapeReportDataUrl(report), [report]);
   const { metrics, decisions, missedPoints, coachingSummary } = report;
@@ -120,26 +135,37 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-md overflow-y-auto p-3 sm:p-6 flex items-center justify-center">
-      <div className="w-full max-w-5xl rounded-2xl bg-[#F5F0E6] text-[#1C1917] border border-stone-400/50 shadow-[0_28px_80px_rgba(0,0,0,0.8)] overflow-hidden my-auto">
+    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-md overflow-y-auto p-3 sm:p-5 flex items-center justify-center">
+      <div className="w-full max-w-6xl rounded-2xl bg-[#F5F0E6] text-[#1C1917] border border-stone-400/50 shadow-[0_28px_80px_rgba(0,0,0,0.8)] overflow-hidden my-auto">
         <div className="h-2 bg-[#B91C1C]" />
         <div className="h-0.5 bg-[#1C1917]" />
 
         <div className="grid grid-cols-1 md:grid-cols-12">
-          {/* 左侧：纸质勘验复盘档案图 */}
-          <div className="md:col-span-5 bg-[#E7DFD1] p-4 sm:p-5 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-300">
-            <img
-              src={posterDataUrl}
-              alt="4F 宿舍火场演练勘验档案"
-              className="w-full max-w-[345px] rounded-md shadow-[0_12px_32px_rgba(28,25,23,0.28)] border border-stone-400/60"
-            />
-            <p className="mt-2.5 text-[11px] text-stone-600 font-medium text-center">
-              电脑点击下载高清档案图 · 手机长按上方档案保存或转发室友对比轨迹
+          {/* 左侧：纸质勘验复盘档案图（加大显示面积 + 点击可全屏高清放大查看） */}
+          <div className="md:col-span-6 bg-[#E7DFD1] p-4 sm:p-5 flex flex-col items-center justify-center border-b md:border-b-0 md:border-r border-stone-300">
+            <button
+              type="button"
+              onClick={() => setPosterZoomed(true)}
+              aria-label="放大查看高清勘验档案图"
+              className="group relative w-full max-w-[520px] rounded-md overflow-hidden shadow-[0_12px_32px_rgba(28,25,23,0.28)] border border-stone-400/60 cursor-zoom-in focus-visible:ring-2 focus-visible:ring-[#B91C1C]"
+            >
+              <img
+                src={posterDataUrl}
+                alt="4F 宿舍火场演练勘验档案"
+                className="w-full h-auto block"
+              />
+              <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1C1917]/85 text-[#F5F0E6] text-xs font-bold shadow group-hover:bg-[#B91C1C] transition-colors">
+                <ZoomIn className="w-3.5 h-3.5" />
+                点击放大查看
+              </span>
+            </button>
+            <p className="mt-2.5 text-xs text-stone-600 font-medium text-center">
+              点击档案图可高清放大 · 也可下载 PNG 或手机长按转发室友对比轨迹
             </p>
           </div>
 
           {/* 右侧：复盘、预防隐患、演练后小测、行动按钮 */}
-          <div className="md:col-span-7 p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div className="md:col-span-6 p-4 sm:p-5 flex flex-col justify-between gap-3">
             <div className="space-y-3">
               {/* 纪实横幅 */}
               <div className="relative h-24 sm:h-28 rounded-xl overflow-hidden border border-stone-400/50 shadow-sm">
@@ -430,6 +456,46 @@ export const ReportModal: React.FC<ReportModalProps> = ({
           </div>
         </div>
       </div>
+
+      {posterZoomed && (
+        <div
+          onClick={() => setPosterZoomed(false)}
+          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm overflow-y-auto p-3 sm:p-6 flex flex-col items-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[820px] flex items-center justify-between gap-2 mb-3 sticky top-0 z-10 bg-black/75 backdrop-blur-md px-3 py-2 rounded-xl border border-white/15"
+          >
+            <span className="text-xs sm:text-sm font-bold text-[#F5F0E6]">
+              4F 宿舍火场演练勘验档案（高清原图 · Esc 关闭）
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="btn-hardware px-3 py-1.5 rounded-lg bg-[#B91C1C] hover:bg-red-800 text-white text-xs font-bold inline-flex items-center gap-1"
+              >
+                <Download className="w-3.5 h-3.5" />
+                下载 PNG
+              </button>
+              <button
+                type="button"
+                onClick={() => setPosterZoomed(false)}
+                aria-label="关闭放大预览"
+                className="btn-hardware w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <img
+            src={posterDataUrl}
+            alt="4F 宿舍火场演练勘验档案高清预览"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[820px] h-auto rounded-lg shadow-2xl border border-stone-500/50 cursor-zoom-out"
+          />
+        </div>
+      )}
     </div>
   );
 };
