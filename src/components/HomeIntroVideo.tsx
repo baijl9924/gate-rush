@@ -88,16 +88,16 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
   const [actIdx, setActIdx] = useState(0);
   const [exiting, setExiting] = useState(false);
   const [audioOn, setAudioOn] = useState(initialUnmuted && !globalMuted);
-  const [audioRunning, setAudioRunning] = useState(() => soundEngine.isAudioRunning());
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const audioOnRef = useRef(audioOn);
   audioOnRef.current = audioOn;
   const introCuePlayedRef = useRef(false);
   const sirenTimerRef = useRef<number | null>(null);
 
   const fireOpeningCues = () => {
-    if (introCuePlayedRef.current || !audioOnRef.current) return;
+    // 严格在 AudioContext 真正处于 running 状态时才消耗一次开场重击+警笛，杜绝挂起期间被吞掉！
+    if (introCuePlayedRef.current || !audioOnRef.current || !soundEngine.isContextRunning()) return;
     introCuePlayedRef.current = true;
-    soundEngine.syncMusic('home_intro');
     soundEngine.playCinemaBoom(0.68);
     if (lastActRef.current === 0) {
       if (sirenTimerRef.current) window.clearTimeout(sirenTimerRef.current);
@@ -129,40 +129,27 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
     introCuePlayedRef.current = false;
     const enabled = initialUnmuted && !globalMuted;
     setAudioOn(enabled);
+    setAutoplayBlocked(false);
     onAudioChange?.(enabled);
 
-    const unsub = soundEngine.onAudioStateChange((running) => {
-      setAudioRunning(running);
-      if (running && audioOnRef.current && !exitingRef.current) {
+    const unsub = soundEngine.onAudioStateChange(() => {
+      setAutoplayBlocked(soundEngine.isAutoplayBlocked());
+      if (soundEngine.isContextRunning() && audioOnRef.current && !exitingRef.current) {
         fireOpeningCues();
       }
     });
 
     if (enabled) {
+      // 默认立刻尝试流式起播影院配乐并解锁 AudioContext（浏览器允许自动放音时 0 延迟首帧开声！）
       soundEngine.unlock();
       soundEngine.syncMusic('home_intro');
-      if (soundEngine.isAudioRunning()) {
-        setAudioRunning(true);
+      if (soundEngine.isContextRunning()) {
         fireOpeningCues();
-      } else {
-        setAudioRunning(false);
       }
     }
 
-    // 兼容浏览器首次无交互自动播放策略：一旦用户有任意点击或按键，立刻无缝唤醒 AudioContext 并拉起影院配乐与开场音效！
-    const wakeAudio = () => {
-      if (audioOnRef.current && !globalMuted) {
-        soundEngine.unlock();
-        soundEngine.syncMusic('home_intro');
-        fireOpeningCues();
-      }
-    };
-    window.addEventListener('pointerdown', wakeAudio, { once: true, passive: true });
-    window.addEventListener('keydown', wakeAudio, { once: true, passive: true });
     return () => {
       unsub();
-      window.removeEventListener('pointerdown', wakeAudio);
-      window.removeEventListener('keydown', wakeAudio);
       if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
       if (sirenTimerRef.current) window.clearTimeout(sirenTimerRef.current);
     };
@@ -177,11 +164,10 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
       } else if (e.code === 'KeyM') {
         e.preventDefault();
         e.stopPropagation();
-        if (audioOnRef.current && !soundEngine.isAudioRunning() && !globalMuted) {
+        if (audioOnRef.current && soundEngine.isAutoplayBlocked() && !globalMuted) {
           soundEngine.unlock();
           soundEngine.syncMusic('home_intro');
           onAudioChange?.(true);
-          fireOpeningCues();
           return;
         }
         setAudioOn((prev) => {
@@ -266,17 +252,16 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
 
   const currentChapter = CHAPTERS[actIdx];
 
-  const needsUserUnlock = audioOn && !audioRunning && !globalMuted;
+  const needsUserUnlock = audioOn && autoplayBlocked && !globalMuted;
 
   const toggleAudio = (e?: React.MouseEvent) => {
     e?.stopPropagation();
     if (needsUserUnlock) {
-      // 浏览器首次拦截自动放音时，点按钮应直接解锁开启配乐，绝不误切静音！
+      // 若浏览器首帧拦截自动放音，点按钮立刻解锁出声，绝不误切静音！
       soundEngine.unlock();
       soundEngine.syncMusic('home_intro');
       setAudioOn(true);
       onAudioChange?.(true);
-      fireOpeningCues();
       return;
     }
     setAudioOn((prev) => {
@@ -347,19 +332,17 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
             type="button"
             onClick={toggleAudio}
             className={`btn-hardware px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-lg ${
-              audioOn && audioRunning
+              audioOn
                 ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/55 text-emerald-200'
-                : needsUserUnlock
-                  ? 'bg-amber-500/25 hover:bg-amber-500/35 border-amber-400/75 text-amber-100 animate-pulse'
-                  : 'bg-slate-900 hover:bg-slate-800 border-white/25 text-slate-200'
+                : 'bg-slate-900 hover:bg-slate-800 border-white/25 text-slate-200'
             }`}
           >
-            {audioOn && audioRunning ? (
+            {audioOn ? (
               <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
             ) : (
               <VolumeX className="w-3.5 h-3.5 text-amber-300" />
             )}
-            <span>{audioOn && audioRunning ? '配乐已开' : needsUserUnlock ? '点击开启配乐' : '开启配乐'}</span>
+            <span>{audioOn ? '配乐已开' : '开启配乐'}</span>
           </button>
 
           <button
@@ -559,7 +542,7 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
         </div>
       </div>
 
-      {/* 底部 2.39:1 宽银幕电影黑边遮幅（未解锁放音时于黑边中央给出轻量解锁提示，点击任意处瞬间消失！） */}
+      {/* 底部 2.39:1 宽银幕电影黑边遮幅（仅在浏览器强拦自动放音时给一条轻提示，点屏幕任意处即刻出声并消失） */}
       <div
         className={`relative z-20 h-[9vh] min-h-[50px] max-h-[82px] bg-black border-t border-amber-400/20 px-4 flex items-center justify-center transition-transform ${
           reduceMotion ? 'duration-200' : 'duration-[520ms]'
@@ -571,10 +554,10 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
           <button
             type="button"
             onClick={toggleAudio}
-            className="btn-hardware inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-[11px] sm:text-xs font-semibold text-amber-200 tracking-wide shadow"
+            className="btn-hardware inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/45 text-[11px] sm:text-xs font-semibold text-emerald-200 tracking-wide shadow"
           >
-            <Volume2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span>浏览器默认静音 · 点击屏幕任意处立即开启影院配乐与实景音效</span>
+            <Volume2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+            <span>配乐已默认开启 · 若浏览器静音限制请轻点任意处出声</span>
           </button>
         )}
       </div>

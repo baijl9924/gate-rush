@@ -79,15 +79,14 @@ export class SoundEngine {
   private sprayGain: GainNode | null = null;
   private tinnitusGain: GainNode | null = null;
 
-  // 真实免版权影院配乐总线（BiquadFilter 动态频段塑形 + 人声自动 -10 dB 闪避 + 软限幅防削波）
+  // 真实免版权影院配乐（HTMLAudioElement 流式秒播 ~100ms 开声 + 平滑音量淡入淡出 + 人声自动 -11 dB 闪避）
   private mixBus: GainNode | null = null;
-  private bgmGain: GainNode | null = null;
-  private bgmFilter: BiquadFilterNode | null = null;
-  private bgmSrc: AudioBufferSourceNode | null = null;
-  private bgmStarting = false;
+  private bgmEl: HTMLAudioElement | null = null;
+  private bgmTargetVol = 0;
+  private bgmFadeTimer: number | null = null;
+  private bgmAutoplayBlocked = false;
+  private unlockHookInstalled = false;
   private currentMusicMode: MusicSceneMode = 'off';
-  private lastBgmGainTarget = -1;
-  private lastBgmFreqTarget = -1;
   private lastRealFireTarget = -1;
 
   private readonly stateListeners = new Set<(running: boolean) => void>();
@@ -121,8 +120,17 @@ export class SoundEngine {
     }
   }
 
-  public isAudioRunning(): boolean {
+  public isContextRunning(): boolean {
     return !this.muted && this.ctx?.state === 'running';
+  }
+
+  public isAudioRunning(): boolean {
+    if (this.muted) return false;
+    return this.ctx?.state === 'running' || Boolean(this.bgmEl && !this.bgmEl.paused);
+  }
+
+  public isAutoplayBlocked(): boolean {
+    return !this.muted && this.bgmAutoplayBlocked;
   }
 
   public onAudioStateChange(listener: (running: boolean) => void): () => void {
@@ -130,6 +138,31 @@ export class SoundEngine {
     return () => {
       this.stateListeners.delete(listener);
     };
+  }
+
+  private installAutoUnlockHook(): void {
+    if (this.unlockHookInstalled || typeof window === 'undefined') return;
+    this.unlockHookInstalled = true;
+    const tryUnlock = () => {
+      if (this.muted) return;
+      this.ensureContext();
+      if (this.currentMusicMode !== 'off') {
+        this.applyMusicMix();
+      }
+      const ctxOk = !this.ctx || this.ctx.state === 'running';
+      const bgmOk = this.currentMusicMode === 'off' || Boolean(this.bgmEl && !this.bgmEl.paused);
+      if (ctxOk && bgmOk) {
+        this.unlockHookInstalled = false;
+        window.removeEventListener('pointerdown', tryUnlock, true);
+        window.removeEventListener('click', tryUnlock, true);
+        window.removeEventListener('touchstart', tryUnlock, true);
+        window.removeEventListener('keydown', tryUnlock, true);
+      }
+    };
+    window.addEventListener('pointerdown', tryUnlock, { capture: true, passive: true });
+    window.addEventListener('click', tryUnlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', tryUnlock, { capture: true, passive: true });
+    window.addEventListener('keydown', tryUnlock, { capture: true, passive: true });
   }
 
   private ensureMixBus(ctx: AudioContext): GainNode {
@@ -179,10 +212,11 @@ export class SoundEngine {
   }
 
   public unlock(): void {
+    this.installAutoUnlockHook();
     const ctx = this.ensureContext();
     if (ctx && !this.preloaded) {
       this.preloaded = true;
-      // 预加载楼道广播开场 PA + 核心免版权影院配乐与实景音效（异步非阻塞，绝不拖慢首屏）
+      // 预加载楼道广播开场 PA + 实录短音效与火焰环音（BGM 改用流式 HTMLAudioElement 秒开，不阻塞解码！）
       const coreVoices: VoiceClipId[] = ['pa_corridor', 'pa_mystery'];
       for (const id of coreVoices) {
         void this.loadVoiceBuffer(ctx, id);
@@ -191,12 +225,14 @@ export class SoundEngine {
         'sfx_cinema_boom',
         'sfx_cinema_whoosh',
         'sfx_fire_siren',
-        'bgm_tension',
         'sfx_fire_loop',
       ];
       for (const id of coreSfx) {
         void this.loadSfxBuffer(ctx, id);
       }
+    }
+    if (!this.muted && this.currentMusicMode !== 'off') {
+      this.applyMusicMix();
     }
     this.notifyState();
   }
@@ -245,82 +281,106 @@ export class SoundEngine {
     return promise;
   }
 
-  private ensureBgmLoop(ctx: AudioContext): void {
-    if (this.bgmSrc || this.bgmStarting) return;
-    this.bgmStarting = true;
-    void this.loadSfxBuffer(ctx, 'bgm_tension').then((buf) => {
-      this.bgmStarting = false;
-      if (!buf || !this.ctx || this.bgmSrc) return;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 14000;
-      filter.Q.value = 0.7;
+  private ensureBgmElement(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (this.bgmEl) return this.bgmEl;
+    const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+    const el = new Audio(`${base.replace(/\/$/, '')}/audio/sfx/bgm_tension.mp3`);
+    el.loop = true;
+    el.preload = 'auto';
+    el.volume = 0;
+    this.bgmEl = el;
+    return el;
+  }
 
-      const gain = this.ctx.createGain();
-      gain.gain.value = 0.0001;
-
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.loop = true;
-      src.connect(filter).connect(gain).connect(this.ensureMixBus(this.ctx));
-      src.start(0);
-
-      this.bgmFilter = filter;
-      this.bgmGain = gain;
-      this.bgmSrc = src;
-      this.lastBgmGainTarget = -1;
-      this.lastBgmFreqTarget = -1;
-      this.applyMusicMix();
-    });
+  private scheduleBgmFade(): void {
+    if (typeof window === 'undefined' || this.bgmFadeTimer !== null) return;
+    this.bgmFadeTimer = window.setInterval(() => {
+      const el = this.bgmEl;
+      if (!el) {
+        if (this.bgmFadeTimer !== null) {
+          window.clearInterval(this.bgmFadeTimer);
+          this.bgmFadeTimer = null;
+        }
+        return;
+      }
+      const diff = this.bgmTargetVol - el.volume;
+      if (Math.abs(diff) <= 0.008) {
+        el.volume = Math.max(0, Math.min(1, this.bgmTargetVol));
+        if (this.bgmTargetVol <= 0.001 && !el.paused) {
+          el.pause();
+        }
+        if (this.bgmFadeTimer !== null) {
+          window.clearInterval(this.bgmFadeTimer);
+          this.bgmFadeTimer = null;
+        }
+        return;
+      }
+      const step = diff > 0 ? Math.min(diff, 0.032) : Math.max(diff, -0.055);
+      el.volume = Math.max(0, Math.min(1, el.volume + step));
+    }, 40);
   }
 
   private applyMusicMix(): void {
-    const ctx = this.ctx;
-    if (!ctx) return;
-    const mode = this.muted || ctx.state !== 'running' ? 'off' : this.currentMusicMode;
-    if (mode !== 'off') {
-      this.ensureBgmLoop(ctx);
+    const mode = this.muted ? 'off' : this.currentMusicMode;
+    if (mode === 'off') {
+      this.bgmTargetVol = 0;
+      if (this.bgmEl) this.scheduleBgmFade();
+      return;
     }
-    if (!this.bgmGain || !this.bgmFilter) return;
 
-    const presets: Record<MusicSceneMode, { gain: number; freq: number }> = {
-      off: { gain: 0.0001, freq: 1200 },
-      home_intro: { gain: 0.34, freq: 16000 },
-      home_menu: { gain: 0.16, freq: 3800 },
-      cinema_intro: { gain: 0.28, freq: 12000 },
-      playing: { gain: 0.12, freq: 2400 },
-      playing_danger: { gain: 0.2, freq: 4400 },
-      modal_duck: { gain: 0.065, freq: 1400 },
-      outro_fail: { gain: 0.14, freq: 1800 },
-      outro_win: { gain: 0.18, freq: 6500 },
+    const el = this.ensureBgmElement();
+    if (!el) return;
+
+    const volumes: Record<MusicSceneMode, number> = {
+      off: 0,
+      home_intro: 0.42,
+      home_menu: 0.22,
+      cinema_intro: 0.34,
+      playing: 0.15,
+      playing_danger: 0.24,
+      modal_duck: 0.08,
+      outro_fail: 0.17,
+      outro_win: 0.24,
     };
 
-    const p = presets[mode];
-    // 人声播报时背景音乐自动平滑闪避 -10.5 dB（严格遵循 openverse-sfx / real-sound 人声最优先层级！）
-    const voiceDuck = this.activeVoiceSrc && mode !== 'off' ? 0.3 : 1.0;
-    const targetGain = Math.max(0.0001, p.gain * voiceDuck);
-    const targetFreq = this.activeVoiceSrc && mode !== 'off' ? Math.min(p.freq, 2200) : p.freq;
+    // 人声播报时背景音乐自动平滑闪避 -11 dB（严格遵循 openverse-sfx / real-sound 人声最优先层级！）
+    const voiceDuck = this.activeVoiceSrc ? 0.28 : 1.0;
+    this.bgmTargetVol = Math.max(0, Math.min(1, volumes[mode] * voiceDuck));
 
-    const now = ctx.currentTime;
-    if (Math.abs(targetGain - this.lastBgmGainTarget) > 0.004) {
-      this.lastBgmGainTarget = targetGain;
-      this.bgmGain.gain.setTargetAtTime(targetGain, now, targetGain < 0.08 ? 0.14 : 0.32);
-    }
-    if (Math.abs(targetFreq - this.lastBgmFreqTarget) > 80) {
-      this.lastBgmFreqTarget = targetFreq;
-      this.bgmFilter.frequency.setTargetAtTime(targetFreq, now, 0.25);
+    if (el.paused) {
+      this.installAutoUnlockHook();
+      el.volume = Math.min(this.bgmTargetVol, 0.12);
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          this.bgmAutoplayBlocked = false;
+          this.scheduleBgmFade();
+          this.notifyState();
+        }).catch(() => {
+          this.bgmAutoplayBlocked = true;
+          this.notifyState();
+        });
+      }
+    } else {
+      this.bgmAutoplayBlocked = false;
+      this.scheduleBgmFade();
     }
   }
 
-  /** 按场景状态驱动免版权影院配乐（开场全频紧迫弦乐 / 主页低通氛围 / 实战自动闪避人声） */
+  /** 按场景状态驱动免版权影院配乐（流式秒开 + 默认自动开启 + 实战自动闪避人声） */
   public syncMusic(mode: MusicSceneMode): void {
+    const changed = this.currentMusicMode !== mode;
     this.currentMusicMode = mode;
     if (mode === 'off' || this.muted) {
-      this.applyMusicMix();
+      if (changed || (this.bgmEl && !this.bgmEl.paused)) {
+        this.applyMusicMix();
+      }
       return;
     }
-    if (!this.ctx || this.ctx.state !== 'running') return;
-    this.applyMusicMix();
+    if (changed || !this.bgmEl || (this.bgmEl.paused && !this.bgmAutoplayBlocked)) {
+      this.applyMusicMix();
+    }
   }
 
   /** 播放真实实录短音效（未解码前异步加载；加载超过 maxWaitMs 自动放弃，绝不滞后乱响） */
