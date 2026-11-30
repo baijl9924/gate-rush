@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dice5, Eye, Flame, Hand, Lock, Phone, Play, ShieldAlert, Trophy } from 'lucide-react';
+import { Dice5, Eye, Film, Flame, Hand, Lock, Phone, Play, ShieldAlert, Sparkles, Trophy, Users } from 'lucide-react';
 import { ENDING_CATALOG } from '../config/cinematics';
 
 interface StartScreenProps {
@@ -9,6 +9,7 @@ interface StartScreenProps {
   onStart: () => void;
   onStartDrill: () => void;
   onOpenEndings: () => void;
+  onReplayHomeVideo: () => void;
   onToggleReduceMotion: () => void;
 }
 
@@ -19,22 +20,31 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   onStart,
   onStartDrill,
   onOpenEndings,
+  onReplayHomeVideo,
   onToggleReduceMotion,
 }) => {
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex items-center justify-center sm:justify-start p-4 sm:p-10 overflow-y-auto">
       <div className="fixed inset-0 bg-gradient-to-r from-[#090d14]/90 via-[#090d14]/45 to-transparent pointer-events-none" />
 
-      <div className="pointer-events-auto relative w-full max-w-[440px] my-auto rounded-2xl border border-white/15 bg-[#0b1019]/90 backdrop-blur-md shadow-[0_24px_60px_rgba(0,0,0,0.85)] overflow-hidden">
+      <div className="cinema-start-enter pointer-events-auto relative w-full max-w-[440px] my-auto rounded-2xl border border-white/15 bg-[#0b1019]/95 shadow-[0_24px_60px_rgba(0,0,0,0.85)] overflow-hidden">
         <div className="h-1 w-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-500" />
 
         <div className="p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between text-[11px] font-mono font-bold">
+          <div className="flex items-center justify-between text-[11px] font-mono font-bold gap-2">
             <span className="inline-flex items-center gap-1.5 text-red-400">
               <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
               02:15 · 4 号宿舍楼 4F
             </span>
-            <span className="text-emerald-400">SMOKE ESCAPE 3D</span>
+            <button
+              type="button"
+              onClick={onReplayHomeVideo}
+              className="btn-hardware inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/45 text-amber-200 text-[10px] font-bold tracking-wide"
+              title="重播 2.39:1 主页字符流消防科普片头"
+            >
+              <Film className="w-3 h-3 text-amber-300" />
+              <span>重播科普片头</span>
+            </button>
           </div>
 
           <div>
@@ -48,29 +58,35 @@ export const StartScreen: React.FC<StartScreenProps> = ({
             <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2.5 flex items-center gap-2">
               <Phone className="w-4 h-4 text-red-300 shrink-0" />
               <div>
-                <div className="font-bold text-white leading-tight">先报警</div>
-                <div className="text-[10px] text-slate-400">讲清楼栋 · 楼层 · 房号</div>
+                <div className="font-bold text-white leading-tight flex items-center gap-1">
+                  AI 119 接警 <Sparkles className="w-3 h-3 text-amber-300" />
+                </div>
+                <div className="text-[10px] text-slate-400">语音/自由口述六要素</div>
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2.5 flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-300 shrink-0" />
+              <div>
+                <div className="font-bold text-white leading-tight flex items-center gap-1">
+                  AI 舍友协作 <Sparkles className="w-3 h-3 text-amber-300" />
+                </div>
+                <div className="text-[10px] text-slate-400">劝阻冲动 · 指挥 3D 分工</div>
               </div>
             </div>
             <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2.5 flex items-center gap-2">
               <Hand className="w-4 h-4 text-amber-300 shrink-0" />
               <div>
-                <div className="font-bold text-white leading-tight">开门前试门</div>
-                <div className="text-[10px] text-slate-400">门把手烫手就不开</div>
-              </div>
-            </div>
-            <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2.5 flex items-center gap-2">
-              <Flame className="w-4 h-4 text-orange-400 shrink-0" />
-              <div>
-                <div className="font-bold text-white leading-tight">小火快跑</div>
-                <div className="text-[10px] text-slate-400">火可控才扑救，火大就撤</div>
+                <div className="font-bold text-white leading-tight">试门 & 低姿</div>
+                <div className="text-[10px] text-slate-400">门烫不开 · 弯腰避毒烟</div>
               </div>
             </div>
             <div className="rounded-xl bg-slate-900/80 border border-white/10 p-2.5 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-emerald-400 shrink-0" />
               <div>
-                <div className="font-bold text-white leading-tight">浓烟关门</div>
-                <div className="text-[10px] text-slate-400">路被封就封门缝待援</div>
+                <div className="font-bold text-white leading-tight flex items-center gap-1">
+                  双生路平级 <Flame className="w-3 h-3 text-orange-400" />
+                </div>
+                <div className="text-[10px] text-slate-400">小火快跑 · 浓烟关门待援</div>
               </div>
             </div>
           </div>
@@ -123,7 +139,10 @@ export const StartScreen: React.FC<StartScreenProps> = ({
               <strong className="text-sky-300">F</strong> 交互
             </span>
             <span>
-              <strong className="text-red-300">G</strong> 打 119
+              <strong className="text-red-300">G</strong> AI 119
+            </span>
+            <span>
+              <strong className="text-purple-300">V</strong> AI 舍友
             </span>
             <span>
               <strong className="text-orange-300">Space</strong> 灭火器

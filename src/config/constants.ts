@@ -1,6 +1,6 @@
 /**
  * 《3 分钟火场逃生：3D 宿舍浓烟实战演练 · SMOKE ESCAPE 3D》
- * 专为 2026 Qoder × NVIDIA 高校创造力大赛 · Hack4Good（防灾应急）打造。
+ * 专为 2026 Qoder 高校创造力大赛 · Hack4Good（防灾应急）打造。
  * 所有物理尺寸、烟雾分层高度、生理含氧衰减、灭火速率与评判阈值集中配置。
  */
 
@@ -11,20 +11,20 @@ export const TIME_LIMIT_SEC = 300;
 export const LATE_PRESSURE_START_SEC = 150;
 export const LATE_PRESSURE_DRAIN_RAMP = 0.02; // 每超出 1 秒，额外掉氧速率 +0.02%/s（200s 时约 1%/s）
 
-// 人物物理与视野高度（单位：米）
+// 人物物理与视野高度（单位：米 — 火场紧迫感优先：急切快跑 + 52m 真实长走廊纵深！）
 export const STAND_EYE_Y = 1.62; // 直立视线高度（易落入顶部浓烟层！）
 export const CROUCH_EYE_Y = 0.78; // 弯腰低姿贴地视线高度（清晰看到地脚绿色安全指示灯！）
 export const PLAYER_RADIUS = 0.36;
-export const WALK_SPEED = 3.9; // 直立快步走（m/s）
-export const SPRINT_SPEED = 5.35; // 紧急疾跑（m/s，浓烟中疾跑耗氧剧增！）
-export const CROUCH_SPEED = 2.75; // 低姿弯腰快行（m/s）
+export const WALK_SPEED = 3.75; // 急切快步小跑（m/s，贴合火场紧迫求生心态）
+export const SPRINT_SPEED = 5.45; // 全力冲刺疾跑（m/s，浓烟中疾跑耗氧剧增！）
+export const CROUCH_SPEED = 2.65; // 低姿弯腰急行（m/s，既稳又快）
 export const KEY_TURN_SPEED = 2.15; // 键盘 Q/E 视角转向速度（rad/s）
-export const INTERACT_RANGE = 2.65; // 门、室友、洗手台、灭火器、报警器、窗户交互距离（米）
+export const INTERACT_RANGE = 2.85; // 门、室友、洗手台、灭火器、报警器、窗户交互距离（米）
 
-// 真实分层烟雾动力学（天花板高度 3.1m）
-export const CEILING_HEIGHT = 3.1;
-export const INITIAL_SMOKE_Y = 2.65; // 初始烟雾天花板下沿
-export const MIN_SMOKE_Y = 1.08; // 烟雾最深下沉至 1.08m（弯腰 0.78m 始终位于相对清净空气层！）
+// 真实分层烟雾动力学（现代高校宿舍楼层高 3.65m，空间更舒展通透）
+export const CEILING_HEIGHT = 3.65;
+export const INITIAL_SMOKE_Y = 3.1; // 初始烟雾聚于顶棚，留出真实观察与判断窗口
+export const MIN_SMOKE_Y = 1.12; // 烟雾最深下沉至 1.12m（弯腰 0.78m 始终位于相对清净空气层！）
 export const CLOSED_DOOR_SMOKE_FACTOR = 0.62; // 出廊后随手关门使浓烟下沉速率显著放缓
 
 // 生理血氧 / 体力与热伤害参数（高临场致死压力：站立吸毒烟数秒即缺氧昏迷，违规操作立刻触发警示 CG！）
@@ -67,9 +67,15 @@ export const RESCUE_WAIT_VAGUE_SEC = 26.0; // 报警时没讲清楼栋房号，�
 export const RESCUE_WAVE_TIME_BONUS = 2.6; // 在阳台挥手/晃手机手电每次让消防云梯提前 2.6s 定位！
 export const RESCUE_WAVE_COOLDOWN_SEC = 2.5;
 
-// 房间与建筑常量（宿舍楼 4 层平面：X ∈ [-16, 16], Z ∈ [-10, 12]）
-export const FLOOR_MIN_X = -16;
-export const FLOOR_MAX_X = 16;
+// 房间与建筑常量（真实高校单层 52m 长走廊平面：X ∈ [-26, 26]，东/西 3D 防烟楼梯间延伸至 ±32.6m）
+export const CORRIDOR_HALF_LEN = 26.0;
+export const STAIR_ENTER_X = 26.45;
+export const STAIR_START_X = 26.8;
+export const STAIR_END_X = 31.2;
+export const ESCAPE_WIN_X = 31.45;
+export const STAIR_BACK_X = 32.6;
+export const FLOOR_MIN_X = -27;
+export const FLOOR_MAX_X = 27;
 export const FLOOR_MIN_Z = -10;
 export const FLOOR_MAX_Z = 12;
 

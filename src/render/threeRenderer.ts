@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CEILING_HEIGHT } from '../config/constants';
@@ -26,6 +27,7 @@ import {
 } from './meshes3d';
 import {
   createChokeVignetteShader,
+  createCinematicPostShader,
   createSmokeCeilingShader,
   createVolumetricSmokePuffShader,
 } from './shaders3d';
@@ -45,15 +47,21 @@ export class ThreeEscapeRenderer {
   private readonly viewmodelCamera: THREE.PerspectiveCamera;
   private readonly composer: EffectComposer;
   private readonly bloomPass: UnrealBloomPass;
+  private readonly cinematicPass: ShaderPass;
 
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly dormLamp: THREE.PointLight;
+  private readonly moonLight: THREE.DirectionalLight;
+  private readonly outdoorGroup: THREE.Group;
   private readonly flashlight: THREE.SpotLight;
   private readonly flashlightTarget: THREE.Object3D;
   private readonly flashlightCone: THREE.Mesh;
   private readonly envRT: THREE.WebGLRenderTarget;
   private readonly strobeLights: THREE.PointLight[] = [];
   private readonly strobeBulbs: THREE.MeshStandardMaterial[];
+  private readonly strobeMistMats: THREE.ShaderMaterial[];
+  private readonly ceilingFixtureMats: THREE.MeshStandardMaterial[];
+  private readonly ceilingMistMats: THREE.ShaderMaterial[];
   private readonly rescueLight: THREE.PointLight;
   private readonly truckRedBeacon: THREE.PointLight;
   private readonly truckBlueBeacon: THREE.PointLight;
@@ -77,7 +85,12 @@ export class ThreeEscapeRenderer {
     isPlume: boolean;
     phase: number;
   }> = [];
-  private readonly smokeDummy = new THREE.Object3D();
+  private readonly mainFirePos = new THREE.Vector3(9, 0.5, 0);
+  private lastDormDoorProgress = -1;
+  private lastOutdoorShot = false;
+  private lastRescueTruckVisible = false;
+  private sprayEmitTimer = 0;
+  private lastHomeIntroAct = -1;
   private readonly chokeMat: THREE.ShaderMaterial;
   private readonly hands: FirstPersonHandsRig;
   private readonly companionRig: CompanionRig;
@@ -91,15 +104,35 @@ export class ThreeEscapeRenderer {
 
   public readonly feel = new GameFeelController();
   private dangerPulse = 0;
+  private transitionWarp = 0;
+  private impactBlur = 0;
+  private shutterDim = 0;
+  private currentFov = 58;
+  private strafeBank = 0;
+  private prevPlayerX = 0;
+  private prevPlayerZ = 7.6;
+  private companionLastX = -2.9;
+  private companionLastZ = 5.4;
+  private companionStridePhase = 0;
   private elapsedVisual = 0;
+  private previewClock = 0;
+  private readonly camSmoothPos = new THREE.Vector3(2.6, 1.18, 1.17);
+  private readonly camSmoothLook = new THREE.Vector3(16.2, 1.12, -0.18);
+  private camSmoothReady = false;
   private bobClock = 0;
   private reduceMotion = false;
   private readonly lowQuality: boolean;
+  private contextLost = false;
   private disposed = false;
 
   private readonly resizeObserver: ResizeObserver;
+  private readonly handleContextLost: (e: Event) => void;
 
-  constructor(container: HTMLElement, onTextureProgress?: (pct: number) => void) {
+  constructor(
+    container: HTMLElement,
+    onTextureProgress?: (pct: number) => void,
+    onContextLost?: () => void
+  ) {
     this.container = container;
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
@@ -112,34 +145,41 @@ export class ThreeEscapeRenderer {
       antialias: !this.lowQuality,
       powerPreference: this.lowQuality ? 'default' : 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowQuality ? 1.25 : 2));
+    this.handleContextLost = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      onContextLost?.();
+    };
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.lowQuality ? 1.0 : 1.25));
     this.renderer.setSize(width, height);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
-    // 桌面端启用 PCFSoftShadowMap 柔和阴影；移动端用轻量化 PCFShadowMap 兼顾流畅与平滑边缘
+    // 统一采用高效 4-tap PCFShadowMap（省去 PCFSoftShadowMap 9-tap 高填充开销，Windows 集显/独显近火灭火依然丝滑 60fps！）
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = this.lowQuality ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0b1018);
-    this.scene.fog = new THREE.FogExp2(0x161a20, 0.042);
+    this.scene.fog = new THREE.FogExp2(0x161a20, 0.014);
 
     // 基于 RoomEnvironment + PMREMGenerator 的物理环境光反射（IBL），断电时动态压暗保持暗场火光电影感！
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     pmrem.dispose();
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.22;
+    this.scene.environmentIntensity = 0.24;
 
-    this.camera = new THREE.PerspectiveCamera(72, width / height, 0.08, 95);
+    // 63° 电影级人眼自然透视（告别 72° 广角微型玩具畸变，空间比例与纵深更贴合真实世界！）
+    this.camera = new THREE.PerspectiveCamera(63, width / height, 0.08, 95);
     this.scene.add(this.camera);
 
     // AAA FPS 独立 Viewmodel 通道：专门渲染第一人称双手/湿巾/灭火器，清除深度后叠加渲染，100% 杜绝双手或灭火器穿墙/穿门！
     this.viewmodelScene = new THREE.Scene();
     this.viewmodelScene.environment = this.envRT.texture;
     this.viewmodelScene.environmentIntensity = 0.48;
-    this.viewmodelCamera = new THREE.PerspectiveCamera(68, width / height, 0.05, 10);
+    this.viewmodelCamera = new THREE.PerspectiveCamera(64, width / height, 0.05, 10);
     const vmHemi = new THREE.HemisphereLight(0xffe9d2, 0x334155, 1.35);
     const vmKey = new THREE.DirectionalLight(0xffddb0, 0.85);
     vmKey.position.set(1.5, 2.0, 2.0);
@@ -149,20 +189,22 @@ export class ThreeEscapeRenderer {
     this.hemiLight = new THREE.HemisphereLight(0x8ba3c4, 0x262c36, 0.72);
     this.scene.add(this.hemiLight);
 
-    // 402 寝室内应急暖灯（投射上下铺/书桌/洗手台真实软阴影！）
-    this.dormLamp = new THREE.PointLight(0xffeed6, 2.4, 13, 1.45);
-    this.dormLamp.position.set(0, 2.8, 6.2);
+    // 402 寝室内应急暖灯（适配 3.65m 挑高与 10.4m 宽寝室；烘焙静态软阴影，零每帧阴影开销！）
+    this.dormLamp = new THREE.PointLight(0xfff0d8, 2.65, 15.5, 1.4);
+    this.dormLamp.position.set(0, CEILING_HEIGHT - 0.35, 6.2);
     this.dormLamp.castShadow = !this.lowQuality;
     this.dormLamp.shadow.mapSize.set(512, 512);
     this.dormLamp.shadow.bias = -0.0015;
     this.dormLamp.shadow.normalBias = 0.03;
+    this.dormLamp.shadow.autoUpdate = false;
+    this.dormLamp.shadow.needsUpdate = true;
     this.scene.add(this.dormLamp);
 
-    // 室外夜空冷月平行光（专照红砖 4 号楼外立面与 3D 重型消防云梯车立体阴影！）
+    // 室外夜空冷月平行光（烘焙静态室外阴影：仅初始化及切室外/消防车抵达时刷新，日常 0 阴影开销且 0 着色器重编译！）
     const moonLight = new THREE.DirectionalLight(0x93c5fd, 1.15);
     moonLight.position.set(-14, 18, 28);
     moonLight.target.position.set(0, -1, 14);
-    moonLight.castShadow = true;
+    moonLight.castShadow = !this.lowQuality;
     moonLight.shadow.mapSize.set(this.lowQuality ? 512 : 1024, this.lowQuality ? 512 : 1024);
     moonLight.shadow.camera.left = -22;
     moonLight.shadow.camera.right = 22;
@@ -172,15 +214,15 @@ export class ThreeEscapeRenderer {
     moonLight.shadow.camera.far = 52;
     moonLight.shadow.bias = -0.0008;
     moonLight.shadow.normalBias = 0.04;
+    moonLight.shadow.autoUpdate = false;
+    moonLight.shadow.needsUpdate = true;
+    this.moonLight = moonLight;
     this.scene.add(moonLight, moonLight.target);
 
-    // 第一人称手机手电筒聚光灯（真实软阴影 + 烟雾丁达尔光束体积锥！）
+    // 第一人称手机手电筒聚光灯（近同轴光源自带体积丁达尔光锥，关闭动态阴影避免转向/灭火时反复重绘全楼阴影导致卡顿！）
     this.flashlight = new THREE.SpotLight(0xf8fafc, 0, 22, Math.PI / 5.2, 0.52, 1.35);
     this.flashlight.position.set(0.18, -0.14, -0.12);
-    this.flashlight.castShadow = !this.lowQuality;
-    this.flashlight.shadow.mapSize.set(512, 512);
-    this.flashlight.shadow.bias = -0.0008;
-    this.flashlight.shadow.normalBias = 0.02;
+    this.flashlight.castShadow = false;
     this.flashlightTarget = new THREE.Object3D();
     this.flashlightTarget.position.set(0, -0.06, -8.0);
     this.camera.add(this.flashlight);
@@ -231,16 +273,16 @@ export class ThreeEscapeRenderer {
     this.flashlightCone.visible = false;
     this.camera.add(this.flashlightCone);
 
-    // 东/西安全出口荧光绿地照光
-    for (const ex of [-14.4, 14.4]) {
-      const exitLight = new THREE.PointLight(0x22c55e, 3.2, 10, 1.6);
+    // 东/西安全出口荧光绿地照光（适配 52m 走廊端头 ±25.2m）
+    for (const ex of [-25.2, 25.2]) {
+      const exitLight = new THREE.PointLight(0x22c55e, 3.4, 12, 1.55);
       exitLight.position.set(ex, 1.4, -0.1);
       this.scene.add(exitLight);
     }
 
-    // 走廊消防应急红闪灯源
-    for (const sx of [-9, 0, 9]) {
-      const sl = new THREE.PointLight(0xff2222, 1.8, 12, 1.7);
+    // 走廊消防应急红闪灯源（均匀照亮 52m 长走廊，保持光源数恒定零性能开销！）
+    for (const sx of [-16, 0, 16]) {
+      const sl = new THREE.PointLight(0xff2222, 1.8, 18, 1.55);
       sl.position.set(sx, CEILING_HEIGHT - 0.35, -0.1);
       this.scene.add(sl);
       this.strobeLights.push(sl);
@@ -255,7 +297,11 @@ export class ThreeEscapeRenderer {
     const arch = buildDormArchitecture(onTextureProgress);
     enableShadowsOnGroup(arch.group);
     this.scene.add(arch.group);
+    this.outdoorGroup = arch.outdoorGroup;
     this.strobeBulbs = arch.strobeBulbs;
+    this.strobeMistMats = arch.strobeMistMats;
+    this.ceilingFixtureMats = arch.ceilingFixtureMats;
+    this.ceilingMistMats = arch.ceilingMistMats;
     this.balconyGlassLeft = arch.balconyGlassLeft;
     this.balconyGlassRight = arch.balconyGlassRight;
     this.faucetWaterStream = arch.faucetWaterStream;
@@ -264,45 +310,47 @@ export class ThreeEscapeRenderer {
     this.truckRedBeacon = arch.truckRedBeacon;
     this.truckBlueBeacon = arch.truckBlueBeacon;
 
-    // 真实分层下沉的 3D 体积翻滚浓烟系统（波浪羽化顶棚 + 68 朵 3D 翻滚浓烟团与起火点升腾黑烟柱，彻底告别平板切面！）
+    // 真实分层下沉的 3D 体积翻滚浓烟系统（覆盖完整 52m 走廊！）
     this.smokeCeilingMat = createSmokeCeilingShader();
     this.smokeCeilingMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(30.2, 4.4, 36, 8),
+      new THREE.PlaneGeometry(51.8, 4.4, 48, 8),
       this.smokeCeilingMat
     );
     this.smokeCeilingMesh.rotation.x = Math.PI / 2;
-    this.smokeCeilingMesh.position.set(0, 2.75, -0.1);
+    this.smokeCeilingMesh.position.set(0, CEILING_HEIGHT - 0.35, -0.1);
     this.scene.add(this.smokeCeilingMesh);
 
-    const puffCount = 68;
+    const puffCount = 44;
+    const corridorPuffCount = 38;
     const puffGeo = new THREE.PlaneGeometry(1, 1);
     const seeds = new Float32Array(puffCount);
     for (let i = 0; i < puffCount; i++) {
       const s = ((i * 0.61803398875) % 1 + 1) % 1;
       seeds[i] = s;
-      const isPlume = i >= 56;
+      const isPlume = i >= corridorPuffCount;
       if (isPlume) {
-        // 12 朵从燃烧电瓶正上方源源不断升腾翻滚的黑烟柱
+        // 6 朵从燃烧电瓶正上方升腾翻滚的黑烟柱（减半近火透明层叠过绘，画面更通透且灭火不掉帧！）
+        const plumeIdx = i - corridorPuffCount;
         this.smokePuffMeta.push({
-          baseX: 9.2 + (Math.sin(i * 4.1) * 0.55),
-          baseZ: -0.1 + (Math.cos(i * 3.7) * 0.55),
-          yOffset: (i - 56) / 12,
-          scale: 1.35 + (i % 4) * 0.34,
-          driftSpeed: 0.42 + (i % 3) * 0.14,
+          baseX: 16.2 + Math.sin(i * 4.1) * 0.48,
+          baseZ: -0.1 + Math.cos(i * 3.7) * 0.45,
+          yOffset: plumeIdx / 6,
+          scale: 1.0 + (plumeIdx % 3) * 0.24,
+          driftSpeed: 0.22 + (plumeIdx % 3) * 0.07,
           isPlume: true,
-          phase: (i - 56) / 12,
+          phase: plumeIdx / 6,
         });
       } else {
-        // 56 朵铺满整条走廊顶部、随 smokeCeilingY 动态下压的 3D 蓬松黑烟云团
-        const t = i / 56;
-        const bx = -13.8 + t * 27.6 + Math.sin(i * 2.7) * 0.55;
-        const bz = -1.6 + ((i * 7) % 11) / 10 * 3.0;
+        // 38 朵铺满整条 52m 走廊顶部、随 smokeCeilingY 缓慢下压的 3D 蓬松黑烟云团
+        const t = i / corridorPuffCount;
+        const bx = -24.6 + t * 49.2 + Math.sin(i * 2.7) * 0.65;
+        const bz = -1.55 + (((i * 7) % 11) / 10) * 2.9;
         this.smokePuffMeta.push({
           baseX: bx,
           baseZ: bz,
-          yOffset: 0.18 + (i % 5) * 0.22,
-          scale: 2.15 + (i % 4) * 0.48,
-          driftSpeed: (i % 2 === 0 ? -1 : 1) * (0.25 + (i % 4) * 0.09),
+          yOffset: 0.22 + (i % 5) * 0.24,
+          scale: 2.3 + (i % 4) * 0.42,
+          driftSpeed: (i % 2 === 0 ? -1 : 1) * (0.12 + (i % 4) * 0.04),
           isPlume: false,
           phase: s * Math.PI * 2,
         });
@@ -334,15 +382,23 @@ export class ThreeEscapeRenderer {
     quad.frustumCulled = false;
     this.camera.add(quad);
 
-    // 干粉喷射与轰燃火星对象池粒子系统
-    this.particles = new ParticleBurstSystem(220);
+    // 干粉喷射与轰燃火星对象池粒子系统（精简至 140 槽，零无效扫描与带宽浪费）
+    this.particles = new ParticleBurstSystem(140);
     this.scene.add(this.particles.mesh);
 
-    // 后期光学辉光（安全出口绿灯与熊熊烈火更具现场张力）
+    // 后期管线：半分辨率克制 Bloom -> 电影级 12-tap Vogel 光学散景 + 径向转场色散 + 冷暖分离调色 -> ACES OutputPass！
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.36, 0.45, 0.85);
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+      0.26,
+      0.52,
+      0.94
+    );
     this.composer.addPass(this.bloomPass);
+    this.cinematicPass = new ShaderPass(createCinematicPostShader());
+    this.cinematicPass.uniforms.uResolution.value.set(width, height);
+    this.composer.addPass(this.cinematicPass);
     this.composer.addPass(new OutputPass());
 
     this.feel.maxOffset.set(0.24, 0.2, 0.14);
@@ -354,6 +410,20 @@ export class ThreeEscapeRenderer {
   public setReduceMotion(reduce: boolean): void {
     this.reduceMotion = reduce;
     this.feel.setReduceMotion(reduce);
+  }
+
+  /** 单画布电影镜头转场：径向色散 + 柔和景深呼吸 + 光学快门微压（消除任何切屏硬闪！） */
+  public triggerTransitionWarp(strength = 0.68): void {
+    const s = Math.min(1.0, Math.max(0, strength));
+    this.shutterDim = Math.max(this.shutterDim, s * (this.reduceMotion ? 0.25 : 0.44));
+    if (this.reduceMotion) return;
+    this.transitionWarp = Math.max(this.transitionWarp, s);
+    this.impactBlur = Math.max(this.impactBlur, s * 0.28);
+  }
+
+  /** 将主页预览轨道相位归零，使主页片头第 4 幕结尾机位与主页主相机实现 0 毫米无缝一镜到底接管 */
+  public resetPreviewClock(): void {
+    this.previewClock = 0;
   }
 
   private rebuildScenarioObjects(state: SimState): void {
@@ -372,16 +442,20 @@ export class ThreeEscapeRenderer {
     }
     state.fires.forEach((f, idx) => {
       const rig = createFireMesh(f);
-      // 主起火点开启真实动态火光阴影，让走廊电瓶车与门框投射跳动暖影！
+      // 主起火点开启真实动态火光阴影，并节流刷新阴影立方体贴图（火光强度 60fps 闪烁，几何阴影按需刷新，省 85% 阴影开销！）
       if (idx === 0 && !this.lowQuality) {
         rig.light.castShadow = true;
         rig.light.shadow.mapSize.set(512, 512);
         rig.light.shadow.bias = -0.002;
         rig.light.shadow.normalBias = 0.03;
+        rig.light.shadow.autoUpdate = false;
+        rig.light.shadow.needsUpdate = true;
       }
       this.scene.add(rig.group);
       this.fireRigs.set(f.id, rig);
     });
+    this.dormLamp.shadow.needsUpdate = true;
+    this.lastDormDoorProgress = -1;
     for (const it of state.interactables) {
       const rig = createInteractableMesh(it);
       enableShadowsOnGroup(rig.group);
@@ -397,10 +471,19 @@ export class ThreeEscapeRenderer {
       if (ev.type === 'backdraft') {
         this.feel.triggerTier('large');
         this.dangerPulse = 1.0;
+        this.transitionWarp = Math.max(this.transitionWarp, 0.92);
+        this.impactBlur = Math.max(this.impactBlur, 0.78);
         this.particles.emit(ev.x, 1.3, ev.z, [0xff4500, 0xfacc15, 0xff0000], 44, 12);
-      } else if (ev.type === 'elevator_trap' || ev.type === 'burn') {
+      } else if (ev.type === 'elevator_trap') {
         this.feel.triggerTier('medium');
         this.dangerPulse = Math.max(this.dangerPulse, 0.85);
+        this.impactBlur = Math.max(this.impactBlur, 0.48);
+      } else if (ev.type === 'burn') {
+        // 持续高温灼伤绝不触发 hit-stop 冻结帧或 13-tap 散景模糊，否则靠近灭火时每 0.33s 冻结一次直接手感发卡！
+        this.feel.addTrauma(0.16);
+        this.dangerPulse = Math.max(this.dangerPulse, 0.72);
+      } else if (ev.type === 'stairwell_enter') {
+        this.triggerTransitionWarp(0.42);
       } else if (ev.type === 'door_test_hot') {
         this.feel.triggerTier('small');
         this.dangerPulse = Math.max(this.dangerPulse, 0.55);
@@ -410,7 +493,7 @@ export class ThreeEscapeRenderer {
         this.particles.emit(ev.x, 0.6, ev.z, [0xf8fafc, 0xcbd5e1, 0x38bdf8], 32, 7);
       } else if (ev.type === 'wet_towel') {
         this.faucetFlowTimer = 1.65;
-        this.particles.emit(3.91, 0.94, 4.0, [0x7dd3fc, 0x38bdf8, 0xe0f2fe], 24, 4.2);
+        this.particles.emit(4.71, 0.94, 4.0, [0x7dd3fc, 0x38bdf8, 0xe0f2fe], 24, 4.2);
       } else if (ev.type === 'door_seal') {
         this.particles.emit(ev.x, 0.9, ev.z, [0x38bdf8, 0xe0f2fe], 14, 5);
       } else if (ev.type === 'wake_roommate') {
@@ -423,11 +506,15 @@ export class ThreeEscapeRenderer {
       } else if (ev.type === 'water_shock') {
         this.feel.triggerTier('large');
         this.dangerPulse = 1.0;
+        this.transitionWarp = Math.max(this.transitionWarp, 0.88);
+        this.impactBlur = Math.max(this.impactBlur, 0.75);
         this.particles.emit(ev.x, 0.9, ev.z, [0x38bdf8, 0xffffff, 0xfacc15, 0xff4500], 46, 12);
       } else if (ev.type === 'ceiling_warn') {
         this.particles.emit(ev.x, 2.8, ev.z, [0xfacc15, 0xff6b00], 16, 4.5);
       } else if (ev.type === 'ceiling_fall') {
         this.feel.triggerTier('medium');
+        this.transitionWarp = Math.max(this.transitionWarp, 0.52);
+        this.impactBlur = Math.max(this.impactBlur, 0.45);
         this.particles.emit(ev.x, 0.35, ev.z, [0xff5500, 0xfacc15, 0x94a3b8], 32, 8.5);
       } else if (ev.type === 'power_outage') {
         this.feel.triggerTier('small');
@@ -470,9 +557,10 @@ export class ThreeEscapeRenderer {
     state: SimState,
     realDt: number,
     previewMode = false,
-    cinematic?: SampledCinematicFrame
+    cinematic?: SampledCinematicFrame,
+    homeIntroTimeSec: number | null = null
   ): void {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
 
     const key = `${state.scenarioId}-${state.seed}`;
     if (key !== this.loadedScenarioKey) {
@@ -482,32 +570,77 @@ export class ThreeEscapeRenderer {
     const dt = Math.min(0.05, Math.max(0.001, realDt));
     this.elapsedVisual += dt;
     this.dangerPulse = Math.max(0, this.dangerPulse - dt * 1.4);
+    const decayFast = Math.exp(-dt * 4.8);
+    this.transitionWarp *= decayFast;
+    if (this.transitionWarp < 0.003) this.transitionWarp = 0;
+    this.impactBlur *= Math.exp(-dt * 3.8);
+    if (this.impactBlur < 0.003) this.impactBlur = 0;
+    this.shutterDim *= Math.exp(-dt * 5.2);
+    if (this.shutterDim < 0.003) this.shutterDim = 0;
+
+    const homeCam =
+      previewMode && homeIntroTimeSec !== null ? sampleHomeIntroCamera(homeIntroTimeSec) : null;
 
     const p = state.player;
     const shake = this.feel.update(dt);
 
     const powerOutEff = !previewMode && (cinematic ? cinematic.forcePowerOut : state.powerOut);
     const flashlightEff = !previewMode && (cinematic ? cinematic.forceFlashlight : p.flashlightOn);
-    const rescueEff = !previewMode && (cinematic ? cinematic.forceRescueLights : state.called119);
-    const isOutdoorShot = Boolean(cinematic && cinematic.camPos.z > 10.3);
+    const rescueEff =
+      Boolean(homeCam?.forceRescueLights) ||
+      (!previewMode && (cinematic ? cinematic.forceRescueLights : state.called119));
+    const isOutdoorShot = Boolean(
+      (cinematic && cinematic.camPos.z > 10.3) || (homeCam && homeCam.isOutdoor)
+    );
+    const isHomeDormShot = Boolean(homeCam && homeCam.inDorm);
 
-    // 室内保持浓烟空间雾效；切到室外夜间操场获救大结局时平滑拉远能见度并亮起夜空月光！
+    const dormDoor = state.doors[0];
+    const dormDoorCracked = Boolean(dormDoor && (dormDoor.isOpen || dormDoor.openProgress > 0.01));
+
+    // 真实世界渐进空间雾效：室外夜空与 402 室内通透明朗，走廊随浓烟下沉缓慢渐浓（绝不一开始糊死视野！）
     if (this.scene.fog instanceof THREE.FogExp2) {
-      const targetDensity = isOutdoorShot ? 0.013 : 0.042;
-      this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 6);
+      const effSmokeForFog = cinematic
+        ? cinematic.smokeY
+        : homeCam
+          ? homeCam.smokeY
+          : state.smokeCeilingY;
+      const smokeProgress = Math.max(0, Math.min(1, (3.1 - effSmokeForFog) / 1.98));
+      const inCleanDorm = isHomeDormShot || (!previewMode && !cinematic && p.z > 2.25 && !dormDoorCracked);
+      const targetDensity = isOutdoorShot
+        ? 0.0085
+        : inCleanDorm
+          ? 0.0095
+          : 0.013 + smokeProgress * 0.017;
+      this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 3.5);
     }
 
-    // 1. 跳闸断电动态光影切换 + IBL 环境亮度自适应 + 手机手电光束 + 走廊应急红闪灯柔和交替脉动（< 1.4Hz）
-    const targetEnv = isOutdoorShot ? 0.32 : powerOutEff ? 0.06 : 0.2;
+    // 1. 跳闸断电动态光影切换 + IBL 环境亮度自适应 + 手机手电光束（阴影节流+位移脏检查，彻底消除断电灭火 60Hz 重绘阴影卡顿！）
+    const targetEnv = isOutdoorShot ? 0.34 : powerOutEff ? 0.07 : 0.24;
     this.scene.environmentIntensity += (targetEnv - this.scene.environmentIntensity) * Math.min(1, dt * 6);
-    const targetHemi = isOutdoorShot ? 1.15 : powerOutEff ? 0.16 : 0.68;
-    const targetDorm = powerOutEff ? 0.26 : 2.35;
+    const targetHemi = isOutdoorShot ? 1.15 : powerOutEff ? 0.18 : 0.74;
+    const targetDorm = powerOutEff ? 0.3 : 2.65;
     this.hemiLight.intensity += (targetHemi - this.hemiLight.intensity) * Math.min(1, dt * 6);
     this.dormLamp.intensity += (targetDorm - this.dormLamp.intensity) * Math.min(1, dt * 6);
 
     const targetFlash = flashlightEff ? (powerOutEff ? 7.6 : 4.4) : 0;
     this.flashlight.intensity += (targetFlash - this.flashlight.intensity) * Math.min(1, dt * 14);
     this.flashlightCone.visible = flashlightEff && !cinematic && !previewMode;
+
+    // 室内外可见性精确剔除（不增减光源数量，零着色器重编译，彻底省去走廊内绘制 65+ 室外网格开销！）
+    const showOutdoor =
+      isOutdoorShot ||
+      isHomeDormShot ||
+      (!previewMode && (p.z > 1.8 || state.balconyWindowOpen || (Math.abs(p.x) < 4.5 && dormDoorCracked)));
+    this.outdoorGroup.visible = showOutdoor;
+
+    // 402 室内/室外镜头时跳过走廊浓烟团与顶棚渲染，零损画质更流畅！
+    const showCorridorSmoke =
+      !isOutdoorShot &&
+      !isHomeDormShot &&
+      !(homeCam && homeCam.inStairwell) &&
+      (Boolean(cinematic) || previewMode || p.z <= 2.35 || dormDoorCracked);
+    this.smokePuffsMesh.visible = showCorridorSmoke;
+    this.smokeCeilingMesh.visible = showCorridorSmoke;
 
     const strobeWave = this.reduceMotion
       ? 0.55
@@ -516,7 +649,21 @@ export class ThreeEscapeRenderer {
       l.intensity = state.alarmActive ? (powerOutEff ? 1.4 + strobeWave * 3.4 : 0.8 + strobeWave * 2.4) : 0.4;
     }
     for (const m of this.strobeBulbs) {
-      m.emissiveIntensity = state.alarmActive ? 0.8 + strobeWave * 2.6 : 0.5;
+      m.emissiveIntensity = state.alarmActive ? 0.8 + strobeWave * 2.4 : 0.45;
+    }
+    // 红色应急警灯菲涅尔光雾锥与警灯同步呼吸，在浓烟里切出电影级体积光束！
+    const mistStrength = state.alarmActive ? (powerOutEff ? 0.055 + strobeWave * 0.125 : 0.035 + strobeWave * 0.085) : 0.015;
+    for (const sm of this.strobeMistMats) {
+      sm.uniforms.uOpacity.value = mistStrength;
+    }
+    // 走廊与 402 吸顶条形灯管随跳闸断电熄灭（带自然亮度过渡）
+    const targetTubeEmit = powerOutEff ? 0.04 : 1.35;
+    const targetTubeMist = powerOutEff ? 0.0 : 0.055;
+    for (const fm of this.ceilingFixtureMats) {
+      fm.emissiveIntensity += (targetTubeEmit - fm.emissiveIntensity) * Math.min(1, dt * 10);
+    }
+    for (const cm of this.ceilingMistMats) {
+      cm.uniforms.uOpacity.value += (targetTubeMist - cm.uniforms.uOpacity.value) * Math.min(1, dt * 10);
     }
 
     // 阳台窗外红蓝消防车警灯 + 室外消防云梯车顶红蓝爆闪！
@@ -527,17 +674,23 @@ export class ThreeEscapeRenderer {
         ? 1
         : 0;
     const flashAlt = beaconWave > 0.5;
-    this.truckRedBeacon.intensity = 1.0 + beaconWave * 8.0;
-    this.truckBlueBeacon.intensity = 1.0 + (1 - beaconWave) * 8.0;
+    const truckVisible = rescueEff || isOutdoorShot;
+    this.rescueTruckGroup.visible = truckVisible;
+    if ((isOutdoorShot && !this.lastOutdoorShot) || truckVisible !== this.lastRescueTruckVisible) {
+      this.lastOutdoorShot = isOutdoorShot;
+      this.lastRescueTruckVisible = truckVisible;
+      if (showOutdoor && this.moonLight.castShadow) {
+        this.moonLight.shadow.needsUpdate = true;
+      }
+    }
+    this.truckRedBeacon.intensity = truckVisible ? 1.0 + beaconWave * 8.0 : 0;
+    this.truckBlueBeacon.intensity = truckVisible ? 1.0 + (1 - beaconWave) * 8.0 : 0;
     if (rescueEff) {
       this.rescueLight.color.setHex(flashAlt ? 0xef4444 : 0x38bdf8);
       this.rescueLight.intensity = 4.6;
     } else {
       this.rescueLight.intensity = 0;
     }
-
-    // 室外消防云梯车仅在已拨打 119 或获救大结局时抵达现场（避免 02:15 还没报警窗外就已经架好云梯穿帮！）
-    this.rescueTruckGroup.visible = rescueEff || isOutdoorShot;
 
     // 阳台推拉窗动画 + 402 书桌台灯随跳闸熄灭 + 洗手台水龙头真实水流动画
     const winTargetX = state.balconyWindowOpen || rescueEff ? -1.45 : -0.69;
@@ -550,7 +703,7 @@ export class ThreeEscapeRenderer {
       const pulseW = 0.85 + 0.25 * Math.sin(this.elapsedVisual * 34);
       this.faucetWaterStream.scale.set(pulseW, 1, pulseW);
       if (Math.random() < 0.55) {
-        this.particles.emit(3.91, 0.86, 4.0, [0x7dd3fc, 0xe0f2fe], 2, 2.4);
+        this.particles.emit(4.71, 0.86, 4.0, [0x7dd3fc, 0xe0f2fe], 2, 2.4);
       }
     } else {
       this.faucetWaterStream.visible = false;
@@ -561,6 +714,10 @@ export class ThreeEscapeRenderer {
       const rig = this.doorRigs.get(d.id);
       if (!rig) continue;
       rig.pivot.rotation.y = d.openProgress * 1.48;
+      if (d.role === 'dorm' && Math.abs(d.openProgress - this.lastDormDoorProgress) > 0.02) {
+        this.lastDormDoorProgress = d.openProgress;
+        this.dormLamp.shadow.needsUpdate = true;
+      }
       const hotClosed = d.isHot && !d.isOpen;
       const hotConfirmed = d.tested || Boolean(cinematic?.forceHotDoorGlow);
       rig.hotGlowRim.visible = hotClosed;
@@ -579,34 +736,54 @@ export class ThreeEscapeRenderer {
       rig.sealTowelMesh.visible = d.sealedWithWetTowel;
     }
 
-    // 3. 更新 3D 体积火焰与火光位置（过场动画支持火势从 0 爆发蔓延！）
-    const fireScaleMult = cinematic ? cinematic.fireScale : 1.0;
-    let mainFirePos = new THREE.Vector3(9, 0.5, 0);
+    // 3. 更新 3D 体积火焰与焦黑电瓶车/干粉残留（主火源静止，阴影开局烘焙一次，运行期零 6-face 立方体阴影重建卡顿！）
+    const fireScaleMult = cinematic ? cinematic.fireScale : homeCam ? homeCam.fireScale : 1.0;
+    const mainFirePos = this.mainFirePos;
+    mainFirePos.set(16.2, 0.5, -0.1);
+
     for (const f of state.fires) {
       const rig = this.fireRigs.get(f.id);
       if (!rig) continue;
       const effIntensity = f.intensity * fireScaleMult;
-      rig.group.visible = effIntensity > 0.01;
-      if (effIntensity > 0.01) {
+      const burning = effIntensity > 0.01;
+      // 焦黑电瓶车/鼓包锂电池与插线板始终留在走廊里，灭火后只熄灭火焰并覆上白色干粉残留！
+      rig.group.visible = true;
+      rig.flameGroup.visible = burning;
+      rig.powderDustGroup.visible = !burning && f.extinguishable && f.intensity <= 0.01;
+
+      rig.charredMat.emissiveIntensity = burning ? 0.25 + effIntensity * 0.72 : 0.03;
+      if (rig.batteryMat) {
+        rig.batteryMat.emissiveIntensity = burning ? 0.2 + effIntensity * 0.65 : 0.05;
+      }
+      if (rig.cordMat) {
+        rig.cordMat.emissiveIntensity = state.breakerCut ? 0.04 : burning ? 0.75 : 0.16;
+      }
+      if (rig.stripLedMat) {
+        rig.stripLedMat.emissiveIntensity = state.breakerCut ? 0.0 : burning ? 2.4 : 0.85;
+      }
+
+      if (burning) {
         mainFirePos.set(f.x, 0.5, f.z);
         rig.shaderMat.uniforms.uTime.value = this.elapsedVisual;
         rig.shaderMat.uniforms.uIntensity.value = effIntensity;
         const flicker =
           0.85 + 0.15 * Math.sin(this.elapsedVisual * 17 + f.x) + 0.1 * Math.sin(this.elapsedVisual * 29);
+        rig.light.visible = true;
         rig.light.intensity = 5.5 * effIntensity * flicker;
-        if (Math.random() < 0.28 * effIntensity) {
+        if (Math.random() < 0.24 * effIntensity) {
           this.particles.emit(f.x, 0.7, f.z, [0xff6b00, 0xfacc15], 1, 3.6);
         }
         // 未断总闸的带电电瓶持续爆出蓝白短路电火花，直观提示先拉配电箱总闸！
-        if (f.electrical && !state.breakerCut && Math.random() < 0.14 * effIntensity) {
-          this.particles.emit(f.x, 0.55, f.z, [0x38bdf8, 0xffffff, 0xfef08a], 2, 5.2);
+        if (f.electrical && !state.breakerCut && Math.random() < 0.12 * effIntensity) {
+          this.particles.emit(f.x, 0.55, f.z, [0x38bdf8, 0xffffff, 0xfef08a], 1, 5.2);
         }
       } else {
         rig.light.intensity = 0;
+        rig.light.visible = false;
       }
     }
 
-    // 3.5 更新活体跟随 3D 室友位置（随楼梯间海拔平滑下行；室外大结局时在消防员身旁安全会合！）
+    // 3.5 更新活体跟随 3D 室友位置（按真实水平位移驱动髋部迈步、摆臂与低姿前倾，彻底告别木桩滑行感！）
     this.companionRig.group.visible =
       !previewMode && (state.companion.active || (isOutdoorShot && state.roommateWoken));
     if (this.companionRig.group.visible) {
@@ -614,14 +791,36 @@ export class ThreeEscapeRenderer {
         this.companionRig.group.position.set(-1.6, -2.55, 14.9);
         this.companionRig.group.rotation.y = 0.25;
         this.companionRig.bodyGroup.scale.y = 1.0;
-        this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.elapsedVisual * 4)) * 0.02;
+        this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.elapsedVisual * 3.2)) * 0.015;
+        this.companionRig.leftLegPivot.rotation.x = 0;
+        this.companionRig.rightLegPivot.rotation.x = 0;
+        this.companionRig.rightArmPivot.rotation.x = -0.35 + Math.sin(this.elapsedVisual * 4) * 0.12;
+        this.companionRig.torsoPivot.rotation.x = 0;
       } else {
         const compY = getFloorElevation(state.companion.x);
+        const movedDist = Math.hypot(
+          state.companion.x - this.companionLastX,
+          state.companion.z - this.companionLastZ
+        );
+        this.companionLastX = state.companion.x;
+        this.companionLastZ = state.companion.z;
+        const speedNorm = Math.min(1, movedDist / Math.max(0.001, dt * 2.8));
+        if (movedDist > 0.002) {
+          this.companionStridePhase += movedDist * 4.8;
+        }
+        const swing = Math.sin(this.companionStridePhase) * 0.62 * speedNorm;
+        this.companionRig.leftLegPivot.rotation.x = swing;
+        this.companionRig.rightLegPivot.rotation.x = -swing;
+        this.companionRig.rightArmPivot.rotation.x = swing * 0.75;
+        const targetLean = state.companion.crouching ? -0.34 : -0.08 * speedNorm;
+        this.companionRig.torsoPivot.rotation.x +=
+          (targetLean - this.companionRig.torsoPivot.rotation.x) * Math.min(1, dt * 9);
+
         this.companionRig.group.position.set(state.companion.x, compY, state.companion.z);
         this.companionRig.group.rotation.y = state.companion.yaw;
-        const targetScaleY = state.companion.crouching ? 0.64 : 1.0;
+        const targetScaleY = state.companion.crouching ? 0.72 : 1.0;
         this.companionRig.bodyGroup.scale.y += (targetScaleY - this.companionRig.bodyGroup.scale.y) * Math.min(1, dt * 8);
-        this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.elapsedVisual * 7)) * 0.04;
+        this.companionRig.bodyGroup.position.y = Math.abs(Math.sin(this.companionStridePhase)) * 0.042 * speedNorm;
       }
     }
 
@@ -686,70 +885,124 @@ export class ThreeEscapeRenderer {
       }
     }
 
-    // 5. 更新 3D 体积翻滚浓烟云团 + 升腾黑烟柱（按 smokeCeilingY 实时下沉，底部染上真实火光反照！）
-    const effSmokeY = cinematic ? cinematic.smokeY : state.smokeCeilingY;
-    this.smokeCeilingMesh.position.y = Math.min(CEILING_HEIGHT - 0.14, effSmokeY + 0.42);
-    this.smokeCeilingMat.uniforms.uTime.value = this.elapsedVisual;
-    this.smokeCeilingMat.uniforms.uGlowPos.value.copy(mainFirePos);
+    // 5. 更新 3D 体积翻滚浓烟云团 + 升腾黑烟柱（按 smokeCeilingY 实时下沉，底部染上真实火光反照；402 关门遮挡时跳过矩阵写入！）
+    if (showCorridorSmoke) {
+      const effSmokeY = cinematic ? cinematic.smokeY : homeCam ? homeCam.smokeY : state.smokeCeilingY;
+      this.smokeCeilingMesh.position.y = Math.min(CEILING_HEIGHT - 0.14, effSmokeY + 0.42);
+      this.smokeCeilingMat.uniforms.uTime.value = this.elapsedVisual;
+      this.smokeCeilingMat.uniforms.uGlowPos.value.copy(mainFirePos);
 
-    let maxFireIntensity = 0;
-    for (const f of state.fires) {
-      maxFireIntensity = Math.max(maxFireIntensity, f.intensity * fireScaleMult);
-    }
-    this.smokePuffsMat.uniforms.uTime.value = this.elapsedVisual;
-    this.smokePuffsMat.uniforms.uGlowPos.value.copy(mainFirePos);
-    this.smokePuffsMat.uniforms.uFireStrength.value = Math.max(0.15, maxFireIntensity);
+      let maxFireIntensity = 0;
+      for (const f of state.fires) {
+        maxFireIntensity = Math.max(maxFireIntensity, f.intensity * fireScaleMult);
+      }
+      this.smokePuffsMat.uniforms.uTime.value = this.elapsedVisual;
+      this.smokePuffsMat.uniforms.uGlowPos.value.copy(mainFirePos);
+      this.smokePuffsMat.uniforms.uFireStrength.value = Math.max(0.15, maxFireIntensity);
 
-    for (let i = 0; i < this.smokePuffMeta.length; i++) {
-      const m = this.smokePuffMeta[i];
-      if (m.isPlume) {
-        if (maxFireIntensity < 0.08) {
-          this.smokeDummy.position.set(0, -30, 0);
-          this.smokeDummy.scale.set(0.001, 0.001, 0.001);
+      // 直接写入列主序 4×4 实例矩阵数组（零 Object3D.updateMatrix 四元数开销！）
+      const matArr = this.smokePuffsMesh.instanceMatrix.array as Float32Array;
+      for (let i = 0; i < this.smokePuffMeta.length; i++) {
+        const m = this.smokePuffMeta[i];
+        let px: number;
+        let py: number;
+        let pz: number;
+        let sx: number;
+        let sy: number;
+        if (m.isPlume) {
+          if (maxFireIntensity < 0.08) {
+            px = 0;
+            py = -30;
+            pz = 0;
+            sx = 0.001;
+            sy = 0.001;
+          } else {
+            const cycle = (this.elapsedVisual * m.driftSpeed + m.phase) % 1;
+            py = 0.72 + cycle * (CEILING_HEIGHT - 0.95);
+            const swayX = Math.sin(this.elapsedVisual * 0.72 + m.phase * 6.28) * 0.42 * cycle;
+            const swayZ = Math.cos(this.elapsedVisual * 0.58 + m.phase * 6.28) * 0.32 * cycle;
+            const sc = m.scale * (0.55 + cycle * 1.0) * maxFireIntensity;
+            px = mainFirePos.x + swayX;
+            pz = mainFirePos.z + swayZ;
+            sx = sc;
+            sy = sc * 0.9;
+          }
         } else {
-          const cycle = (this.elapsedVisual * m.driftSpeed + m.phase) % 1;
-          const py = 0.65 + cycle * (CEILING_HEIGHT - 0.85);
-          const swayX = Math.sin(this.elapsedVisual * 1.4 + m.phase * 6.28) * 0.45 * cycle;
-          const swayZ = Math.cos(this.elapsedVisual * 1.1 + m.phase * 6.28) * 0.35 * cycle;
-          const sc = m.scale * (0.55 + cycle * 1.05) * maxFireIntensity;
-          this.smokeDummy.position.set(mainFirePos.x + swayX, py, mainFirePos.z + swayZ);
-          this.smokeDummy.scale.set(sc, sc * 0.9, 1);
+          const driftX = Math.sin(this.elapsedVisual * 0.1 + m.phase) * 0.85;
+          const bobY = Math.sin(this.elapsedVisual * 0.4 + m.phase) * 0.1;
+          py = Math.min(CEILING_HEIGHT - 0.18, effSmokeY + m.yOffset + bobY);
+          px = Math.max(-25.0, Math.min(25.0, m.baseX + driftX));
+          pz = m.baseZ;
+          const pulseScale = m.scale * (0.95 + 0.06 * Math.sin(this.elapsedVisual * 0.3 + m.phase));
+          sx = pulseScale;
+          sy = pulseScale * 0.66;
         }
-      } else {
-        // 走廊浓烟云团缓慢向两端翻涌扩散，底部略微起伏在 smokeCeilingY 附近
-        const driftX = Math.sin(this.elapsedVisual * 0.22 + m.phase) * 0.95;
-        const bobY = Math.sin(this.elapsedVisual * 0.85 + m.phase) * 0.12;
-        const py = Math.min(CEILING_HEIGHT - 0.18, effSmokeY + m.yOffset + bobY);
-        const px = Math.max(-14.2, Math.min(14.2, m.baseX + driftX));
-        const pulseScale = m.scale * (0.94 + 0.08 * Math.sin(this.elapsedVisual * 0.6 + m.phase));
-        this.smokeDummy.position.set(px, py, m.baseZ);
-        this.smokeDummy.scale.set(pulseScale, pulseScale * 0.66, 1);
+        const o = i * 16;
+        matArr[o] = sx;
+        matArr[o + 1] = 0;
+        matArr[o + 2] = 0;
+        matArr[o + 3] = 0;
+        matArr[o + 4] = 0;
+        matArr[o + 5] = sy;
+        matArr[o + 6] = 0;
+        matArr[o + 7] = 0;
+        matArr[o + 8] = 0;
+        matArr[o + 9] = 0;
+        matArr[o + 10] = 1;
+        matArr[o + 11] = 0;
+        matArr[o + 12] = px;
+        matArr[o + 13] = py;
+        matArr[o + 14] = pz;
+        matArr[o + 15] = 1;
       }
-      this.smokeDummy.updateMatrix();
-      this.smokePuffsMesh.setMatrixAt(i, this.smokeDummy.matrix);
+      this.smokePuffsMesh.instanceMatrix.needsUpdate = true;
     }
-    this.smokePuffsMesh.instanceMatrix.needsUpdate = true;
 
-    // 6. 干粉灭火器喷射清晰干粉束（从右下喷嘴向前喷射至火源，绝不挡住第一人称准星视野！）
+    // 6. 干粉灭火器定向高压射流（45ms 限频发射 + 远离镜头近平面 1.45m 起喷，彻底消除糊镜头高过绘与卡顿！）
     if (p.spraying && !previewMode) {
-      const fwdX = -Math.sin(p.yaw);
-      const fwdZ = -Math.cos(p.yaw);
-      const rightX = Math.cos(p.yaw);
-      const rightZ = -Math.sin(p.yaw);
-      const sx = p.x + fwdX * 1.9 + rightX * 0.24;
-      const sz = p.z + fwdZ * 1.9 + rightZ * 0.24;
-      this.particles.emit(sx, Math.max(0.25, p.eyeY - 0.36), sz, [0x94a3b8, 0xcbd5e1, 0xe2e8f0], 2, 6.2);
-      if (state.aimedFire?.sprayingHit) {
-        const hitFire = state.fires.find((f) => f.id === state.aimedFire!.id);
-        if (hitFire) {
-          this.particles.emit(hitFire.x, 0.45, hitFire.z, [0xcbd5e1, 0xbae6fd], 2, 4.4);
+      this.sprayEmitTimer += dt;
+      if (this.sprayEmitTimer >= 0.045) {
+        this.sprayEmitTimer = 0;
+        const fwdX = -Math.sin(p.yaw);
+        const fwdZ = -Math.cos(p.yaw);
+        const pitchSin = Math.sin(p.pitch);
+        const rightX = Math.cos(p.yaw);
+        const rightZ = -Math.sin(p.yaw);
+        const sx = p.x + fwdX * 1.45 + rightX * 0.26;
+        const sy = Math.max(0.28, p.floorY + p.eyeY - 0.3);
+        const sz = p.z + fwdZ * 1.45 + rightZ * 0.26;
+        this.particles.emitJet(
+          sx,
+          sy,
+          sz,
+          fwdX,
+          pitchSin - 0.14,
+          fwdZ,
+          [0xe2e8f0, 0xcbd5e1, 0xf8fafc],
+          2,
+          10.2,
+          0.2
+        );
+        if (state.aimedFire?.sprayingHit) {
+          const hitFire = state.fires.find((f) => f.id === state.aimedFire!.id);
+          if (hitFire) {
+            this.particles.emit(hitFire.x, 0.42, hitFire.z, [0xe2e8f0, 0xbae6fd], 1, 3.6);
+          }
         }
       }
+    } else {
+      this.sprayEmitTimer = 0.045;
     }
 
-    // 7. 摄像机位置与第一人称视角（支持电影过场运镜与歪头翻身滚转 / 首页巡航 / 实战真第一人称）
+    // 7. 摄像机位置、电影级动感 FOV / 侧倾与 12-tap Vogel 散景后期参数
+    let postBlur = this.impactBlur;
+    let postWarp = this.transitionWarp;
+    let postDanger = this.dangerPulse;
+    let targetFov = 63;
+
     if (cinematic) {
       this.hands.root.visible = false;
+      this.camSmoothReady = false;
       const tr = this.reduceMotion ? 0 : cinematic.tremble * 0.055;
       const jx = Math.sin(this.elapsedVisual * 13.7) * tr + shake.offsetX;
       const jy = Math.cos(this.elapsedVisual * 17.3) * tr * 0.8 + shake.offsetY;
@@ -758,25 +1011,93 @@ export class ThreeEscapeRenderer {
       if (cinematic.camRoll !== 0 && !this.reduceMotion) {
         this.camera.rotateZ(cinematic.camRoll);
       }
+      // 2.39:1 电影级科普短片启用 50° 电影长焦压缩透视；监控画面 68° 广角；醒来与实战无缝衔接 63°
+      targetFov =
+        cinematic.visualMode === 'cinema_doc'
+          ? 50
+          : cinematic.visualMode === 'cctv'
+            ? 68
+            : 63;
+      postBlur = Math.max(postBlur, Math.min(1, cinematic.blurPx / 9.5));
+      postDanger = Math.max(postDanger, cinematic.dangerPulse);
       this.chokeMat.uniforms.uTime.value = this.elapsedVisual;
       this.chokeMat.uniforms.uSmokeExposure.value = cinematic.chokeExposure;
-      this.chokeMat.uniforms.uDangerPulse.value = Math.max(this.dangerPulse, cinematic.dangerPulse);
+      this.chokeMat.uniforms.uDangerPulse.value = 0;
     } else if (previewMode) {
       this.hands.root.visible = false;
-      const t = this.elapsedVisual * 0.28;
-      // 在昏暗应急灯走廊里缓慢低姿滑行，远景可见熊熊火苗与荧光绿安全出口！
-      const px = -5.5 + Math.sin(t) * 5.0;
-      const pz = -0.2 + Math.cos(t * 0.7) * 0.7;
-      this.camera.position.set(px, 1.05, pz);
-      this.camera.lookAt(8.5, 0.95, -0.1);
-      this.chokeMat.uniforms.uSmokeExposure.value = 0.12;
+      let tx: number;
+      let ty: number;
+      let tz: number;
+      let lx: number;
+      let ly: number;
+      let lz: number;
+      let shouldSnap = false;
+      if (homeCam) {
+        // 主页四幕电影科普片头：4 个完全不同的真实 3D 场景空间（室外校园消防车 → 402 寝室 → 混凝土楼梯间 → 52m 走廊定场）！
+        if (homeCam.actIndex !== this.lastHomeIntroAct) {
+          this.lastHomeIntroAct = homeCam.actIndex;
+          shouldSnap = true;
+        }
+        tx = homeCam.pos.x;
+        ty = homeCam.pos.y;
+        tz = homeCam.pos.z;
+        lx = homeCam.look.x;
+        ly = homeCam.look.y;
+        lz = homeCam.look.z;
+        targetFov = homeCam.fov;
+      } else {
+        // 如果从非走廊幕提前按 Space 跳过进入主页，直接干净切入 52m 走廊定场机位，绝不穿墙飞过；第 4 幕自然收尾则 0 毫米无缝续接！
+        if (this.lastHomeIntroAct !== -1 && this.lastHomeIntroAct !== 3) {
+          shouldSnap = true;
+        }
+        this.lastHomeIntroAct = -1;
+        // 遵循 web-3d-cinematic-polish 电影级 3/4 长走廊定场推轨镜头（从 previewClock=0 精确续接片头终帧！）
+        this.previewClock += dt;
+        const t = this.previewClock * 0.19;
+        tx = 2.6 + Math.sin(t) * 4.4;
+        tz = 0.55 + Math.cos(t * 0.75) * 0.62;
+        ty = 1.18 + Math.sin(t * 1.4) * 0.06;
+        lx = 16.2;
+        ly = 1.12;
+        lz = -0.18;
+        targetFov = 58;
+      }
+      // 跨房间切镜瞬间干净落位（配合光学快门微压零穿墙）；同房间内电动电影摇臂指数阻尼丝滑推轨！
+      if (!this.camSmoothReady || shouldSnap) {
+        this.camSmoothPos.set(tx, ty, tz);
+        this.camSmoothLook.set(lx, ly, lz);
+        this.camSmoothReady = true;
+      } else {
+        const damp = 1 - Math.exp(-dt * (homeCam ? 5.2 : 4.2));
+        this.camSmoothPos.x += (tx - this.camSmoothPos.x) * damp;
+        this.camSmoothPos.y += (ty - this.camSmoothPos.y) * damp;
+        this.camSmoothPos.z += (tz - this.camSmoothPos.z) * damp;
+        this.camSmoothLook.x += (lx - this.camSmoothLook.x) * damp;
+        this.camSmoothLook.y += (ly - this.camSmoothLook.y) * damp;
+        this.camSmoothLook.z += (lz - this.camSmoothLook.z) * damp;
+      }
+      this.camera.position.copy(this.camSmoothPos);
+      this.camera.lookAt(this.camSmoothLook);
+      this.chokeMat.uniforms.uSmokeExposure.value = homeCam ? 0.05 : 0.06;
       this.chokeMat.uniforms.uDangerPulse.value = 0;
     } else {
+      this.camSmoothReady = false;
       this.hands.root.visible = true;
       if (p.movingSpeed > 0.2 && !this.reduceMotion) {
-        this.bobClock += dt * (p.crouching ? 7.5 : 10.5);
+        this.bobClock += dt * (p.crouching ? 7.2 : p.sprinting ? 12.2 : 9.6);
       }
-      const bobY = p.movingSpeed > 0.2 && !this.reduceMotion ? Math.sin(this.bobClock) * 0.032 : 0;
+      const bobY = p.movingSpeed > 0.2 && !this.reduceMotion ? Math.sin(this.bobClock) * (p.sprinting ? 0.042 : 0.028) : 0;
+
+      // 计算细微侧移摄影机倾角（Steadicam 物理重量感，减弱动效时归零）
+      const vx = (p.x - this.prevPlayerX) / dt;
+      const vz = (p.z - this.prevPlayerZ) / dt;
+      this.prevPlayerX = p.x;
+      this.prevPlayerZ = p.z;
+      const rightX = Math.cos(p.yaw);
+      const rightZ = -Math.sin(p.yaw);
+      const latSpeed = vx * rightX + vz * rightZ;
+      const targetBank = this.reduceMotion ? 0 : Math.max(-0.02, Math.min(0.02, -latSpeed * 0.0058));
+      this.strafeBank += (targetBank - this.strafeBank) * Math.min(1, dt * 8);
 
       this.camera.position.set(
         p.x + shake.offsetX,
@@ -784,12 +1105,18 @@ export class ThreeEscapeRenderer {
         p.z + shake.offsetZ
       );
       this.camera.rotation.order = 'YXZ';
-      // 血氧低于 46% 时真实模拟缺氧眩晕头部微晃感（尊重减弱动效设置）
+      // 血氧低于 46% 时真实模拟缺氧眩晕头部微晃感 + 奶油光学散景柔焦（尊重减弱动效设置）
       const dizzyRoll =
         !this.reduceMotion && p.oxygen < 46
-          ? Math.sin(this.elapsedVisual * 2.3) * ((46 - p.oxygen) / 46) * 0.095
+          ? Math.sin(this.elapsedVisual * 2.3) * ((46 - p.oxygen) / 46) * 0.085
           : 0;
-      this.camera.rotation.set(p.pitch, p.yaw, dizzyRoll);
+      this.camera.rotation.set(p.pitch, p.yaw, dizzyRoll + this.strafeBank);
+
+      // 疾跑广角推进 + 弯腰低姿聚焦 + 冲击后坐力 FOV 呼吸感
+      targetFov = p.sprinting ? 66.5 : p.crouching ? 61.0 : 63.0;
+      if (!this.reduceMotion) {
+        targetFov += this.transitionWarp * 3.4;
+      }
 
       // 更新第一人称双手模型
       this.hands.wetTowelGroup.visible = p.hasWetTowel;
@@ -810,17 +1137,35 @@ export class ThreeEscapeRenderer {
         this.hands.actionHandMat.emissiveIntensity = p.handActionType === 'test_hot' ? 2.2 : 0.7;
       }
 
-      // 第一视角烟雾窒息雾霾 + 明火热辐射红边 + 低氧心跳红边
+      // 第一视角烟雾窒息雾霾 + 明火热辐射红边 + 低氧光学虚焦
       const lowO2Danger = p.oxygen < 42 ? ((42 - p.oxygen) / 42) * (0.45 + 0.45 * Math.sin(this.elapsedVisual * 7)) : 0;
+      const hypoxiaBlur = p.oxygen < 38 ? ((38 - p.oxygen) / 38) * 0.48 : 0;
       const heatGlow = p.heatExposure * 0.44;
+      postBlur = Math.max(postBlur, hypoxiaBlur);
+      postWarp = Math.max(postWarp, p.sprinting ? 0.2 : 0);
+      postDanger = Math.max(postDanger, lowO2Danger, heatGlow);
       this.chokeMat.uniforms.uTime.value = this.elapsedVisual;
       this.chokeMat.uniforms.uSmokeExposure.value = p.smokeExposure;
-      this.chokeMat.uniforms.uDangerPulse.value = Math.max(this.dangerPulse, lowO2Danger, heatGlow);
+      this.chokeMat.uniforms.uDangerPulse.value = 0;
     }
+
+    if (Math.abs(this.currentFov - targetFov) > 0.03) {
+      this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 7);
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // 同步电影后期通道参数（日常 uBlur=0 自动早退零散景开销！）
+    this.cinematicPass.uniforms.uTime.value = this.elapsedVisual;
+    this.cinematicPass.uniforms.uBlur.value = this.reduceMotion ? postBlur * 0.45 : postBlur;
+    this.cinematicPass.uniforms.uWarp.value = this.reduceMotion ? 0 : postWarp;
+    this.cinematicPass.uniforms.uShutterDim.value = this.shutterDim;
+    this.cinematicPass.uniforms.uDangerPulse.value = postDanger;
+    this.cinematicPass.uniforms.uGrainStrength.value = this.reduceMotion ? 0 : 0.013;
 
     this.particles.update(dt);
 
-    if (this.reduceMotion || this.lowQuality) {
+    if (this.lowQuality) {
       this.renderer.render(this.scene, this.camera);
     } else {
       this.composer.render();
@@ -836,7 +1181,7 @@ export class ThreeEscapeRenderer {
   }
 
   private handleResize(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.contextLost) return;
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
@@ -845,11 +1190,13 @@ export class ThreeEscapeRenderer {
     this.viewmodelCamera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
-    this.bloomPass.resolution.set(w, h);
+    this.bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
+    this.cinematicPass.uniforms.uResolution.value.set(w, h);
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost, false);
     this.resizeObserver.disconnect();
     this.particles.dispose();
     this.envRT.dispose();
@@ -861,6 +1208,95 @@ export class ThreeEscapeRenderer {
   }
 }
 
+function easeInOutCubic(x: number): number {
+  const t = Math.max(0, Math.min(1, x));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function lerpNum(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+/**
+ * 主页四幕电影科普片头的 4 个完全独立 3D 实景空间（绝不反复在走廊远近推拉！）：
+ * - ACT 1 (0.0–3.2s): 午夜校外广场全景——4 号红砖宿舍楼外立面 + 消防云梯车 + 红蓝警灯 + 现场消防员 + 星空天穹
+ * - ACT 2 (3.2–6.4s): 402 寝室内部实景——书桌暖台灯、上下铺熟睡室友、东墙洗手台湿毛巾、微透火光的 402 房门
+ * - ACT 3 (6.4–9.4s): 4F→1F 混凝土防烟楼梯间——沿带荧光黄防滑条的 12 级混凝土台阶平滑俯冲直望 1F 绿色推杆安全门
+ * - ACT 4 (9.4–12.4s): 52 米 4F 长走廊仅在终幕出场一次，平稳落定至 (2.6, 1.18, 1.17) 与主页 0 毫米无缝接管！
+ */
+function sampleHomeIntroCamera(timeSec: number): {
+  actIndex: number;
+  pos: Vec3;
+  look: Vec3;
+  fov: number;
+  fireScale: number;
+  smokeY: number;
+  isOutdoor: boolean;
+  inDorm: boolean;
+  inStairwell: boolean;
+  forceRescueLights: boolean;
+} {
+  const t = Math.max(0, Math.min(12.4, timeSec));
+  if (t < 3.2) {
+    const p = easeInOutCubic(t / 3.2);
+    return {
+      actIndex: 0,
+      pos: { x: lerpNum(-6.4, 5.2, p), y: lerpNum(0.85, 2.35, p), z: lerpNum(24.2, 22.4, p) },
+      look: { x: lerpNum(0.6, 0.8, p), y: lerpNum(0.25, 1.35, p), z: lerpNum(14.8, 13.2, p) },
+      fov: lerpNum(50, 52, p),
+      fireScale: 0.65,
+      smokeY: 2.8,
+      isOutdoor: true,
+      inDorm: false,
+      inStairwell: false,
+      forceRescueLights: true,
+    };
+  }
+  if (t < 6.4) {
+    const p = easeInOutCubic((t - 3.2) / 3.2);
+    return {
+      actIndex: 1,
+      pos: { x: lerpNum(3.6, -2.0, p), y: lerpNum(1.52, 1.38, p), z: lerpNum(8.4, 6.8, p) },
+      look: { x: lerpNum(-0.6, 0.4, p), y: lerpNum(1.02, 1.24, p), z: lerpNum(4.2, 2.2, p) },
+      fov: lerpNum(54, 56, p),
+      fireScale: 0.85,
+      smokeY: 2.6,
+      isOutdoor: false,
+      inDorm: true,
+      inStairwell: false,
+      forceRescueLights: false,
+    };
+  }
+  if (t < 9.4) {
+    const p = easeInOutCubic((t - 6.4) / 3.0);
+    return {
+      actIndex: 2,
+      pos: { x: lerpNum(26.6, 30.8, p), y: lerpNum(1.18, -1.12, p), z: lerpNum(0.32, -0.1, p) },
+      look: { x: 32.42, y: lerpNum(-0.85, -1.35, p), z: -0.1 },
+      fov: lerpNum(55, 58, p),
+      fireScale: 0.9,
+      smokeY: 2.4,
+      isOutdoor: false,
+      inDorm: false,
+      inStairwell: true,
+      forceRescueLights: false,
+    };
+  }
+  const p = easeInOutCubic((t - 9.4) / 3.0);
+  return {
+    actIndex: 3,
+    pos: { x: lerpNum(4.8, 2.6, p), y: lerpNum(1.24, 1.18, p), z: lerpNum(0.86, 1.17, p) },
+    look: { x: 16.2, y: lerpNum(1.08, 1.12, p), z: -0.18 },
+    fov: lerpNum(54, 58, p),
+    fireScale: 1.0,
+    smokeY: 2.45,
+    isOutdoor: false,
+    inDorm: false,
+    inStairwell: false,
+    forceRescueLights: false,
+  };
+}
+
 function enableShadowsOnGroup(root: THREE.Object3D): void {
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
@@ -868,8 +1304,9 @@ function enableShadowsOnGroup(root: THREE.Object3D): void {
     const isTransparent = Array.isArray(mat)
       ? mat.some((m) => m.transparent)
       : Boolean(mat && mat.transparent);
-    const isBasic = !Array.isArray(mat) && mat instanceof THREE.MeshBasicMaterial;
-    if (isTransparent || isBasic) return;
+    const isBasicOrShader =
+      !Array.isArray(mat) && (mat instanceof THREE.MeshBasicMaterial || mat instanceof THREE.ShaderMaterial);
+    if (isTransparent || isBasicOrShader) return;
     obj.receiveShadow = true;
     // 大面积水平地板/天花板只接收阴影，其余立体墙体/家具/阶梯/消防车均真实投射软阴影
     if (!(obj.geometry instanceof THREE.PlaneGeometry)) {

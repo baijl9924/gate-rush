@@ -174,30 +174,30 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
   ctx.lineWidth = 1.8;
   ctx.strokeRect(mapBoxX, mapBoxY, mapBoxW, mapBoxH);
 
-  // 坐标映射：X ∈ [-22.4, 22.4]（完整容纳 4F 主走廊与东/西双侧 4F→1F 下行防烟楼梯间！）, Z ∈ [-4.2, 10.6]
-  const toMapX = (wx: number) => mapBoxX + 20 + ((Math.max(-21.8, Math.min(21.8, wx)) + 22.4) / 44.8) * (mapBoxW - 40);
+  // 坐标映射：X ∈ [-33.4, 33.4]（完整容纳 52m 主走廊与东/西双侧 4F→1F 下行防烟楼梯间！）, Z ∈ [-4.2, 10.6]
+  const toMapX = (wx: number) => mapBoxX + 20 + ((Math.max(-32.8, Math.min(32.8, wx)) + 33.4) / 66.8) * (mapBoxW - 40);
   const toMapY = (wz: number) => mapBoxY + 22 + ((wz + 4.2) / 14.8) * (mapBoxH - 54);
 
-  // 绘制建筑主走廊、402 宿舍与东/西双侧下行防烟楼梯间（带台阶刻度线！）
+  // 绘制 52m 建筑主走廊、402 宿舍与东/西双侧下行防烟楼梯间（带台阶刻度线！）
   ctx.fillStyle = '#FBF8F2';
-  ctx.fillRect(toMapX(-15.2), toMapY(-2.4), toMapX(15.2) - toMapX(-15.2), toMapY(2.2) - toMapY(-2.4));
-  ctx.fillRect(toMapX(-4.5), toMapY(2.2), toMapX(4.5) - toMapX(-4.5), toMapY(9.8) - toMapY(2.2));
+  ctx.fillRect(toMapX(-26.0), toMapY(-2.4), toMapX(26.0) - toMapX(-26.0), toMapY(2.2) - toMapY(-2.4));
+  ctx.fillRect(toMapX(-5.2), toMapY(2.2), toMapX(5.2) - toMapX(-5.2), toMapY(9.8) - toMapY(2.2));
 
   // 东/西双侧 4F→1F 防烟楼梯间
   ctx.fillStyle = '#E6EFE8';
-  ctx.fillRect(toMapX(-21.6), toMapY(-2.4), toMapX(-15.2) - toMapX(-21.6), toMapY(2.2) - toMapY(-2.4));
-  ctx.fillRect(toMapX(15.2), toMapY(-2.4), toMapX(21.6) - toMapX(15.2), toMapY(2.2) - toMapY(-2.4));
+  ctx.fillRect(toMapX(-32.4), toMapY(-2.4), toMapX(-26.0) - toMapX(-32.4), toMapY(2.2) - toMapY(-2.4));
+  ctx.fillRect(toMapX(26.0), toMapY(-2.4), toMapX(32.4) - toMapX(26.0), toMapY(2.2) - toMapY(-2.4));
 
   ctx.strokeStyle = '#6B7280';
   ctx.lineWidth = 1.1;
   for (let s = 1; s <= 6; s++) {
-    const sxE = toMapX(15.6 + s * 0.9);
+    const sxE = toMapX(26.4 + s * 0.9);
     ctx.beginPath();
     ctx.moveTo(sxE, toMapY(-2.2));
     ctx.lineTo(sxE, toMapY(2.0));
     ctx.stroke();
 
-    const sxW = toMapX(-15.6 - s * 0.9);
+    const sxW = toMapX(-26.4 - s * 0.9);
     ctx.beginPath();
     ctx.moveTo(sxW, toMapY(-2.2));
     ctx.lineTo(sxW, toMapY(2.0));
@@ -206,12 +206,12 @@ export function renderEscapeReportDataUrl(report: FullEscapeReport): string {
 
   ctx.strokeStyle = '#292524';
   ctx.lineWidth = 2.4;
-  ctx.strokeRect(toMapX(-21.6), toMapY(-2.4), toMapX(21.6) - toMapX(-21.6), toMapY(2.2) - toMapY(-2.4));
-  ctx.strokeRect(toMapX(-4.5), toMapY(2.2), toMapX(4.5) - toMapX(-4.5), toMapY(9.8) - toMapY(2.2));
+  ctx.strokeRect(toMapX(-32.4), toMapY(-2.4), toMapX(32.4) - toMapX(-32.4), toMapY(2.2) - toMapY(-2.4));
+  ctx.strokeRect(toMapX(-5.2), toMapY(2.2), toMapX(5.2) - toMapX(-5.2), toMapY(9.8) - toMapY(2.2));
   // 东/西 4F 安全门分界虚线
   ctx.strokeStyle = '#15803D';
   ctx.lineWidth = 2;
-  for (const dx of [-15.2, 15.2]) {
+  for (const dx of [-26.0, 26.0]) {
     ctx.beginPath();
     ctx.moveTo(toMapX(dx), toMapY(-2.4));
     ctx.lineTo(toMapX(dx), toMapY(2.2));

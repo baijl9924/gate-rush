@@ -15,16 +15,19 @@ import {
   Hand,
   Heart,
   Home,
+  Map as MapIcon,
   Pause,
   Phone,
   Play,
   RotateCcw,
+  Sparkles,
   Users,
   Volume2,
   VolumeX,
   Wind,
   ZapOff,
 } from 'lucide-react';
+import { ROOMMATE_ACTION_LABELS } from '../ai/fireAiClient';
 import { getScenarioConfig } from '../config/scenarios';
 import { computeObjectives, formatEscapeClock, pickCurrentGuidance } from '../sim/metrics';
 import { SimState } from '../sim/types';
@@ -49,13 +52,16 @@ interface GameHudProps {
   onActionSpray: (held: boolean) => void;
   onTouchMove: (forward: number, strafe: number) => void;
   onOpenPhone: () => void;
+  onOpenRoommateAi: () => void;
+  /** 非阻塞后台 AI 舍友实时慌乱反应/对错参半提议气泡（不暂停、不抢键盘） */
+  aiRoommateBark?: { text: string; meta: string; stance?: 'wrong_myth' | 'right_instinct' } | null;
 }
 
 /**
  * 紧凑精致的《4F→1F 疏散示意图》实时小地图（完整容纳东/西 3D 防烟楼梯间与 404 高温门标注，绝不越界飞框！）
  */
-const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
-  const mapX = (wx: number) => ((Math.max(-22.0, Math.min(22.0, wx)) + 22.4) / 44.8) * 144 + 2;
+const EvacuationMinimap: React.FC<{ state: SimState }> = React.memo(({ state }) => {
+  const mapX = (wx: number) => ((Math.max(-32.8, Math.min(32.8, wx)) + 33.4) / 66.8) * 144 + 2;
   const mapY = (wz: number) => ((wz + 4.1) / 14.6) * 68 + 2;
 
   const px = mapX(state.player.x);
@@ -67,7 +73,7 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
   const hot404Door = state.doors.find((d) => d.role === 'hot_room');
 
   return (
-    <div className="rounded-xl bg-[#071612]/75 border border-emerald-500/35 backdrop-blur-md px-2 py-1.5 shadow-lg">
+    <div className="rounded-xl bg-[#071612]/90 border border-emerald-500/40 px-2 py-1.5 shadow-lg">
       <div className="flex items-center justify-between text-[10px] font-mono font-bold text-emerald-300/90 mb-0.5">
         <span>4F→1F 疏散图</span>
         <span className={state.powerOut ? 'text-amber-300 animate-pulse' : 'text-slate-400'}>
@@ -77,9 +83,9 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
       <svg width="148" height="72" viewBox="0 0 148 72" className="block">
         {/* 东/西 4F→1F 3D 防烟楼梯间延伸框 */}
         <rect
-          x={mapX(-21.6)}
+          x={mapX(-32.4)}
           y={mapY(-2.4)}
-          width={mapX(-15.2) - mapX(-21.6)}
+          width={mapX(-26.0) - mapX(-32.4)}
           height={mapY(2.2) - mapY(-2.4)}
           fill="#0b241d"
           stroke="#10b981"
@@ -87,29 +93,29 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
           strokeDasharray="2 1.5"
         />
         <rect
-          x={mapX(15.2)}
+          x={mapX(26.0)}
           y={mapY(-2.4)}
-          width={mapX(21.6) - mapX(15.2)}
+          width={mapX(32.4) - mapX(26.0)}
           height={mapY(2.2) - mapY(-2.4)}
           fill="#0b241d"
           stroke="#10b981"
           strokeWidth="0.9"
           strokeDasharray="2 1.5"
         />
-        {/* 主走廊与 402 宿舍 */}
+        {/* 52m 主走廊与 402 宿舍 */}
         <rect
-          x={mapX(-15.2)}
+          x={mapX(-26.0)}
           y={mapY(-2.4)}
-          width={mapX(15.2) - mapX(-15.2)}
+          width={mapX(26.0) - mapX(-26.0)}
           height={mapY(2.2) - mapY(-2.4)}
           fill="#0f2922"
           stroke="#34d399"
           strokeWidth="1.1"
         />
         <rect
-          x={mapX(-4.5)}
+          x={mapX(-5.2)}
           y={mapY(2.2)}
-          width={mapX(4.5) - mapX(-4.5)}
+          width={mapX(5.2) - mapX(-5.2)}
           height={mapY(9.8) - mapY(2.2)}
           fill="#10222e"
           stroke="#38bdf8"
@@ -147,21 +153,21 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
           禁梯
         </text>
         <text
-          x={mapX(-18.4)}
+          x={mapX(-29.2)}
           y={mapY(0.4)}
           textAnchor="middle"
           fill={westDoor?.tested && westDoor.isHot ? '#f87171' : westDoor?.tested && westDoor.blockedByClutter ? '#facc15' : '#4ade80'}
-          fontSize="5.4"
+          fontSize="5.2"
           fontWeight="bold"
         >
           {westDoor?.tested && westDoor.isHot ? '烫✕' : westDoor?.tested && westDoor.blockedByClutter ? '堵✕' : '1F↓'}
         </text>
         <text
-          x={mapX(18.4)}
+          x={mapX(29.2)}
           y={mapY(0.4)}
           textAnchor="middle"
           fill={eastDoor?.tested && eastDoor.isHot ? '#f87171' : eastDoor?.tested && eastDoor.blockedByClutter ? '#facc15' : '#4ade80'}
-          fontSize="5.4"
+          fontSize="5.2"
           fontWeight="bold"
         >
           {eastDoor?.tested && eastDoor.isHot ? '烫✕' : eastDoor?.tested && eastDoor.blockedByClutter ? '堵✕' : '1F↓'}
@@ -213,9 +219,9 @@ const EvacuationMinimap: React.FC<{ state: SimState }> = ({ state }) => {
       </svg>
     </div>
   );
-};
+});
 
-export const GameHud: React.FC<GameHudProps> = ({
+export const GameHud: React.FC<GameHudProps> = React.memo(({
   state,
   paused,
   muted,
@@ -235,9 +241,12 @@ export const GameHud: React.FC<GameHudProps> = ({
   onActionSpray,
   onTouchMove,
   onOpenPhone,
+  onOpenRoommateAi,
+  aiRoommateBark,
 }) => {
   // 默认展开完整清单（桌面端清晰可见每一步；随时可按 Tab 或点标题收起）
   const [checklistOpen, setChecklistOpen] = useState(true);
+  const [mobileMapOpen, setMobileMapOpen] = useState(false);
 
   // 按 Tab 随时展开/收起详细清单
   useEffect(() => {
@@ -260,12 +269,12 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   const toastStyle =
     state.toast?.tone === 'emerald'
-      ? 'border-emerald-400/60 bg-emerald-950/80 text-emerald-100'
+      ? 'border-emerald-400/60 bg-emerald-950/92 text-emerald-100'
       : state.toast?.tone === 'amber'
-        ? 'border-amber-400/60 bg-amber-950/80 text-amber-100'
+        ? 'border-amber-400/60 bg-amber-950/92 text-amber-100'
         : state.toast?.tone === 'cyan'
-          ? 'border-cyan-400/60 bg-cyan-950/80 text-cyan-100'
-          : 'border-rose-500/75 bg-rose-950/85 text-rose-100';
+          ? 'border-cyan-400/60 bg-cyan-950/92 text-cyan-100'
+          : 'border-rose-500/75 bg-rose-950/94 text-rose-100';
 
   return (
     <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -278,13 +287,13 @@ export const GameHud: React.FC<GameHudProps> = ({
               type="button"
               onClick={onTogglePause}
               aria-label="暂停演练"
-              className="btn-hardware shrink-0 w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
+              className="btn-hardware shrink-0 w-9 h-9 rounded-lg bg-slate-950/88 border border-white/15 flex items-center justify-center text-white"
             >
               {paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
 
             <div
-              className="shrink-0 flex items-center gap-1.5 px-2.5 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md text-white tabular-nums whitespace-nowrap"
+              className="shrink-0 flex items-center gap-1.5 px-2.5 h-9 rounded-lg bg-slate-950/88 border border-white/15 text-white tabular-nums whitespace-nowrap"
               title="已用时"
             >
               <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -297,10 +306,10 @@ export const GameHud: React.FC<GameHudProps> = ({
               onClick={onOpenPhone}
               disabled={state.called119}
               aria-label={state.called119 ? '已拨打 119' : '拨打 119'}
-              className={`btn-hardware shrink-0 whitespace-nowrap h-9 px-2.5 rounded-lg border backdrop-blur-md flex items-center gap-1 text-xs font-black ${
+              className={`btn-hardware shrink-0 whitespace-nowrap h-9 px-2.5 rounded-lg border flex items-center gap-1 text-xs font-black ${
                 state.called119
-                  ? 'bg-emerald-950/80 border-emerald-400/50 text-emerald-300'
-                  : 'bg-red-600/90 border-red-300/70 text-white animate-pulse-soft'
+                  ? 'bg-emerald-950/92 border-emerald-400/50 text-emerald-300'
+                  : 'bg-red-600/95 border-red-300/70 text-white animate-pulse-soft'
               }`}
             >
               <Phone className="w-3.5 h-3.5 shrink-0" />
@@ -313,9 +322,30 @@ export const GameHud: React.FC<GameHudProps> = ({
 
             <button
               type="button"
+              onClick={onOpenRoommateAi}
+              disabled={!state.companion.active}
+              title={
+                state.companion.active
+                  ? '按 V 对 AI 舍友喊话分配 3D 协作任务'
+                  : '先按 F 叫醒 402 下铺室友后解锁 AI 协作指挥'
+              }
+              aria-label="指挥 AI 舍友"
+              className={`btn-hardware shrink-0 whitespace-nowrap h-9 px-2.5 rounded-lg border flex items-center gap-1 text-xs font-black ${
+                state.companion.active
+                  ? 'bg-purple-600/95 hover:bg-purple-500 border-purple-300/70 text-white'
+                  : 'bg-slate-950/82 border-white/10 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>AI舍友</span>
+              <span className="hidden md:inline font-mono text-[10px] opacity-80">V</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleMute}
               aria-label={muted ? '开启声音' : '静音'}
-              className="btn-hardware shrink-0 w-9 h-9 rounded-lg bg-slate-950/75 border border-white/15 backdrop-blur-md flex items-center justify-center text-white"
+              className="btn-hardware shrink-0 w-9 h-9 rounded-lg bg-slate-950/88 border border-white/15 flex items-center justify-center text-white"
             >
               {muted ? <VolumeX className="w-4 h-4 text-slate-400" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
             </button>
@@ -327,10 +357,10 @@ export const GameHud: React.FC<GameHudProps> = ({
               <Wind className={`w-3.5 h-3.5 shrink-0 ${lowO2 ? 'text-rose-400 animate-pulse' : 'text-sky-300'}`} />
               <div className="flex-1 h-1.5 rounded-full bg-slate-950/80 overflow-hidden border border-white/10">
                 <div
-                  className={`h-full rounded-full transition-[width] duration-100 ${
+                  className={`h-full w-full origin-left rounded-full ${
                     lowO2 ? 'bg-rose-500' : 'bg-sky-400'
                   }`}
-                  style={{ width: `${Math.max(0, Math.min(100, p.oxygen))}%` }}
+                  style={{ transform: `scaleX(${(Math.max(0, Math.min(100, p.oxygen)) / 100).toFixed(3)})` }}
                 />
               </div>
               <span className="w-8 text-right text-[11px] font-mono font-bold text-white tabular-nums">
@@ -342,10 +372,10 @@ export const GameHud: React.FC<GameHudProps> = ({
               <Heart className={`w-3.5 h-3.5 shrink-0 ${p.health < 45 ? 'text-red-400 animate-pulse' : 'text-emerald-400'}`} />
               <div className="flex-1 h-1.5 rounded-full bg-slate-950/80 overflow-hidden border border-white/10">
                 <div
-                  className={`h-full rounded-full transition-[width] duration-100 ${
+                  className={`h-full w-full origin-left rounded-full ${
                     p.health < 45 ? 'bg-red-500' : 'bg-emerald-400'
                   }`}
-                  style={{ width: `${Math.max(0, Math.min(100, p.health))}%` }}
+                  style={{ transform: `scaleX(${(Math.max(0, Math.min(100, p.health)) / 100).toFixed(3)})` }}
                 />
               </div>
               <span className="w-8 text-right text-[11px] font-mono font-bold text-white tabular-nums">
@@ -371,7 +401,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
               {state.roommateWoken && (
                 <span className="inline-flex items-center gap-0.5 text-purple-300">
-                  <Users className="w-3 h-3" /> 室友
+                  <Users className="w-3 h-3" /> {state.companion.taskLabel ? `室友:${state.companion.taskLabel}` : '室友'}
                 </span>
               )}
               {p.hasWetTowel && (
@@ -397,10 +427,10 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               onClick={() => setChecklistOpen((v) => !v)}
-              className={`w-full flex items-start justify-between gap-2 px-3 py-2 rounded-xl border backdrop-blur-md text-left transition-colors shadow-md ${
+              className={`w-full flex items-start justify-between gap-2 px-3 py-2 rounded-xl border text-left transition-colors shadow-md ${
                 guidance.urgent
-                  ? 'bg-rose-950/85 border-rose-400/60 hover:border-rose-300'
-                  : 'bg-slate-950/80 border-amber-400/35 hover:border-amber-300/70'
+                  ? 'bg-rose-950/92 border-rose-400/60 hover:border-rose-300'
+                  : 'bg-slate-950/90 border-amber-400/35 hover:border-amber-300/70'
               }`}
             >
               <div className="min-w-0">
@@ -427,7 +457,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </button>
 
             {checklistOpen && (
-              <div className="hidden sm:block mt-1.5 rounded-xl bg-slate-950/80 border border-white/15 backdrop-blur-md px-3 py-2 space-y-1.5 shadow-lg">
+              <div className="hidden sm:block mt-1.5 rounded-xl bg-slate-950/90 border border-white/15 px-3 py-2 space-y-1.5 shadow-lg">
                 {objectives.map((obj) => (
                   <div
                     key={obj.id}
@@ -472,7 +502,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           {state.toast && (
             <div
               key={state.toast.id}
-              className={`px-3.5 py-1.5 rounded-full border backdrop-blur-md text-center shadow-lg ${toastStyle}`}
+              className={`px-3.5 py-1.5 rounded-full border text-center shadow-lg ${toastStyle}`}
             >
               <div className="font-bold text-xs">{state.toast.text}</div>
               {state.toast.subtext && (
@@ -481,16 +511,45 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           )}
 
-          {state.companion.callout && (
-            <div className="px-3 py-1 rounded-full bg-indigo-950/80 border border-indigo-400/50 text-indigo-100 text-[11px] font-semibold backdrop-blur-md shadow">
-              {state.companion.callout}
+          {aiRoommateBark ? (
+            <div className="px-3.5 py-1.5 rounded-2xl bg-purple-950/94 border border-purple-400/65 text-purple-50 text-xs font-bold shadow-lg flex flex-col items-center gap-0.5 max-w-sm text-center">
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>林远：“{aiRoommateBark.text}”</span>
+              </div>
+              <div className="flex items-center gap-2 text-[9px] font-mono text-purple-200/85">
+                <span>普通室友提议·自行甄别</span>
+                <span>·</span>
+                <span className="text-amber-300">按 V 劝阻或分工</span>
+                <span>·</span>
+                <span>{aiRoommateBark.meta}</span>
+              </div>
             </div>
+          ) : (
+            state.companion.active &&
+            state.companion.task !== 'follow' && (
+              <div className="px-3 py-1 rounded-full bg-indigo-950/90 border border-indigo-400/45 text-indigo-100 text-[11px] font-semibold shadow">
+                林远执行中：{ROOMMATE_ACTION_LABELS[state.companion.task]}
+              </div>
+            )
           )}
         </div>
 
-        {/* 右上：紧凑荧光绿疏散小地图 */}
-        <div className="hidden sm:block">
-          <EvacuationMinimap state={state} />
+        {/* 右上：桌面端常驻疏散图 · 移动端可点击展开紧凑疏散图 */}
+        <div className="flex flex-col items-end gap-1.5">
+          <button
+            type="button"
+            data-hud-toolbar="true"
+            onClick={() => setMobileMapOpen((v) => !v)}
+            aria-label="展开或收起 4F 疏散地图"
+            className="pointer-events-auto sm:hidden btn-hardware h-9 px-2.5 rounded-lg bg-slate-950/80 border border-emerald-400/45 text-emerald-300 text-xs font-bold flex items-center gap-1"
+          >
+            <MapIcon className="w-3.5 h-3.5" />
+            <span>{mobileMapOpen ? '收图' : '疏散图'}</span>
+          </button>
+          <div className={mobileMapOpen ? 'block' : 'hidden sm:block'}>
+            <EvacuationMinimap state={state} />
+          </div>
         </div>
       </div>
 
@@ -499,14 +558,16 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* 窄巧火焰根部压制条（聚焦可拾取道具且尚未拿灭火器时暂让位，避免中央叠字！） */}
         {state.aimedFire && (!state.focused || p.hasExtinguisher) && (
           <div className="mb-3 flex flex-col items-center gap-1">
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/75 border border-orange-400/50 backdrop-blur-sm">
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/90 border border-orange-400/50">
               <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
               <div className="w-24 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div
-                  className={`h-full rounded-full transition-[width] duration-75 ${
+                  className={`h-full w-full origin-left rounded-full ${
                     state.aimedFire.sprayingHit ? 'bg-emerald-400' : 'bg-gradient-to-r from-red-500 to-amber-400'
                   }`}
-                  style={{ width: `${Math.max(4, Math.round(state.aimedFire.intensity * 100))}%` }}
+                  style={{
+                    transform: `scaleX(${Math.max(0.04, Math.min(1, state.aimedFire.intensity)).toFixed(3)})`,
+                  }}
                 />
               </div>
               <span className="text-[11px] font-mono font-bold text-white tabular-nums">
@@ -544,7 +605,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {/* 轻量键帽交互提示（无厚重背景大盒子！） */}
         {state.focused && (
-          <div className="pointer-events-auto mt-4 flex flex-col items-center gap-1.5">
+          <div data-hud-toolbar="true" className="pointer-events-auto mt-4 flex flex-col items-center gap-1.5">
             <div className="text-[11px] font-bold text-amber-200 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
               {state.focused.label}
             </div>
@@ -562,7 +623,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 onClick={onActionInteract}
-                className="btn-hardware px-3 py-1.5 rounded-full bg-slate-950/85 border border-emerald-400/70 text-emerald-200 font-bold text-xs shadow-lg backdrop-blur-md"
+                className="btn-hardware px-3 py-1.5 rounded-full bg-slate-950/92 border border-emerald-400/70 text-emerald-200 font-bold text-xs shadow-lg"
               >
                 <span className="text-emerald-400 font-black mr-1">F</span>
                 {state.focused.primaryHint.replace(/^按 F /, '')}
@@ -574,7 +635,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* 底部：桌面端只留一行极轻提示（锁鼠标后淡隐，右下彻底清空！） · 手机端保留触控键 */}
       <div className="flex items-end justify-between gap-2">
-        {/* 手机触控方向十字垫（仅小屏显示） */}
+        {/* 手机触控方向十字垫（仅小屏显示，补齐 onPointerCancel 防中断卡键） */}
         <div className="pointer-events-auto grid grid-cols-3 gap-1 md:hidden">
           <div />
           <button
@@ -585,6 +646,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
+            onPointerCancel={() => onTouchMove(0, 0)}
             aria-label="前进"
             className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
@@ -599,6 +661,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
+            onPointerCancel={() => onTouchMove(0, 0)}
             aria-label="左移"
             className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
@@ -612,6 +675,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
+            onPointerCancel={() => onTouchMove(0, 0)}
             aria-label="后退"
             className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
@@ -625,6 +689,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             }}
             onPointerUp={() => onTouchMove(0, 0)}
             onPointerLeave={() => onTouchMove(0, 0)}
+            onPointerCancel={() => onTouchMove(0, 0)}
             aria-label="右移"
             className="btn-hardware w-12 h-12 rounded-xl bg-slate-950/75 border border-white/20 text-white flex items-center justify-center"
           >
@@ -634,12 +699,12 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {/* 桌面端：极细单行暗色按键微提示（居中底部，锁鼠标后自动淡化不打扰画面！） */}
         <div
-          className={`hidden md:flex mx-auto items-center gap-2 px-3 py-1 rounded-full bg-slate-950/55 border border-white/10 backdrop-blur-sm text-[11px] text-slate-300 whitespace-nowrap transition-opacity ${
+          className={`hidden md:flex mx-auto items-center gap-2 px-3 py-1 rounded-full bg-slate-950/82 border border-white/15 text-[11px] text-slate-300 whitespace-nowrap transition-opacity ${
             pointerLocked ? 'opacity-45' : 'opacity-85'
           }`}
         >
           <span className={pointerLocked ? 'text-emerald-300 font-semibold' : 'text-sky-300 font-semibold'}>
-            {pointerLocked ? 'FPS 自由视角 · Esc 暂停' : '鼠标直控视角 · Esc 暂停'}
+            {pointerLocked ? 'FPS 自由视角 · Esc 暂停' : '拖拽/单击转视角 · Q/E 转向'}
           </span>
           <span className="opacity-40">|</span>
           <span>
@@ -647,7 +712,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             <strong className="text-emerald-300">C</strong> 低姿 · <strong className="text-yellow-200">L</strong> 手电 ·{' '}
             <strong className="text-amber-300">T</strong> 试温 · <strong className="text-sky-300">F</strong> 交互 ·{' '}
             <strong className="text-orange-300">Space</strong> 灭火 · <strong className="text-red-300">G</strong> 119 ·{' '}
-            <strong className="text-slate-200">Tab</strong> 清单
+            <strong className="text-purple-300">V</strong> AI舍友
           </span>
         </div>
 
@@ -763,4 +828,4 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
     </div>
   );
-};
+});

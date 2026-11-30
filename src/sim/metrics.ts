@@ -198,6 +198,7 @@ export function computeMetrics(state: SimState): EscapeMetrics {
   if (state.firesExtinguished > 0) score += state.breakerCut ? 6 : 3;
   else if (state.breakerCut) score += 2;
   if (doorSealed && state.called119) score += 8;
+  if (state.roommatePersuadedCount > 0) score += 3;
 
   score -= state.backdraftTriggered * 28;
   score -= state.elevatorTrapped * 24;
@@ -239,6 +240,8 @@ export function computeMetrics(state: SimState): EscapeMetrics {
     futileFirefight,
     fireOutOfControl,
     checkpointRetries: state.checkpointRetries,
+    roommatePersuadedCount: state.roommatePersuadedCount,
+    roommateTasksCompleted: state.roommateTasksCompleted,
     goodDecisions,
     fatalMistakes,
   };
@@ -292,7 +295,8 @@ export function buildCoachingSummary(m: EscapeMetrics, missed: string[] = []): s
   }
   const highlights: string[] = [];
   if (m.called119 && m.call119Quality === 'precise') highlights.push('报清了位置');
-  if (m.roommateWoken) highlights.push('带上了下铺室友');
+  if (m.roommateWoken) highlights.push(m.roommatePersuadedCount > 0 ? '叫醒并稳住了惊慌室友' : '带上了下铺室友');
+  if (m.roommateTasksCompleted > 0) highlights.push(`与 AI 舍友协作完成 ${m.roommateTasksCompleted} 项分工`);
   if (m.firesExtinguished > 0) highlights.push(m.breakerCut ? '趁火小先断电再扑灭' : '趁火小扑灭了阻路火');
   if (m.neighborWarned) highlights.push('提醒了 403 邻居');
   const hlText = highlights.length > 0 ? `途中${highlights.join('、')}，` : '';
@@ -314,7 +318,12 @@ export function buildFullReport(state: SimState): FullEscapeReport {
     ? `${metrics.elapsedSec}s 脱险（规范分 ${metrics.survivalScore}/100）`
     : `第 ${metrics.elapsedSec}s 遇险（${metrics.failReason}）`;
 
-  const shareText = `刚做完《3 分钟宿舍火场逃生 3D》【${cfg.name}】演练：${outcome}。记住几条能保命的细节：先报警讲清位置、开门前手背试门把手、低姿不坐电梯、小火快灭大火快逃。你也来试一次 ${COMPETITION_HASHTAG}`;
+  const cleanUrl =
+    typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+      ? `${window.location.origin}${window.location.pathname}`
+      : '';
+  const urlSuffix = cleanUrl ? ` 在线试玩：${cleanUrl}` : '';
+  const shareText = `刚做完《3 分钟宿舍火场逃生 3D》【${cfg.name}】演练：${outcome}。记住几条能保命的细节：先报警讲清位置、开门前手背试门把手、低姿不坐电梯、小火快灭大火快逃。你也来试一次${urlSuffix} ${COMPETITION_HASHTAG}`;
 
   return {
     metrics,

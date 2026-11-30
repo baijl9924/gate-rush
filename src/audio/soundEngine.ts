@@ -36,7 +36,18 @@ export type VoiceClipId =
   | 'ending_be04_elevator'
   | 'ending_be05_burn';
 
-export type VoiceAcousticMode = 'direct' | 'intercom' | 'muffled_door' | 'megaphone';
+export type VoiceAcousticMode =
+  | 'direct'
+  | 'urgent_roommate'
+  | 'intercom'
+  | 'muffled_door'
+  | 'megaphone'
+  | 'telephone';
+
+export interface VoicePlaybackCallbacks {
+  onStart?: (durationSec: number) => void;
+  onEnd?: () => void;
+}
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -51,6 +62,8 @@ export class SoundEngine {
   private readonly voicePending = new Map<VoiceClipId, Promise<AudioBuffer | null>>();
   private activeVoiceSrc: AudioBufferSourceNode | null = null;
   private activeVoiceId: VoiceClipId | null = null;
+  private activeVoiceOnEnd: (() => void) | null = null;
+  private voicePlayGen = 0;
   private voiceRate = 1.0;
   private preloaded = false;
 
@@ -58,6 +71,9 @@ export class SoundEngine {
   private heartTimer = 0;
   private stepTimer = 0;
   private crackleTimer = 0;
+  private lastFireTarget = -1;
+  private lastSprayTarget = -1;
+  private lastTinnitusTarget = -1;
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
@@ -82,33 +98,8 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (ctx && !this.preloaded) {
       this.preloaded = true;
-      const coreClips: VoiceClipId[] = [
-        'pa_corridor',
-        'pa_hot_door',
-        'pa_shelter',
-        'pa_mystery',
-        'roommate_wake',
-        'roommate_wake_ready',
-        'roommate_wake_hot',
-        'roommate_corridor_notowel',
-        'roommate_crouch',
-        'roommate_breaker',
-        'roommate_stairwell',
-        'roommate_low_o2_warn',
-        'roommate_low_o2_critical',
-        'neighbor_403_help',
-        'neighbor_403_saved',
-        'firefighter_win',
-        'firefighter_ladder',
-        'fail_debrief_warn',
-        'ending_he01_escape',
-        'ending_he02_ladder',
-        'ending_be01_smoke',
-        'ending_be02_backdraft',
-        'ending_be03_electric',
-        'ending_be04_elevator',
-        'ending_be05_burn',
-      ];
+      // 舍友已全面统一由实时 Qwen3-Omni-Flash(Ryan) 单声线发声，仅预加载楼道广播开场 PA，彻底避免静态旧语音冲突与冗余拉取
+      const coreClips: VoiceClipId[] = ['pa_corridor', 'pa_mystery'];
       for (const id of coreClips) {
         void this.loadVoiceBuffer(ctx, id);
       }
@@ -171,8 +162,13 @@ export class SoundEngine {
   }
 
   public stopVoice(): void {
+    // 递增代际号：确保所有在途 decodeAudioData / loadVoiceBuffer 过期回包被严格丢弃，杜绝滞后串音！
+    this.voicePlayGen += 1;
+    const prevOnEnd = this.activeVoiceOnEnd;
+    this.activeVoiceOnEnd = null;
     if (this.activeVoiceSrc) {
       try {
+        this.activeVoiceSrc.onended = null;
         this.activeVoiceSrc.stop();
         this.activeVoiceSrc.disconnect();
       } catch {
@@ -181,6 +177,7 @@ export class SoundEngine {
       this.activeVoiceSrc = null;
       this.activeVoiceId = null;
     }
+    prevOnEnd?.();
   }
 
   public stopVoiceIf(ids: VoiceClipId[]): void {
@@ -189,8 +186,148 @@ export class SoundEngine {
     }
   }
 
+  private routeVoiceSource(
+    ctx: AudioContext,
+    buf: AudioBuffer,
+    mode: VoiceAcousticMode,
+    volume: number,
+    clipId: VoiceClipId | null,
+    rateBoost = 1.0,
+    callbacks?: VoicePlaybackCallbacks
+  ): void {
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const effectiveRate = Math.max(0.9, Math.min(1.38, this.voiceRate * rateBoost));
+    src.playbackRate.value = effectiveRate;
+
+    const outGain = ctx.createGain();
+    outGain.gain.value = volume;
+
+    if (mode === 'urgent_roommate') {
+      // 贴耳火场急喊声学链：滤掉浑浊低频 + 2.8kHz 人声穿透激励 + 温和压缩，在警铃和火声中依然清晰急迫不破音
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 185;
+      const presence = ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.value = 2750;
+      presence.Q.value = 1.05;
+      presence.gain.value = 3.4;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -16;
+      comp.knee.value = 10;
+      comp.ratio.value = 3.8;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.09;
+      src.connect(hp).connect(presence).connect(comp).connect(outGain);
+    } else if (mode === 'intercom' || mode === 'megaphone') {
+      // 真实楼道应急广播/消防扩音喇叭物理带通 + 空间延迟回声！
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = mode === 'intercom' ? 1380 : 1520;
+      bp.Q.value = mode === 'intercom' ? 0.95 : 0.85;
+
+      const boost = ctx.createGain();
+      boost.gain.value = 1.45;
+
+      const delay = ctx.createDelay(0.4);
+      delay.delayTime.value = mode === 'intercom' ? 0.135 : 0.185;
+      const wetGain = ctx.createGain();
+      wetGain.gain.value = mode === 'intercom' ? 0.28 : 0.24;
+
+      src.connect(bp).connect(boost);
+      boost.connect(outGain);
+      boost.connect(delay).connect(wetGain).connect(outGain);
+    } else if (mode === 'telephone') {
+      // 真实 119 电话听筒语音频段（340Hz–3150Hz 带通 + 清晰度增益）
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 340;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3150;
+      const boost = ctx.createGain();
+      boost.gain.value = 1.18;
+      src.connect(hp).connect(lp).connect(boost).connect(outGain);
+    } else if (mode === 'muffled_door') {
+      // 隔着厚实木门呼救的真实低通闷声
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 740;
+      lp.Q.value = 0.85;
+      src.connect(lp).connect(outGain);
+    } else {
+      src.connect(outGain);
+    }
+
+    outGain.connect(ctx.destination);
+    this.activeVoiceSrc = src;
+    this.activeVoiceId = clipId;
+    this.activeVoiceOnEnd = callbacks?.onEnd ?? null;
+    src.onended = () => {
+      if (this.activeVoiceSrc === src) {
+        this.activeVoiceSrc = null;
+        this.activeVoiceId = null;
+        const endCb = this.activeVoiceOnEnd;
+        this.activeVoiceOnEnd = null;
+        endCb?.();
+      }
+    };
+    const durationSec = buf.duration / effectiveRate;
+    src.start(0);
+    callbacks?.onStart?.(durationSec);
+  }
+
   /**
-   * 播放情感中文角色配音，并通过真实物理声学滤镜（走廊广播回声/木门闷声/户外消防喇叭）塑造强沉浸临场感！
+   * 播放服务端动态生成的实时神经语音 WAV Base64（Qwen3-Omni-Flash 角色情感演播 / Qwen3-TTS-Flash）
+   */
+  public playDynamicWavBase64(
+    base64Wav: string,
+    mode: VoiceAcousticMode = 'direct',
+    volume = 0.98,
+    interrupt = true,
+    rateBoost = 1.08,
+    callbacks?: VoicePlaybackCallbacks
+  ): void {
+    if (this.muted || !base64Wav) {
+      callbacks?.onEnd?.();
+      return;
+    }
+    const ctx = this.ensureContext();
+    if (!ctx) {
+      callbacks?.onEnd?.();
+      return;
+    }
+
+    if (interrupt) {
+      this.stopVoice();
+    } else if (this.activeVoiceSrc) {
+      callbacks?.onEnd?.();
+      return;
+    }
+    const myGen = ++this.voicePlayGen;
+
+    try {
+      const bin = atob(base64Wav);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      void ctx
+        .decodeAudioData(bytes.buffer.slice(0))
+        .then((buf) => {
+          if (this.muted || !this.ctx || myGen !== this.voicePlayGen) return;
+          if (!interrupt && this.activeVoiceSrc) return;
+          this.routeVoiceSource(this.ctx, buf, mode, volume, null, rateBoost, callbacks);
+        })
+        .catch(() => {
+          if (myGen === this.voicePlayGen) callbacks?.onEnd?.();
+        });
+    } catch {
+      if (myGen === this.voicePlayGen) callbacks?.onEnd?.();
+    }
+  }
+
+  /**
+   * 播放情感中文角色配音，并通过真实物理声学滤镜（走廊广播回声/木门闷声/户外消防喇叭/电话听筒）塑造强沉浸临场感！
    */
   public playVoice(
     id: VoiceClipId,
@@ -202,60 +339,17 @@ export class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
+    if (interrupt) {
+      this.stopVoice();
+    } else if (this.activeVoiceSrc) {
+      return;
+    }
+    const myGen = ++this.voicePlayGen;
+
     void this.loadVoiceBuffer(ctx, id).then((buf) => {
-      if (!buf || this.muted || !this.ctx) return;
-      if (interrupt) {
-        this.stopVoice();
-      } else if (this.activeVoiceSrc) {
-        return;
-      }
-
-      const src = this.ctx.createBufferSource();
-      src.buffer = buf;
-      src.playbackRate.value = this.voiceRate;
-
-      const outGain = this.ctx.createGain();
-      outGain.gain.value = volume;
-
-      if (mode === 'intercom' || mode === 'megaphone') {
-        // 真实楼道应急广播/消防扩音喇叭物理带通 + 空间延迟回声！
-        const bp = this.ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = mode === 'intercom' ? 1380 : 1520;
-        bp.Q.value = mode === 'intercom' ? 0.95 : 0.85;
-
-        const boost = this.ctx.createGain();
-        boost.gain.value = 1.45;
-
-        const delay = this.ctx.createDelay(0.4);
-        delay.delayTime.value = mode === 'intercom' ? 0.135 : 0.185;
-        const wetGain = this.ctx.createGain();
-        wetGain.gain.value = mode === 'intercom' ? 0.28 : 0.24;
-
-        src.connect(bp).connect(boost);
-        boost.connect(outGain);
-        boost.connect(delay).connect(wetGain).connect(outGain);
-      } else if (mode === 'muffled_door') {
-        // 隔着厚实木门呼救的真实低通闷声
-        const lp = this.ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.value = 740;
-        lp.Q.value = 0.85;
-        src.connect(lp).connect(outGain);
-      } else {
-        src.connect(outGain);
-      }
-
-      outGain.connect(this.ctx.destination);
-      this.activeVoiceSrc = src;
-      this.activeVoiceId = id;
-      src.onended = () => {
-        if (this.activeVoiceSrc === src) {
-          this.activeVoiceSrc = null;
-          this.activeVoiceId = null;
-        }
-      };
-      src.start(0);
+      if (!buf || this.muted || !this.ctx || myGen !== this.voicePlayGen) return;
+      if (!interrupt && this.activeVoiceSrc) return;
+      this.routeVoiceSource(this.ctx, buf, mode, volume, id);
     });
   }
 
@@ -316,9 +410,18 @@ export class SoundEngine {
   private silenceAll(): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.fireGain?.gain.setTargetAtTime(0.0001, now, 0.06);
-    this.sprayGain?.gain.setTargetAtTime(0.0001, now, 0.05);
-    this.tinnitusGain?.gain.setTargetAtTime(0.0001, now, 0.08);
+    if (this.lastFireTarget !== 0.0001) {
+      this.lastFireTarget = 0.0001;
+      this.fireGain?.gain.setTargetAtTime(0.0001, now, 0.06);
+    }
+    if (this.lastSprayTarget !== 0.0001) {
+      this.lastSprayTarget = 0.0001;
+      this.sprayGain?.gain.setTargetAtTime(0.0001, now, 0.05);
+    }
+    if (this.lastTinnitusTarget !== 0.0001) {
+      this.lastTinnitusTarget = 0.0001;
+      this.tinnitusGain?.gain.setTargetAtTime(0.0001, now, 0.08);
+    }
   }
 
   public syncAmbience(params: {
@@ -330,6 +433,8 @@ export class SoundEngine {
     crouching: boolean;
     spraying: boolean;
     dt: number;
+    /** 侧边通话/AI 指令期间背景环境音压低倍率（默认 1.0，通话时 0.42 保留火场压迫感） */
+    volumeScale?: number;
   }): void {
     if (this.muted || !params.active) {
       this.silenceAll();
@@ -341,28 +446,37 @@ export class SoundEngine {
 
     const now = ctx.currentTime;
     const dt = Math.min(0.1, Math.max(0, params.dt));
+    const vs = Math.max(0.15, Math.min(1, params.volumeScale ?? 1));
 
-    // 1. 火焰近场空间轰鸣 + 真实噼啪木屑电瓶爆裂声
+    // 1. 火焰近场空间轰鸣 + 真实噼啪木屑电瓶爆裂声（仅目标增益明显变化时提交 AudioParam，避免 60Hz 冗余事件堆积）
     const fireProximity = Math.max(0, 1 - params.nearestFireDist / 13);
-    this.fireGain?.gain.setTargetAtTime(0.005 + fireProximity * fireProximity * 0.16, now, 0.08);
+    const nextFireGain = (0.005 + fireProximity * fireProximity * 0.16) * vs;
+    if (Math.abs(nextFireGain - this.lastFireTarget) > 0.003) {
+      this.lastFireTarget = nextFireGain;
+      this.fireGain?.gain.setTargetAtTime(nextFireGain, now, 0.08);
+    }
     if (fireProximity > 0.25) {
       this.crackleTimer -= dt;
       if (this.crackleTimer <= 0) {
         this.crackleTimer = 0.14 + Math.random() * 0.32;
-        this.playTone(1400 + Math.random() * 900, 320, 0.025, 'sawtooth', fireProximity * 0.035, 0);
+        this.playTone(1400 + Math.random() * 900, 320, 0.025, 'sawtooth', fireProximity * 0.035 * vs, 0);
       }
     }
 
-    // 2. 干粉灭火器喷射声
-    this.sprayGain?.gain.setTargetAtTime(params.spraying ? 0.14 : 0.0001, now, 0.04);
+    // 2. 干粉灭火器喷射声（状态变化时触发，零每帧 AudioParam 抖动）
+    const nextSprayGain = params.spraying ? 0.14 * vs : 0.0001;
+    if (Math.abs(nextSprayGain - this.lastSprayTarget) > 0.002) {
+      this.lastSprayTarget = nextSprayGain;
+      this.sprayGain?.gain.setTargetAtTime(nextSprayGain, now, 0.04);
+    }
 
     // 3. 楼道消防声光警报（克制压迫而不刺耳）
     if (params.alarmActive) {
       this.alarmTimer -= dt;
       if (this.alarmTimer <= 0) {
         this.alarmTimer = 2.6;
-        this.playTone(940, 1160, 0.15, 'sawtooth', 0.022, 0);
-        this.playTone(940, 1160, 0.15, 'sawtooth', 0.02, 0.22);
+        this.playTone(940, 1160, 0.15, 'sawtooth', 0.022 * vs, 0);
+        this.playTone(940, 1160, 0.15, 'sawtooth', 0.02 * vs, 0.22);
       }
     }
 
@@ -373,12 +487,15 @@ export class SoundEngine {
       if (this.heartTimer <= 0) {
         this.heartTimer = rate;
         const lowBoost = params.oxygen < 36 ? 1.45 : 1.0;
-        this.playTone(72, 42, 0.09, 'sine', 0.085 * lowBoost, 0);
-        this.playTone(62, 38, 0.11, 'sine', 0.065 * lowBoost, 0.14);
+        this.playTone(72, 42, 0.09, 'sine', 0.085 * lowBoost * vs, 0);
+        this.playTone(62, 38, 0.11, 'sine', 0.065 * lowBoost * vs, 0.14);
       }
     }
-    const tinVol = params.oxygen < 42 ? Math.pow((42 - params.oxygen) / 42, 1.4) * 0.024 : 0.0001;
-    this.tinnitusGain?.gain.setTargetAtTime(tinVol, now, 0.12);
+    const tinVol = params.oxygen < 42 ? Math.pow((42 - params.oxygen) / 42, 1.4) * 0.024 * vs : 0.0001;
+    if (Math.abs(tinVol - this.lastTinnitusTarget) > 0.0008) {
+      this.lastTinnitusTarget = tinVol;
+      this.tinnitusGain?.gain.setTargetAtTime(tinVol, now, 0.12);
+    }
 
     // 5. 脚步声
     if (params.movingSpeed > 0.5) {
@@ -472,15 +589,9 @@ export class SoundEngine {
     this.playTone(980, 740, 0.25, 'sine', 0.08, 0.26);
   }
 
-  public playWakeRoommate(variant: 'need_towel' | 'ready' | 'hot' = 'need_towel'): void {
+  public playWakeRoommate(): void {
+    // 仅播放拍醒动作提示音；舍友林远人声统一交由实时 AI 急喊（Qwen3-Omni-Flash Ryan）单声线输出，杜绝与旧静态 MP3 撞音重复！
     this.playTone(440, 620, 0.1, 'triangle', 0.06, 0);
-    const clip: VoiceClipId =
-      variant === 'hot'
-        ? 'roommate_wake_hot'
-        : variant === 'ready'
-          ? 'roommate_wake_ready'
-          : 'roommate_wake';
-    this.playVoice(clip, 'direct', 0.95, true);
   }
 
   public playDoorClose(): void {
@@ -572,6 +683,24 @@ export class SoundEngine {
   public playCctvStatic(): void {
     this.playTone(2400, 140, 0.14, 'sawtooth', 0.085, 0);
     this.playTone(880, 60, 0.2, 'square', 0.06, 0.06);
+  }
+
+  /** 2.39:1 电影级消防科普短片开场：IMAX 低频史诗重击（Sub-Bass Drop）+ 冷峻警示泛音 */
+  public playCinemaBoom(): void {
+    this.playTone(58, 24, 1.45, 'sine', 0.2, 0);
+    this.playTone(116, 48, 0.85, 'triangle', 0.11, 0.02);
+    this.playTone(523.25, 493.88, 1.15, 'sine', 0.032, 0.16);
+  }
+
+  /** 字符串科普片头：干脆的终端字符解码咔哒脉冲 */
+  public playKineticTick(): void {
+    this.playTone(1320, 880, 0.022, 'square', 0.024, 0);
+  }
+
+  /** 字符串科普片头：章节转场低沉数据脉冲 */
+  public playDataPulse(accent = false): void {
+    this.playTone(accent ? 220 : 148, accent ? 110 : 74, 0.26, 'triangle', 0.08, 0);
+    this.playTone(accent ? 880 : 660, accent ? 660 : 520, 0.12, 'sine', 0.04, 0.03);
   }
 
   public playPhoneVibrate(): void {

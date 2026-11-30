@@ -48,7 +48,7 @@ describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-
     // 拿着灭火器对着失控大火持续喷 2 秒：无法扑灭且记录恋战失误
     s.player = {
       ...s.player,
-      x: 6.0,
+      x: 13.0,
       z: -0.1,
       yaw: -Math.PI / 2,
       hasExtinguisher: true,
@@ -96,7 +96,7 @@ describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-
     let s = createInitialState('corridor_escape');
     s.breakerCut = true;
     const before = s.fires[0].intensity;
-    s.player = { ...s.player, x: 6.1, z: 0.2, yaw: Math.PI };
+    s.player = { ...s.player, x: 10.8, z: 0.2, yaw: Math.PI };
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(s.waterShocked).toBe(0);
     expect(s.player.health).toBe(100);
@@ -120,7 +120,7 @@ describe('Redesign Teaching Mechanics: Anytime 119, Fire Escalation, Retreat-to-
     expect(west.isHot).toBe(false);
     expect(Boolean(west.blockedByClutter)).toBe(false);
     sBig.fires[0].outOfControl = true;
-    sBig.player = { ...sBig.player, x: -13.9, z: -0.1, yaw: Math.PI / 2, crouching: true };
+    sBig.player = { ...sBig.player, x: -24.7, z: -0.1, yaw: Math.PI / 2, crouching: true };
     sBig = step(sBig, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     sBig = step(sBig, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     for (let i = 0; i < 240 && !sBig.finished; i++) {

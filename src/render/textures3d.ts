@@ -40,8 +40,8 @@ export function loadRealPbrTextures(onProgress?: (pct: number) => void): PbrMate
   };
 
   return {
-    floorDiff: loadTex('floor_diff.webp', 14, 7, true),
-    floorNor: loadTex('floor_nor.webp', 14, 7, false),
+    floorDiff: loadTex('floor_diff.webp', 24, 7, true),
+    floorNor: loadTex('floor_nor.webp', 24, 7, false),
     wallDiff: loadTex('wall_diff.webp', 6, 1.5, true),
     wallNor: loadTex('wall_nor.webp', 6, 1.5, false),
     woodDiff: loadTex('wood_diff.webp', 1, 1.5, true),
@@ -374,6 +374,120 @@ export function createFirePlateTexture(): THREE.CanvasTexture {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 程序化生成走廊/寝室地面粗糙度贴图与微凹凸贴图（遵循 web-3d-cinematic-polish 规范）：
+ * - 瓷砖缝隙高粗糙哑光（0.92），瓷砖表面半光釉面 + 局部打蜡/微湿反射差异（0.24–0.44），
+ *   让火光、红色警闪灯、安全出口绿光与手机手电在地面拉出真实电影级高光倒影！
+ */
+export function createFloorRoughnessAndBumpMaps(): {
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  rCtx.fillStyle = 'rgb(236, 236, 236)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(38, 38, 38)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const tiles = 4;
+  const step = size / tiles;
+  const grout = 6;
+  for (let ty = 0; ty < tiles; ty++) {
+    for (let tx = 0; tx < tiles; tx++) {
+      const seed = Math.sin(tx * 17.3 + ty * 31.7) * 43758.5453;
+      const frac = seed - Math.floor(seed);
+      const baseRough = Math.round(64 + frac * 42);
+      rCtx.fillStyle = `rgb(${baseRough}, ${baseRough}, ${baseRough})`;
+      rCtx.fillRect(tx * step + grout / 2, ty * step + grout / 2, step - grout, step - grout);
+
+      const baseBump = Math.round(205 + (frac - 0.5) * 26);
+      bCtx.fillStyle = `rgb(${baseBump}, ${baseBump}, ${baseBump})`;
+      bCtx.fillRect(tx * step + grout / 2, ty * step + grout / 2, step - grout, step - grout);
+    }
+  }
+
+  for (let i = 0; i < 24; i++) {
+    const px = (i * 97 + 41) % size;
+    const py = (i * 151 + 29) % size;
+    const rad = 36 + (i % 5) * 26;
+    const isGlossy = i % 3 !== 0;
+    const grad = rCtx.createRadialGradient(px, py, 4, px, py, rad);
+    grad.addColorStop(0, isGlossy ? 'rgba(32, 32, 32, 0.58)' : 'rgba(198, 198, 198, 0.3)');
+    grad.addColorStop(1, 'rgba(128, 128, 128, 0)');
+    rCtx.fillStyle = grad;
+    rCtx.beginPath();
+    rCtx.arc(px, py, rad, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  const roughnessMap = new THREE.CanvasTexture(rCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(24, 7);
+  roughnessMap.anisotropy = 4;
+  roughnessMap.needsUpdate = true;
+
+  const bumpMap = new THREE.CanvasTexture(bCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(24, 7);
+  bumpMap.anisotropy = 4;
+  bumpMap.needsUpdate = true;
+
+  return { roughnessMap, bumpMap };
+}
+
+/** 室外夜间微湿广场粗糙度贴图（消防车红蓝警灯与路灯在微湿路面拉出真实镜面光斑！） */
+export function createWetQuadRoughnessMap(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = 'rgb(218, 218, 218)';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 18; i++) {
+    const px = (i * 67 + 23) % size;
+    const py = (i * 113 + 37) % size;
+    const rx = 28 + (i % 4) * 18;
+    const ry = 20 + (i % 3) * 14;
+    const grad = ctx.createRadialGradient(px, py, 2, px, py, rx);
+    grad.addColorStop(0, 'rgba(30, 30, 30, 0.85)');
+    grad.addColorStop(0.6, 'rgba(72, 72, 72, 0.45)');
+    grad.addColorStop(1, 'rgba(218, 218, 218, 0)');
+    ctx.fillStyle = grad;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(1, ry / rx);
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 4);
   tex.needsUpdate = true;
   return tex;
 }

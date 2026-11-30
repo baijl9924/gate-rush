@@ -9,6 +9,7 @@ import {
   ELECTRICAL_LIVE_REGROW_RATE,
   ELEVATOR_TRAP_O2_PENALTY,
   ELEVATOR_TRAP_TIME_PENALTY,
+  ESCAPE_WIN_X,
   EXTINGUISHER_CONE_COS,
   EXTINGUISHER_DRAIN_PER_SEC,
   EXTINGUISHER_MAX_AMMO,
@@ -39,6 +40,7 @@ import {
   SMOKE_STAND_RAMP_SEC,
   SPRINT_SMOKE_O2_MULTIPLIER,
   SPRINT_SPEED,
+  STAIR_ENTER_X,
   STAND_EYE_Y,
   TIME_LIMIT_SEC,
   WALK_SPEED,
@@ -51,12 +53,14 @@ import { nextRandomInt, normalizeSeed } from './prng';
 import {
   AimedFireInfo,
   Call119Quality,
+  CompanionTask,
   DecisionRecord,
   DoorState,
   EscapeInput,
   FireState,
   FocusedTarget,
   MysteryVariant,
+  RoommateCrisisType,
   SimEvent,
   SimState,
 } from './types';
@@ -86,13 +90,13 @@ function buildMysteryLayout(seed: number): {
   const roll = nextRandomInt(seed, 0, 4);
   const outageRoll = nextRandomInt(roll.nextState, 8, 20);
   const corridorExtras: InteractableSpec[] = [
-    { id: 'roommate_402', kind: 'roommate', label: '下铺熟睡室友（快叫醒！）', x: -2.4, z: 5.4, y: 0.72 },
-    { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.1, z: 4.0, y: 0.95 },
-    { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -3.2, z: -2.25, y: 1.35 },
-    { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 4.6, z: -2.15, y: 0.6 },
-    { id: 'breaker_hall', kind: 'breaker_box', label: '4F 走廊配电总闸箱', x: 6.3, z: -2.25, y: 1.35 },
-    { id: 'water_hall', kind: 'water_bucket', label: '走廊接水盆（切勿直接泼带电火！）', x: 6.1, z: 1.45, y: 0.35 },
-    { id: 'neighbor_403', kind: 'neighbor_403', label: '403 寝室门（室内拍门求救！）', x: 7.5, z: 1.9, y: 1.2 },
+    { id: 'roommate_402', kind: 'roommate', label: '下铺熟睡室友（快叫醒！）', x: -3.1, z: 5.4, y: 0.72 },
+    { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾', x: 3.85, z: 4.0, y: 0.95 },
+    { id: 'alarm_hall', kind: 'alarm_box', label: '手动火灾报警按钮', x: -4.6, z: -2.25, y: 1.35 },
+    { id: 'ext_hall', kind: 'extinguisher', label: '干粉灭火器（走廊消防箱）', x: 6.2, z: -2.15, y: 0.6 },
+    { id: 'breaker_hall', kind: 'breaker_box', label: '4F 走廊配电总闸箱', x: 10.4, z: -2.25, y: 1.35 },
+    { id: 'water_hall', kind: 'water_bucket', label: '走廊接水盆（切勿直接泼带电火！）', x: 10.8, z: 1.45, y: 0.35 },
+    { id: 'neighbor_403', kind: 'neighbor_403', label: '403 寝室门（室内拍门求救！）', x: 12.8, z: 1.9, y: 1.2 },
     { id: 'window_402', kind: 'balcony_window', label: '402 阳台透气窗', x: 0, z: 9.5, y: 1.3 },
   ];
 
@@ -108,11 +112,11 @@ function buildMysteryLayout(seed: number): {
       doors: [
         { id: 'door_402', label: '402 宿舍门', x: 0, z: 2.2, width: 1.7, axis: 'x', isHot: false, hotTempC: 27, role: 'dorm' },
         { id: 'door_elevator', label: '宿舍楼电梯', x: 0, z: -2.4, width: 2.2, axis: 'x', isHot: false, hotTempC: 33, role: 'elevator' },
-        { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 25, role: 'east_exit' },
-        { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit', blockedByClutter: true },
+        { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 26.0, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 25, role: 'east_exit' },
+        { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -26.0, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit', blockedByClutter: true },
       ],
       fires: [
-        { id: 'fire_mystery_east', label: '违规充电电瓶初起火', x: 9.2, z: -0.1, radius: 2.35, intensity: 0.52, extinguishable: true, electrical: true },
+        { id: 'fire_mystery_east', label: '违规充电电瓶初起火', x: 16.2, z: -0.1, radius: 2.35, intensity: 0.52, extinguishable: true, electrical: true },
       ],
       interactables: corridorExtras,
     };
@@ -127,12 +131,12 @@ function buildMysteryLayout(seed: number): {
       doors: [
         { id: 'door_402', label: '402 宿舍门', x: 0, z: 2.2, width: 1.7, axis: 'x', isHot: false, hotTempC: 30, role: 'dorm' },
         { id: 'door_elevator', label: '宿舍楼电梯', x: 0, z: -2.4, width: 2.2, axis: 'x', isHot: false, hotTempC: 39, role: 'elevator' },
-        { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 15.2, z: -0.1, width: 1.8, axis: 'z', isHot: true, hotTempC: 93, role: 'east_exit' },
-        { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit' },
+        { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 26.0, z: -0.1, width: 1.8, axis: 'z', isHot: true, hotTempC: 93, role: 'east_exit' },
+        { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -26.0, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 26, role: 'west_exit' },
       ],
       fires: [
-        { id: 'fire_mystery_west', label: '走廊杂物起火点', x: -9.0, z: -0.2, radius: 1.9, intensity: 0.45, extinguishable: true },
-        { id: 'fire_mystery_east_edge', label: '东侧漫延火舌', x: 12.5, z: 0.85, radius: 1.4, intensity: 0.6, extinguishable: true },
+        { id: 'fire_mystery_west', label: '走廊杂物起火点', x: -15.5, z: -0.2, radius: 1.9, intensity: 0.45, extinguishable: true },
+        { id: 'fire_mystery_east_edge', label: '东侧漫延火舌', x: 21.5, z: 0.85, radius: 1.4, intensity: 0.6, extinguishable: true },
       ],
       interactables: corridorExtras,
     };
@@ -148,11 +152,11 @@ function buildMysteryLayout(seed: number): {
       doors: [
         { id: 'door_402', label: '402 宿舍门', x: 0, z: 2.2, width: 1.7, axis: 'x', isHot: false, hotTempC: 31, role: 'dorm' },
         { id: 'door_elevator', label: '宿舍楼电梯', x: 0, z: -2.4, width: 2.2, axis: 'x', isHot: false, hotTempC: 40, role: 'elevator' },
-        { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 29, role: 'east_exit' },
-        { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 25, role: 'west_exit' },
+        { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 26.0, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 29, role: 'east_exit' },
+        { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -26.0, z: -0.1, width: 1.8, axis: 'z', isHot: false, hotTempC: 25, role: 'west_exit' },
       ],
       fires: [
-        { id: 'fire_mystery_big', label: '多辆电瓶车连环燃烧', x: 9.2, z: -0.1, radius: 2.35, intensity: 0.84, extinguishable: true, electrical: true },
+        { id: 'fire_mystery_big', label: '多辆电瓶车连环燃烧', x: 16.2, z: -0.1, radius: 2.35, intensity: 0.84, extinguishable: true, electrical: true },
       ],
       interactables: corridorExtras,
     };
@@ -166,15 +170,15 @@ function buildMysteryLayout(seed: number): {
     doors: [
       { id: 'door_402', label: '402 宿舍门', x: 0, z: 2.2, width: 1.7, axis: 'x', isHot: true, hotTempC: 95, role: 'dorm' },
       { id: 'door_elevator', label: '宿舍楼电梯', x: 0, z: -2.4, width: 2.2, axis: 'x', isHot: true, hotTempC: 88, role: 'elevator' },
-      { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 15.2, z: -0.1, width: 1.8, axis: 'z', isHot: true, hotTempC: 92, role: 'east_exit' },
-      { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -15.2, z: -0.1, width: 1.8, axis: 'z', isHot: true, hotTempC: 90, role: 'west_exit' },
+      { id: 'door_east_exit', label: '东侧安全疏散楼梯', x: 26.0, z: -0.1, width: 1.8, axis: 'z', isHot: true, hotTempC: 92, role: 'east_exit' },
+      { id: 'door_west_exit', label: '西侧防烟疏散楼梯', x: -26.0, z: -0.1, width: 1.8, axis: 'z', isHot: true, hotTempC: 90, role: 'west_exit' },
     ],
     fires: [
       { id: 'fire_mystery_outside', label: '门外走廊全面猛烈燃烧', x: 0, z: -0.2, radius: 2.6, intensity: 1.0, extinguishable: false },
     ],
     interactables: [
-      { id: 'roommate_402', kind: 'roommate', label: '下铺熟睡室友（快叫醒！）', x: -2.4, z: 5.4, y: 0.72 },
-      { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾与床单', x: 3.1, z: 4.0, y: 0.95 },
+      { id: 'roommate_402', kind: 'roommate', label: '下铺熟睡室友（快叫醒！）', x: -3.1, z: 5.4, y: 0.72 },
+      { id: 'sink_402', kind: 'sink_towel', label: '洗手台 · 浸湿毛巾与床单', x: 3.85, z: 4.0, y: 0.95 },
       { id: 'window_402', kind: 'balcony_window', label: '402 阳台上风口 · 开窗呼救 119', x: 0, z: 9.5, y: 1.3 },
     ],
   };
@@ -229,6 +233,10 @@ export function createInitialState(
     roommateStairwellVoiced: false,
     roommateLowO2Warned: false,
     roommateCriticalO2Warned: false,
+    roommateCrisisTriggered: false,
+    activeRoommateCrisis: null,
+    roommatePersuadedCount: 0,
+    roommateTasksCompleted: 0,
     enteredStairwell: false,
     waterShocked: 0,
     closedDoorBehind: false,
@@ -274,12 +282,14 @@ export function createInitialState(
     },
     companion: {
       active: false,
-      x: -2.1,
+      x: -2.9,
       z: 5.4,
       yaw: 0,
       crouching: false,
       callout: null,
       calloutTtl: 0,
+      task: 'follow',
+      taskLabel: null,
     },
     fallingHazard: null,
     doors: doorsSpec.map((d) => ({
@@ -350,12 +360,15 @@ function pushToast(
 
 function recordDecision(state: SimState, rec: Omit<DecisionRecord, 'timeSec'>): void {
   if (state.decisions.some((d) => d.id === rec.id)) return;
-  state.decisions.push({
-    ...rec,
-    timeSec: Number(state.elapsedSec.toFixed(1)),
-    x: rec.x ?? Number(state.player.x.toFixed(2)),
-    z: rec.z ?? Number(state.player.z.toFixed(2)),
-  });
+  state.decisions = [
+    ...state.decisions,
+    {
+      ...rec,
+      timeSec: Number(state.elapsedSec.toFixed(1)),
+      x: rec.x ?? Number(state.player.x.toFixed(2)),
+      z: rec.z ?? Number(state.player.z.toFixed(2)),
+    },
+  ];
 }
 
 function pushCompanionCallout(state: SimState, text: string, ttl = 3.4, urgent = false): void {
@@ -366,16 +379,19 @@ function pushCompanionCallout(state: SimState, text: string, ttl = 3.4, urgent =
 
 function appendTelemetryPoint(state: SimState): void {
   const p = state.player;
-  state.telemetry.push({
-    t: Number(state.elapsedSec.toFixed(2)),
-    x: Number(p.x.toFixed(2)),
-    z: Number(p.z.toFixed(2)),
-    crouching: p.crouching,
-    inSmoke: p.inSmoke,
-    o2: Math.round(p.oxygen),
-    hp: Math.round(p.health),
-    smokeY: Number(state.smokeCeilingY.toFixed(2)),
-  });
+  state.telemetry = [
+    ...state.telemetry,
+    {
+      t: Number(state.elapsedSec.toFixed(2)),
+      x: Number(p.x.toFixed(2)),
+      z: Number(p.z.toFixed(2)),
+      crouching: p.crouching,
+      inSmoke: p.inSmoke,
+      o2: Math.round(p.oxygen),
+      hp: Math.round(p.health),
+      smokeY: Number(state.smokeCeilingY.toFixed(2)),
+    },
+  ];
 }
 
 /** 是否有任何火点已经失控（灭火器无效） */
@@ -397,6 +413,254 @@ export function canSealDormFromInside(state: SimState, d: DoorState): boolean {
 function fireGrowthRate(state: SimState, f: FireState): number {
   if (f.electrical) return state.breakerCut ? FIRE_GROWTH_CUT : FIRE_GROWTH_LIVE;
   return FIRE_GROWTH_NORMAL;
+}
+
+const COMPANION_TASK_LABELS: Record<CompanionTask, string> = {
+  follow: '低姿紧跟你撤离',
+  wet_towel: '冲去洗手台浸湿毛巾',
+  cut_breaker: '去北墙拉断配电总闸',
+  pull_alarm: '去按走廊手动火警按钮',
+  warn_403: '去敲 403 门提醒邻居',
+  seal_door: '回 402 关紧房门封门缝',
+  open_balcony: '去南阳台开窗呼救示意',
+  stay_safe: '原地低姿戒备待命',
+};
+
+const CRISIS_LABELS: Record<RoommateCrisisType, { title: string; detail: string }> = {
+  elevator: {
+    title: '用消防常识劝住惊慌室友（拒绝火场乘电梯）',
+    detail: '及时讲清火灾中电梯易断电困梯且竖井会倒灌浓烟，稳住室友改走安全疏散楼梯。',
+  },
+  water_electric: {
+    title: '用消防常识劝住惊慌室友（制止未断电泼水）',
+    detail: '及时拦住室友拿水泼带电电瓶车，讲清触电风险并指挥先拉总闸断电或改道撤离。',
+  },
+  jump_balcony: {
+    title: '用消防常识劝住惊慌室友（制止盲目跳楼/爬窗）',
+    detail: '及时稳住恐慌室友放弃四楼危险攀爬，改为紧闭房门湿巾封缝、报警并在阳台待援。',
+  },
+};
+
+function handleRoommateOrder(
+  state: SimState,
+  order: NonNullable<EscapeInput['roommateOrder']>,
+  events: SimEvent[]
+): void {
+  const c = state.companion;
+  const dormDoor = state.doors.find((d) => d.role === 'dorm');
+  const dormHot = Boolean(dormDoor?.tested && dormDoor.isHot);
+
+  if (order.persuadedCrisis) {
+    state.roommatePersuadedCount += 1;
+    state.activeRoommateCrisis = null;
+    const meta = CRISIS_LABELS[order.persuadedCrisis];
+    recordDecision(state, {
+      id: `persuade_roommate_${order.persuadedCrisis}`,
+      good: true,
+      title: meta.title,
+      detail: meta.detail,
+      x: c.x,
+      z: c.z,
+    });
+  }
+
+  let nextTask: CompanionTask = order.action;
+  // 安全硬约束：402 门外已知滚烫时绝不让室友冲出走廊
+  if (dormHot && (nextTask === 'cut_breaker' || nextTask === 'pull_alarm' || nextTask === 'warn_403')) {
+    nextTask = dormDoor?.sealedWithWetTowel ? 'open_balcony' : 'seal_door';
+  }
+
+  c.task = nextTask;
+  c.taskLabel = nextTask === 'follow' ? null : COMPANION_TASK_LABELS[nextTask];
+  const replyText = order.replyText?.trim();
+  if (replyText) {
+    c.callout = `室友林远：“${replyText}”`;
+    c.calloutTtl = 4.2;
+  }
+  pushToast(
+    state,
+    `AI 舍友已响应：${COMPANION_TASK_LABELS[nextTask]}`,
+    'cyan',
+    replyText || '观察 3D 室友实时协作执行你的分工指令',
+    3.6
+  );
+  events.push({ type: 'roommate_task_done', x: c.x, y: 1.1, z: c.z, label: COMPANION_TASK_LABELS[nextTask] });
+}
+
+function getCompanionTaskTarget(
+  state: SimState,
+  task: CompanionTask
+): { x: number; z: number; alreadyDone: boolean } | null {
+  const dormDoor = state.doors.find((d) => d.role === 'dorm');
+  if (task === 'wet_towel') {
+    const sink = state.interactables.find((i) => i.kind === 'sink_towel');
+    if (!sink || state.player.hasWetTowel) return { x: 2.6, z: 4.0, alreadyDone: true };
+    return { x: 2.55, z: 4.0, alreadyDone: false };
+  }
+  if (task === 'cut_breaker') {
+    const br = state.interactables.find((i) => i.kind === 'breaker_box');
+    if (!br || state.breakerCut) return { x: 6.3, z: -1.6, alreadyDone: true };
+    return { x: br.x, z: -1.55, alreadyDone: false };
+  }
+  if (task === 'pull_alarm') {
+    const al = state.interactables.find((i) => i.kind === 'alarm_box');
+    if (!al || al.used) return { x: -3.2, z: -1.6, alreadyDone: true };
+    return { x: al.x, z: -1.55, alreadyDone: false };
+  }
+  if (task === 'warn_403') {
+    const nb = state.interactables.find((i) => i.kind === 'neighbor_403');
+    if (!nb || state.neighborWarned) return { x: 7.5, z: 1.35, alreadyDone: true };
+    return { x: nb.x, z: 1.3, alreadyDone: false };
+  }
+  if (task === 'seal_door') {
+    if (dormDoor?.sealedWithWetTowel) return { x: 0, z: 3.1, alreadyDone: true };
+    return { x: 0, z: 3.05, alreadyDone: false };
+  }
+  if (task === 'open_balcony') {
+    if (state.balconyWindowOpen) return { x: 0, z: 8.6, alreadyDone: true };
+    return { x: 0, z: 8.6, alreadyDone: false };
+  }
+  return null;
+}
+
+function executeCompanionTaskArrival(state: SimState, task: CompanionTask, events: SimEvent[]): void {
+  const c = state.companion;
+  const p = state.player;
+  const dormDoor = state.doors.find((d) => d.role === 'dorm');
+
+  if (task === 'wet_towel') {
+    const sink = state.interactables.find((i) => i.kind === 'sink_towel');
+    if (sink) sink.used = true;
+    p.hasWetTowel = true;
+    state.roommateTasksCompleted += 1;
+    recordDecision(state, {
+      id: 'wet_towel',
+      good: true,
+      title: '分工让 AI 舍友浸湿毛巾递给你',
+      detail: '高效分工协作，湿毛巾已备好捂口鼻，配合低姿过滤高温烟尘。',
+      x: c.x,
+      z: c.z,
+    });
+    pushToast(state, 'AI 舍友已备好湿毛巾递给你！', 'emerald', '配合弯腰低姿（C）避烟', 3.4);
+    c.callout = '室友林远：“毛巾浸湿了，给你一条！咱们赶紧判断路线！”';
+    c.calloutTtl = 3.8;
+    events.push({ type: 'wet_towel', x: c.x, y: 1.0, z: c.z, label: 'AI 舍友备好湿毛巾' });
+    events.push({ type: 'roommate_task_done', x: c.x, y: 1.1, z: c.z, label: '湿毛巾完成' });
+  } else if (task === 'cut_breaker') {
+    const br = state.interactables.find((i) => i.kind === 'breaker_box');
+    if (br) br.used = true;
+    state.breakerCut = true;
+    state.powerOut = true;
+    p.flashlightOn = true;
+    state.roommateTasksCompleted += 1;
+    recordDecision(state, {
+      id: 'cut_breaker',
+      good: true,
+      title: '分工让 AI 舍友拉断 4F 配电箱总闸',
+      detail: '室友迅速切断走廊带电起火供电，显著放缓火势蔓延并消除触电隐患。',
+      x: c.x,
+      z: c.z,
+    });
+    pushToast(state, 'AI 舍友已拉断 4F 配电总闸！', 'emerald', '手机手电已自动点亮，火势蔓延显著放缓', 3.6);
+    c.callout = '室友林远：“总闸拉断了！电火花停了，火小就快灭、火大快撤！”';
+    c.calloutTtl = 3.8;
+    events.push({ type: 'breaker_cut', x: c.x, y: 1.35, z: c.z, label: 'AI 舍友切断总闸' });
+    events.push({ type: 'roommate_task_done', x: c.x, y: 1.1, z: c.z, label: '断闸完成' });
+  } else if (task === 'pull_alarm') {
+    const al = state.interactables.find((i) => i.kind === 'alarm_box');
+    if (al) al.used = true;
+    state.alarmActive = true;
+    state.roommateTasksCompleted += 1;
+    recordDecision(state, {
+      id: 'manual_alarm',
+      good: true,
+      title: '分工让 AI 舍友拉响走廊手动火警按钮',
+      detail: '触发全楼消防声光联动警报，提醒整栋宿舍尽快疏散。',
+      x: c.x,
+      z: c.z,
+    });
+    pushToast(state, 'AI 舍友已拍响全楼手动火警！', 'emerald', undefined, 3.2);
+    c.callout = '室友林远：“手动火警按响了！整层楼都能听见，我跟紧你！”';
+    c.calloutTtl = 3.6;
+    events.push({ type: 'alarm_pull', x: c.x, y: 1.35, z: c.z, label: 'AI 舍友触发手动火警' });
+    events.push({ type: 'roommate_task_done', x: c.x, y: 1.1, z: c.z, label: '报警完成' });
+  } else if (task === 'warn_403') {
+    const nb = state.interactables.find((i) => i.kind === 'neighbor_403');
+    if (nb) nb.used = true;
+    state.neighborWarned = true;
+    state.roommateTasksCompleted += 1;
+    recordDecision(state, {
+      id: 'warn_neighbor_403',
+      good: true,
+      title: '分工让 AI 舍友敲门提醒 403 室友',
+      detail: '室友及时隔门稳住 403 隔壁寝室，避免盲目冲入浓烟火场。',
+      x: c.x,
+      z: c.z,
+    });
+    pushToast(state, 'AI 舍友已提醒 403 邻居防烟避险！', 'emerald', undefined, 3.2);
+    c.callout = '室友林远：“403 的哥们听见了！让他们先封门缝打 119！”';
+    c.calloutTtl = 3.6;
+    events.push({ type: 'neighbor_warned', x: c.x, y: 1.2, z: c.z, label: 'AI 舍友提醒 403' });
+    events.push({ type: 'roommate_task_done', x: c.x, y: 1.1, z: c.z, label: '403 提醒完成' });
+  } else if (task === 'seal_door' && dormDoor) {
+    if (p.z <= 2.15) {
+      c.callout = '室友林远：“我已在 402 门内备好湿毛巾等你，快退回屋里一起关门封缝！”';
+      c.calloutTtl = 4.0;
+      pushToast(state, 'AI 舍友已在 402 门内备好湿毛巾等你', 'cyan', '退回 402 室内关门即可完成封缝待援', 3.4);
+      c.task = 'stay_safe';
+      c.taskLabel = '在 402 门内等你回屋封门';
+      return;
+    }
+    dormDoor.isOpen = false;
+    if (!p.hasWetTowel) {
+      const sink = state.interactables.find((i) => i.kind === 'sink_towel');
+      if (sink) sink.used = true;
+      p.hasWetTowel = true;
+    }
+    dormDoor.sealedWithWetTowel = true;
+    state.activeWinGoal = 'shelter_rescue';
+    state.retreatedInside = true;
+    state.roommateTasksCompleted += 1;
+    recordDecision(state, {
+      id: 'seal_door_gap',
+      good: true,
+      title: '分工让 AI 舍友关紧 402 房门并用湿毛巾封堵门缝',
+      detail: '室友迅速阻断门缝渗烟，保住室内净气层，为固守待援争取时间。',
+      x: dormDoor.x,
+      z: dormDoor.z,
+    });
+    pushToast(
+      state,
+      'AI 舍友已关门并用湿毛巾封堵 402 门缝！',
+      'emerald',
+      state.called119 ? '去南阳台开窗挥手电等消防云梯' : '按 G 拨打 119 报清位置，再去阳台呼救',
+      4.0
+    );
+    c.callout = '室友林远：“402 门缝用湿毛巾堵死了！咱们快去南阳台开窗示意！”';
+    c.calloutTtl = 4.0;
+    events.push({ type: 'door_seal', x: dormDoor.x, y: 0.4, z: dormDoor.z, label: 'AI 舍友封门完成' });
+    events.push({ type: 'roommate_task_done', x: c.x, y: 1.1, z: c.z, label: '封门完成' });
+    c.task = state.balconyWindowOpen ? 'follow' : 'open_balcony';
+    c.taskLabel = c.task === 'open_balcony' ? COMPANION_TASK_LABELS.open_balcony : null;
+    return;
+  } else if (task === 'open_balcony') {
+    state.balconyWindowOpen = true;
+    state.roommateTasksCompleted += 1;
+    pushToast(
+      state,
+      'AI 舍友已推开 402 阳台推拉窗，新鲜空气涌入！',
+      'emerald',
+      state.called119 ? '到阳台按 F 挥手电引导消防云梯' : '按 G 拨打 119 报清楼栋房号',
+      3.8
+    );
+    c.callout = '室友林远：“阳台窗拉开了，能喘气了！快挥手电让云梯看到咱们！”';
+    c.calloutTtl = 4.0;
+    events.push({ type: 'balcony_open', x: 0, y: 1.3, z: 9.5, label: 'AI 舍友推开阳台窗' });
+    events.push({ type: 'roommate_task_done', x: c.x, y: 1.1, z: c.z, label: '开窗完成' });
+  }
+
+  c.task = 'follow';
+  c.taskLabel = null;
 }
 
 /**
@@ -586,8 +850,8 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     doors: prev.doors.map((d) => ({ ...d })),
     fires: prev.fires.map((f) => ({ ...f })),
     interactables: prev.interactables.map((it) => ({ ...it })),
-    decisions: [...prev.decisions],
-    telemetry: [...prev.telemetry],
+    decisions: prev.decisions,
+    telemetry: prev.telemetry,
     toast: prev.toast ? { ...prev.toast, ttl: prev.toast.ttl - dt } : null,
     events,
   };
@@ -607,6 +871,11 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
   // -1. 掏手机拨打 119（任何时刻可用；UI 选完报警内容后传入）
   if (input.call119) {
     handleCall119(state, input.call119, events);
+  }
+
+  // -0.5 AI 舍友危机劝阻 / 自然语言协作分工指令
+  if (input.roommateOrder && state.companion.active) {
+    handleRoommateOrder(state, input.roommateOrder, events);
   }
 
   // 0. 突发火场跳闸断电事件 + 手机手电筒开关 (L)
@@ -681,36 +950,105 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     !state.neighborWarned &&
     state.interactables.some((it) => it.kind === 'neighbor_403' && !it.used) &&
     p.z < 2.0 &&
-    p.x > 2.8 &&
-    p.x < 10.5
+    p.x > 6.5 &&
+    p.x < 16.0
   ) {
     state.neighborPleaPlayed = true;
-    events.push({ type: 'neighbor_plea', x: 7.5, y: 1.4, z: 1.9, label: '403 隔门呼救！' });
+    events.push({ type: 'neighbor_plea', x: 12.8, y: 1.4, z: 1.9, label: '403 隔门呼救！' });
   }
 
-  // 2.5 活体 3D 室友 AI 跟随（带严格防穿身分离距 >= 0.92m）与情感角色语音！
+  // 2.5 活体 3D AI 室友协作执行分工任务 / 跟随（带严格防穿身分离距 >= 0.92m）与情感角色语音！
   if (state.companion.active) {
     const c = state.companion;
-    const dx = p.x - c.x;
-    const dz = p.z - c.z;
-    const dist = Math.hypot(dx, dz);
+    const dormDoorRef = state.doors.find((d) => d.role === 'dorm');
     c.crouching = p.crouching || c.z < 2.2;
-    if (dist > 1.65) {
-      const spd = Math.min(3.6, dist * 2.05);
-      const nx = c.x + (dx / dist) * spd * dt;
-      const nz = c.z + (dz / dist) * spd * dt;
-      const res = resolvePlayerMovement(nx, nz, PLAYER_RADIUS, state.doors, undefined, {
-        fires: state.fires,
-        interactables: state.interactables,
-      });
-      c.x = res.x;
-      c.z = res.z;
+
+    if (c.task !== 'follow' && c.task !== 'stay_safe') {
+      const target = getCompanionTaskTarget(state, c.task);
+      if (!target || target.alreadyDone) {
+        c.task = 'follow';
+        c.taskLabel = null;
+      } else {
+        // 跨房间路径点：402 (z > 2.2) 与走廊 (z <= 2.2) 之间先走门口 (0, 2.2)
+        const cInDorm = c.z > 2.2;
+        const tInDorm = target.z > 2.2;
+        let wpX = target.x;
+        let wpZ = target.z;
+        if (cInDorm !== tInDorm) {
+          if (dormDoorRef && !dormDoorRef.isOpen) {
+            if (dormDoorRef.isHot || dormDoorRef.sealedWithWetTowel) {
+              c.callout = '室友林远：“402 门不能开！我先留在屋里跟你一起固守！”';
+              c.calloutTtl = 3.6;
+              c.task = 'follow';
+              c.taskLabel = null;
+            } else if (Math.hypot(c.x - dormDoorRef.x, c.z - dormDoorRef.z) < 1.35) {
+              dormDoorRef.isOpen = true;
+            }
+          }
+          wpX = 0;
+          wpZ = tInDorm ? 2.85 : 1.55;
+        }
+
+        if (c.task !== 'follow') {
+          const tdx = wpX - c.x;
+          const tdz = wpZ - c.z;
+          const tDist = Math.hypot(tdx, tdz);
+          const goalDist = Math.hypot(target.x - c.x, target.z - c.z);
+
+          // 绝不让室友撞进熊熊大火
+          const blockedByFire = state.fires.some(
+            (f) => f.intensity > 0.2 && Math.hypot(c.x + (tdx / Math.max(0.01, tDist)) * 0.6 - f.x, c.z - f.z) < 1.85
+          );
+          if (blockedByFire) {
+            c.callout = '室友林远：“前面火太大过不去！我先退回你身边！”';
+            c.calloutTtl = 3.6;
+            c.task = 'follow';
+            c.taskLabel = null;
+          } else if (goalDist < 1.25 && cInDorm === tInDorm) {
+            executeCompanionTaskArrival(state, c.task, events);
+          } else if (tDist > 0.08) {
+            const spd = 4.35;
+            const nx = c.x + (tdx / tDist) * spd * dt;
+            const nz = c.z + (tdz / tDist) * spd * dt;
+            const res = resolvePlayerMovement(nx, nz, PLAYER_RADIUS, state.doors, undefined, {
+              fires: state.fires,
+              interactables: state.interactables,
+            });
+            c.x = res.x;
+            c.z = res.z;
+            c.yaw = Math.atan2(-tdx, -tdz);
+          }
+        }
+      }
+    } else if (c.task === 'follow') {
+      const dx = p.x - c.x;
+      const dz = p.z - c.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1.65) {
+        const spd = Math.min(4.85, dist * 2.35);
+        const nx = c.x + (dx / dist) * spd * dt;
+        const nz = c.z + (dz / dist) * spd * dt;
+        const res = resolvePlayerMovement(nx, nz, PLAYER_RADIUS, state.doors, undefined, {
+          fires: state.fires,
+          interactables: state.interactables,
+        });
+        c.x = res.x;
+        c.z = res.z;
+        c.yaw = Math.atan2(-(p.x - c.x), -(p.z - c.z));
+      }
+    } else {
+      // stay_safe：原地低姿朝向玩家戒备
       c.yaw = Math.atan2(-(p.x - c.x), -(p.z - c.z));
-    } else if (dist < 0.92) {
-      // 双向角色碰撞分离：优先让室友侧让；若室友抵住床铺/墙壁，则反向推回玩家，100% 杜绝穿身穿模！
-      const nxDir = dist > 0.001 ? dx / dist : 1;
-      const nzDir = dist > 0.001 ? dz / dist : 0;
-      const push = 0.92 - dist;
+    }
+
+    // 无论处于跟随还是分工模式，始终保持玩家与室友物理分离（100% 杜绝穿身穿模）
+    const sepDx = p.x - c.x;
+    const sepDz = p.z - c.z;
+    const sepDist = Math.hypot(sepDx, sepDz);
+    if (sepDist < 0.92) {
+      const nxDir = sepDist > 0.001 ? sepDx / sepDist : 1;
+      const nzDir = sepDist > 0.001 ? sepDz / sepDist : 0;
+      const push = 0.92 - sepDist;
       const cRes = resolvePlayerMovement(
         c.x - nxDir * push,
         c.z - nzDir * push,
@@ -739,6 +1077,37 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
         );
         p.x = pRes.x;
         p.z = pRes.z;
+      }
+    }
+
+    // 2.55 关键分岔口「AI 慌乱舍友突发冲动」（每局最多 1 次，触发以教代学劝阻！）
+    if (!state.roommateCrisisTriggered && !state.enteredStairwell) {
+      let triggeredCrisis: RoommateCrisisType | null = null;
+      if (dormDoorRef?.tested && dormDoorRef.isHot && p.z > 3.6 && !dormDoorRef.sealedWithWetTowel) {
+        triggeredCrisis = 'jump_balcony';
+      } else if (
+        p.z < 1.9 &&
+        p.x > 3.2 &&
+        p.x < 13.5 &&
+        !state.breakerCut &&
+        state.fires.some((f) => f.electrical && f.intensity > 0.2) &&
+        state.interactables.some((i) => i.kind === 'water_bucket' && !i.used)
+      ) {
+        triggeredCrisis = 'water_electric';
+      } else if (p.z < 1.85 && Math.abs(p.x) < 2.0 && state.elapsedSec > 8) {
+        triggeredCrisis = 'elevator';
+      }
+
+      if (triggeredCrisis) {
+        state.roommateCrisisTriggered = true;
+        state.activeRoommateCrisis = triggeredCrisis;
+        events.push({
+          type: 'roommate_crisis_prompt',
+          x: c.x,
+          y: 1.2,
+          z: c.z,
+          label: triggeredCrisis,
+        });
       }
     }
 
@@ -790,14 +1159,14 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       !state.breakerCut &&
       !state.roommateBreakerVoiced &&
       p.z < 2.0 &&
-      p.x > 2.2 &&
-      p.x < 7.5 &&
+      p.x > 5.0 &&
+      p.x < 14.0 &&
       state.fires.some((f) => f.electrical && f.intensity > 0.2)
     ) {
       state.roommateBreakerVoiced = true;
-      pushCompanionCallout(state, '室友：“那是带电电瓶火！千万别泼水，先去北墙拉总闸！”', 3.8);
-      events.push({ type: 'roommate_breaker_cue', x: c.x, y: 1.1, z: c.z, label: '室友提醒断闸防触电' });
-    } else if (!state.neighborWarned && p.z < 2.0 && p.x > 4.2 && p.x < 8.5) {
+      pushCompanionCallout(state, '室友林远：“走廊那盆水能不能直接泼电瓶啊？！还是先拉墙上那个电闸？！”', 3.8);
+      events.push({ type: 'roommate_breaker_cue', x: c.x, y: 1.1, z: c.z, label: '室友慌乱提议' });
+    } else if (!state.neighborWarned && p.z < 2.0 && p.x > 8.5 && p.x < 15.0) {
       pushCompanionCallout(state, '室友：“听见没？403 里面在拍门求救！”', 3.0);
     }
   }
@@ -807,15 +1176,15 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
     !state.fallingHazard &&
     state.activeWinGoal === 'reach_exit' &&
     p.z < 1.8 &&
-    Math.abs(p.x) > 1.8 &&
-    Math.abs(p.x) < 9.5
+    Math.abs(p.x) > 2.2 &&
+    Math.abs(p.x) < 18.0
   ) {
     const dir = p.x >= 0 ? 1 : -1;
-    let hx = clamp(p.x + dir * 2.4, -11.5, 11.5);
+    let hx = clamp(p.x + dir * 2.8, -21.5, 21.5);
     // 避开直接叠加在明火正中
     for (const f of state.fires) {
-      if (Math.abs(hx - f.x) < 2.1) {
-        hx = clamp(p.x - dir * 1.4, -11.5, 11.5);
+      if (Math.abs(hx - f.x) < 2.4) {
+        hx = clamp(p.x - dir * 1.6, -21.5, 21.5);
       }
     }
     state.fallingHazard = {
@@ -1120,7 +1489,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
 
   // 8. 疏散逃生两阶段判定：跨入 4F 防烟楼梯间 → 沿 3D 混凝土阶梯下行冲破 1F 推杆逃生门！
   if (state.activeWinGoal === 'reach_exit') {
-    if (!state.enteredStairwell && Math.abs(p.x) >= 15.65) {
+    if (!state.enteredStairwell && Math.abs(p.x) >= STAIR_ENTER_X) {
       state.enteredStairwell = true;
       pushToast(
         state,
@@ -1131,7 +1500,7 @@ export function step(prev: SimState, input: EscapeInput, dt: number = FIXED_DT):
       );
       events.push({ type: 'stairwell_enter', x: p.x, y: p.eyeY, z: p.z, label: '进入防烟楼梯间' });
     }
-    if (Math.abs(p.x) >= 20.65) {
+    if (Math.abs(p.x) >= ESCAPE_WIN_X) {
       state.finished = true;
       state.survived = true;
       if (state.smokeTicksTotal > 60 && state.smokeTicksCrouched / state.smokeTicksTotal >= 0.55) {

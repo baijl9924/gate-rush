@@ -10,12 +10,19 @@ import {
   Download,
   Film,
   Home,
+  Loader2,
+  MessageSquare,
   RotateCcw,
+  Send,
   ShieldCheck,
+  Sparkles,
   Trophy,
+  Volume2,
   X,
   ZoomIn,
 } from 'lucide-react';
+import { askAiDebrief, requestAiTts } from '../ai/fireAiClient';
+import { soundEngine } from '../audio/soundEngine';
 import { ENDING_CATALOG, resolveEndingItem } from '../config/cinematics';
 import { getScenarioConfig } from '../config/scenarios';
 import { renderEscapeReportDataUrl } from '../render/reportCardCanvas';
@@ -54,7 +61,7 @@ const PREVENTION_ITEMS = [
 export const ReportModal: React.FC<ReportModalProps> = ({
   report,
   unlockedEndingIds = [],
-  drillUnlocked = false,
+  drillUnlocked = true,
   onStartDrill,
   onReplay,
   onReplayCase,
@@ -64,6 +71,24 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [preventionOpen, setPreventionOpen] = useState(true);
   const [posterZoomed, setPosterZoomed] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiQuestion, setAiQuestion] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiAnswer, setAiAnswer] = useState<{ text: string; meta: string } | null>(null);
+
+  const handleAskDebrief = async (qRaw?: string) => {
+    const q = (qRaw ?? aiQuestion).trim();
+    if (!q || aiLoading) return;
+    setAiOpen(true);
+    setAiQuestion('');
+    setAiLoading(true);
+    const res = await askAiDebrief(q, report);
+    setAiAnswer({
+      text: res.reply,
+      meta: res.source === 'llm' ? `AI 教官 · Qwen-Flash ${res.latencyMs}ms` : '本地官方规范复盘',
+    });
+    setAiLoading(false);
+  };
 
   useEffect(() => {
     if (!posterZoomed) return;
@@ -157,7 +182,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({
             </p>
           </div>
 
-          {/* 右侧：复盘、预防隐患、演练后小测、行动按钮 */}
+          {/* 右侧：复盘、AI 消防教官追问、预防隐患、行动按钮 */}
           <div className="md:col-span-6 p-4 sm:p-5 flex flex-col justify-between gap-3">
             <div className="space-y-3">
               {/* 纪实横幅 */}
@@ -285,6 +310,92 @@ export const ReportModal: React.FC<ReportModalProps> = ({
                     ))
                   )}
                 </div>
+              </div>
+
+              {/* AI 消防教官结合本局遥测追问 */}
+              <div className="rounded-xl bg-[#ECE5D8] border border-stone-300/90 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setAiOpen((v) => !v)}
+                  className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-black text-stone-800 hover:bg-stone-300/40"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#B91C1C]" />
+                    问问 AI 消防教官 · 结合本局轨迹与你的真实宿舍
+                  </span>
+                  {aiOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+                {aiOpen && (
+                  <div className="px-3.5 pb-3 space-y-2 text-xs">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        '复盘一下我这局最危险的一步是什么？',
+                        '我现实住 6 楼而且宿舍没阳台，门外着火怎么自救？',
+                        '凌晨 1 楼大厅电瓶车起火，楼上该跑还是关门待援？',
+                      ].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          disabled={aiLoading}
+                          onClick={() => void handleAskDebrief(preset)}
+                          className="px-2 py-1 rounded-md bg-[#FBF8F2] hover:bg-white border border-stone-300 text-[11px] font-bold text-stone-700 text-left"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleAskDebrief();
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={aiQuestion}
+                        onChange={(e) => setAiQuestion(e.target.value)}
+                        placeholder="问任何真实宿舍消防问题…"
+                        maxLength={120}
+                        className="flex-1 h-8 rounded-lg bg-[#FBF8F2] border border-stone-300 px-2.5 text-xs text-stone-900 outline-none focus:border-[#B91C1C]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={aiLoading || !aiQuestion.trim()}
+                        className="btn-hardware h-8 px-2.5 rounded-lg bg-[#1C1917] text-[#F5F0E6] text-xs font-bold inline-flex items-center gap-1 disabled:opacity-45"
+                      >
+                        {aiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+                        提问
+                      </button>
+                    </form>
+                    {aiAnswer && (
+                      <div className="rounded-lg bg-[#FBF8F2] border border-stone-300 p-2.5 space-y-1">
+                        <div className="flex items-center justify-between text-[10px] font-mono text-stone-500">
+                          <span className="inline-flex items-center gap-1 font-bold text-[#B91C1C]">
+                            <MessageSquare className="w-3 h-3" />
+                            消防教官答复
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span>{aiAnswer.meta}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void requestAiTts(aiAnswer.text, 'instructor').then((wav) => {
+                                  if (wav) soundEngine.playDynamicWavBase64(wav, 'direct', 0.98, true, 1.05);
+                                });
+                              }}
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-stone-200 hover:bg-stone-300 text-stone-800 font-sans font-bold"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              朗读
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-stone-800 leading-relaxed">{aiAnswer.text}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* 「这场火本可避免」预防复盘 */}

@@ -1,3 +1,4 @@
+import { STAIR_END_X, STAIR_START_X } from '../config/constants';
 import { DORM_FLOOR_WALLS, WallRect } from '../config/scenarios';
 import { DoorState, FireState, InteractableState } from './types';
 
@@ -40,15 +41,15 @@ function resolveCircleVsAabb(
 
 /**
  * 建筑地面海拔高度（米）：
- * - |x| <= 16.0：4F 宿舍与走廊平层 (y = 0)
- * - 16.0 < |x| <= 20.4：3D 防烟混凝土疏散楼梯间连续下行阶梯 (y = 0 -> -2.55m)
- * - |x| > 20.4：1F 推杆逃生门前平台 (y = -2.55m)
+ * - |x| <= STAIR_START_X (26.8)：4F 宿舍与 52m 长走廊平层 (y = 0)
+ * - 26.8 < |x| <= 31.2：3D 防烟混凝土疏散楼梯间连续下行阶梯 (y = 0 -> -2.55m)
+ * - |x| > 31.2：1F 推杆逃生门前平台 (y = -2.55m)
  */
 export function getFloorElevation(x: number): number {
   const ax = Math.abs(x);
-  if (ax <= 16.0) return 0;
-  if (ax >= 20.4) return -2.55;
-  return -((ax - 16.0) / 4.4) * 2.55;
+  if (ax <= STAIR_START_X) return 0;
+  if (ax >= STAIR_END_X) return -2.55;
+  return -((ax - STAIR_START_X) / (STAIR_END_X - STAIR_START_X)) * 2.55;
 }
 
 export function getClosedDoorBox(door: DoorState): {

@@ -83,7 +83,7 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
 
   it('Scenario 1 West Exit is blocked by illegal corridor clutter and cannot be opened', () => {
     let s = createInitialState('corridor_escape');
-    s.player = { ...s.player, x: -13.9, z: -0.1, yaw: Math.PI / 2 };
+    s.player = { ...s.player, x: -24.7, z: -0.1, yaw: Math.PI / 2 };
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     const westDoor = s.doors.find((d) => d.role === 'west_exit')!;
     expect(westDoor.isOpen).toBe(false);
@@ -100,7 +100,7 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
 
   it('pulling the manual corridor fire alarm records a good decision', () => {
     let s = createInitialState('corridor_escape');
-    s.player = { ...s.player, x: -3.2, z: -0.9, yaw: 0 };
+    s.player = { ...s.player, x: -4.6, z: -0.9, yaw: 0 };
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(s.decisions.some((d) => d.id === 'manual_alarm')).toBe(true);
     expect(s.events.some((e) => e.type === 'alarm_pull')).toBe(true);
@@ -108,7 +108,7 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
 
   it('extinguisher requires opening the red glass fire cabinet first, then pulling pin & suppressing fire with regrowth check', () => {
     let s = createInitialState('corridor_escape');
-    s.player = { ...s.player, x: 4.6, z: -0.9, yaw: 0 };
+    s.player = { ...s.player, x: 6.2, z: -0.9, yaw: 0 };
     // 第 1 次按 F：先打开消防器材箱玻璃门锁扣（不能隔着玻璃直接隔空取走！）
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(s.player.hasExtinguisher).toBe(false);
@@ -121,8 +121,8 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s.events.some((e) => e.type === 'pickup_extinguisher')).toBe(true);
     expect(s.player.extinguisherAmmo).toBe(EXTINGUISHER_MAX_AMMO);
 
-    // 对准东走廊小火 (9.2, -0.1)，先喷 0.45s 再停手 1.5s，验证余火复燃
-    s.player = { ...s.player, x: 6.0, z: -0.1, yaw: -Math.PI / 2 };
+    // 对准东走廊小火 (16.2, -0.1)，先喷 0.45s 再停手 1.5s，验证余火复燃
+    s.player = { ...s.player, x: 13.0, z: -0.1, yaw: -Math.PI / 2 };
     for (let i = 0; i < 27; i++) {
       s = step(s, { ...EMPTY_INPUT, sprayHeld: true }, FIXED_DT);
     }
@@ -184,7 +184,7 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
 
   it('walking directly into an active unextinguished fire causes heat burn damage', () => {
     let s = createInitialState('corridor_escape');
-    s.player = { ...s.player, x: 8.6, z: -0.1, yaw: -Math.PI / 2 };
+    s.player = { ...s.player, x: 15.6, z: -0.1, yaw: -Math.PI / 2 };
     for (let i = 0; i < 60; i++) {
       s = step(s, EMPTY_INPUT, FIXED_DT);
     }
@@ -234,9 +234,9 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
   });
 
   it('Scenario 1 (East Exit) & Scenario 2 (West Exit) descend full 3D concrete stairwell to 1F and win cleanly', () => {
-    // 场景 1 走东安全出口 (15.2, -0.1) -> 沿 3D 下行混凝土楼梯冲至 1F 推杆门 (|x| >= 20.65, floorY = -2.55)
+    // 场景 1 走东安全出口 (26.0, -0.1) -> 沿 3D 下行混凝土楼梯冲至 1F 推杆门 (|x| >= 31.45, floorY = -2.55)
     let s1 = createInitialState('corridor_escape');
-    s1.player = { ...s1.player, x: 13.9, z: -0.1, yaw: -Math.PI / 2, crouching: true };
+    s1.player = { ...s1.player, x: 24.7, z: -0.1, yaw: -Math.PI / 2, crouching: true };
     s1 = step(s1, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     s1 = step(s1, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     for (let i = 0; i < 240; i++) {
@@ -248,9 +248,9 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
     expect(s1.finished).toBe(true);
     expect(s1.survived).toBe(true);
 
-    // 场景 2 走西安全出口 (-15.2, -0.1) -> 沿 3D 下行混凝土楼梯冲至 1F 推杆门
+    // 场景 2 走西安全出口 (-26.0, -0.1) -> 沿 3D 下行混凝土楼梯冲至 1F 推杆门
     let s2 = createInitialState('hot_door_detour');
-    s2.player = { ...s2.player, x: -13.9, z: -0.1, yaw: Math.PI / 2, crouching: true };
+    s2.player = { ...s2.player, x: -24.7, z: -0.1, yaw: Math.PI / 2, crouching: true };
     s2 = step(s2, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     s2 = step(s2, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     for (let i = 0; i < 240; i++) {
@@ -264,17 +264,17 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
   });
 
   it('anti-clipping colliders prevent walking through corridor dispenser, clutter barricade, e-bike core, or companion', () => {
-    // 1. 西侧被纸箱杂物封死处 (-14.55, -0.1) 无法穿模穿过
+    // 1. 西侧被纸箱杂物封死处 (-25.35, -0.1) 无法穿模穿过
     let s = createInitialState('corridor_escape');
-    s.player = { ...s.player, x: -13.4, z: -0.1, yaw: Math.PI / 2 };
+    s.player = { ...s.player, x: -24.2, z: -0.1, yaw: Math.PI / 2 };
     for (let i = 0; i < 60; i++) {
       s = step(s, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
     }
-    expect(s.player.x).toBeGreaterThan(-14.15);
+    expect(s.player.x).toBeGreaterThan(-24.95);
 
-    // 2. 走廊北墙饮水机 (-12.5, -2.05) 实体碰撞箱不穿模
+    // 2. 走廊北墙饮水机 (-19.5, -2.05) 实体碰撞箱不穿模
     let sDisp = createInitialState('corridor_escape');
-    sDisp.player = { ...sDisp.player, x: -12.5, z: -1.1, yaw: 0 };
+    sDisp.player = { ...sDisp.player, x: -19.5, z: -1.1, yaw: 0 };
     for (let i = 0; i < 60; i++) {
       sDisp = step(sDisp, { ...EMPTY_INPUT, forward: 1 }, FIXED_DT);
     }
@@ -306,18 +306,18 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
   });
 
   it('pulling breaker box cuts live electrical fire power while splashing water on live fire causes fatal electric shock', () => {
-    // 1. 未断总闸直接泼水盆 (6.1, 1.45) → 触发触电爆闪扣血 + fatal mistake
+    // 1. 未断总闸直接泼水盆 (10.8, 1.45) → 触发触电爆闪扣血 + fatal mistake
     let shock = createInitialState('corridor_escape');
-    shock.player = { ...shock.player, x: 6.1, z: 0.3, yaw: Math.PI };
+    shock.player = { ...shock.player, x: 10.8, z: 0.3, yaw: Math.PI };
     shock = step(shock, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(shock.waterShocked).toBe(1);
     expect(shock.player.health).toBeLessThan(80);
     expect(shock.events.some((e) => e.type === 'water_shock')).toBe(true);
     expect(shock.decisions.some((d) => d.fatal && d.id === 'fatal_water_electric')).toBe(true);
 
-    // 2. 先拉北墙配电箱总闸 (6.3, -2.25) → 成功断电并记录正确决策
+    // 2. 先拉北墙配电箱总闸 (10.4, -2.25) → 成功断电并记录正确决策
     let safe = createInitialState('corridor_escape');
-    safe.player = { ...safe.player, x: 6.3, z: -1.0, yaw: 0 };
+    safe.player = { ...safe.player, x: 10.4, z: -1.0, yaw: 0 };
     safe = step(safe, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(safe.breakerCut).toBe(true);
     expect(safe.powerOut).toBe(true);
@@ -327,8 +327,8 @@ describe('Life-Saving Mechanics: Door Temp Test, Backdraft, Roommate, Close Door
 
   it('warning Neighbor 403 in the corridor logs rescue decision with world coordinates', () => {
     let s = createInitialState('corridor_escape');
-    // 面向 403 房门 (7.5, 1.9)，站在 (7.5, 0.7) 面向南 yaw = Math.PI
-    s.player = { ...s.player, x: 7.5, z: 0.7, yaw: Math.PI };
+    // 面向 403 房门 (12.8, 1.9)，站在 (12.8, 0.7) 面向南 yaw = Math.PI
+    s.player = { ...s.player, x: 12.8, z: 0.7, yaw: Math.PI };
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(s.neighborWarned).toBe(true);
     expect(s.events.some((e) => e.type === 'neighbor_warned')).toBe(true);

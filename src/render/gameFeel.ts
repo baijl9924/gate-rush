@@ -171,19 +171,21 @@ interface BurstParticle {
 }
 
 /**
- * 轻量化 3D InstancedMesh 粒子爆发系统（对象池零 GC，服务于绿波/潮汐/赶猫/保安出动）。
+ * 轻量化 3D InstancedMesh 粒子爆发与定向干粉射流系统：
+ * - 直接写入 Float32Array 矩阵数组（零 Object3D.updateMatrix 四元数开销）
+ * - 仅在 emit / emitJet 时写入并上传 instanceColor（零每帧全量色彩重传！）
  */
 export class ParticleBurstSystem {
   public readonly mesh: THREE.InstancedMesh;
   private readonly particles: BurstParticle[] = [];
   private readonly capacity: number;
-  private readonly dummy = new THREE.Object3D();
   private cursor = 0;
   private seed = 9001;
+  private colorDirty = false;
 
   constructor(capacity = 140) {
     this.capacity = capacity;
-    const geo = new THREE.OctahedronGeometry(0.28, 0);
+    const geo = new THREE.OctahedronGeometry(0.052, 0);
     const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.mesh = new THREE.InstancedMesh(geo, mat, capacity);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -221,7 +223,8 @@ export class ParticleBurstSystem {
     speed = 9.5
   ): void {
     for (let i = 0; i < count; i++) {
-      const p = this.particles[this.cursor];
+      const slot = this.cursor;
+      const p = this.particles[slot];
       this.cursor = (this.cursor + 1) % this.capacity;
 
       const angle = this.nextRand() * Math.PI * 2;
@@ -235,28 +238,81 @@ export class ParticleBurstSystem {
       p.ttl = 0.42 + this.nextRand() * 0.36;
       p.scale = 0.65 + this.nextRand() * 0.8;
       p.color.setHex(hexColors[i % hexColors.length]);
+      this.mesh.setColorAt(slot, p.color);
+      this.colorDirty = true;
+    }
+  }
+
+  /** 定向高压干粉喷射流（沿准星方向直击火焰根部，不糊镜头且极省算力） */
+  public emitJet(
+    originX: number,
+    originY: number,
+    originZ: number,
+    dirX: number,
+    dirY: number,
+    dirZ: number,
+    hexColors: number[],
+    count: number,
+    speed = 8.5,
+    spread = 0.24
+  ): void {
+    for (let i = 0; i < count; i++) {
+      const slot = this.cursor;
+      const p = this.particles[slot];
+      this.cursor = (this.cursor + 1) % this.capacity;
+
+      const sx = (this.nextRand() - 0.5) * spread;
+      const sy = (this.nextRand() - 0.5) * spread * 0.7;
+      const sz = (this.nextRand() - 0.5) * spread;
+      const spd = speed * (0.82 + this.nextRand() * 0.38);
+
+      p.active = true;
+      p.pos.set(originX, originY, originZ);
+      p.vel.set((dirX + sx) * spd, (dirY + sy) * spd + 1.1, (dirZ + sz) * spd);
+      p.age = 0;
+      p.ttl = 0.26 + this.nextRand() * 0.18;
+      p.scale = 0.9 + this.nextRand() * 0.75;
+      p.color.setHex(hexColors[i % hexColors.length]);
+      this.mesh.setColorAt(slot, p.color);
+      this.colorDirty = true;
     }
   }
 
   public update(dt: number): void {
     let dirty = false;
-    const gravity = 24;
+    const gravity = 22;
+    const drag = Math.max(0, 1 - 1.8 * dt);
+    const matArr = this.mesh.instanceMatrix.array as Float32Array;
 
     for (let i = 0; i < this.capacity; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
       dirty = true;
       p.age += dt;
+      const o = i * 16;
       if (p.age >= p.ttl) {
         p.active = false;
-        this.dummy.scale.set(0, 0, 0);
-        this.dummy.updateMatrix();
-        this.mesh.setMatrixAt(i, this.dummy.matrix);
+        matArr[o] = 0;
+        matArr[o + 1] = 0;
+        matArr[o + 2] = 0;
+        matArr[o + 3] = 0;
+        matArr[o + 4] = 0;
+        matArr[o + 5] = 0;
+        matArr[o + 6] = 0;
+        matArr[o + 7] = 0;
+        matArr[o + 8] = 0;
+        matArr[o + 9] = 0;
+        matArr[o + 10] = 0;
+        matArr[o + 11] = 0;
+        matArr[o + 12] = 0;
+        matArr[o + 13] = -50;
+        matArr[o + 14] = 0;
+        matArr[o + 15] = 1;
         continue;
       }
 
       p.vel.y -= gravity * dt;
-      p.vel.multiplyScalar(Math.max(0, 1 - 1.8 * dt));
+      p.vel.multiplyScalar(drag);
       p.pos.addScaledVector(p.vel, dt);
       if (p.pos.y < 0.15) {
         p.pos.y = 0.15;
@@ -264,18 +320,31 @@ export class ParticleBurstSystem {
       }
 
       const lifeLeft = 1 - p.age / p.ttl;
-      const s = p.scale * lifeLeft;
-      this.dummy.position.copy(p.pos);
-      this.dummy.rotation.set(p.age * 7, p.age * 5, 0);
-      this.dummy.scale.setScalar(Math.max(0.001, s));
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
-      this.mesh.setColorAt(i, p.color);
+      const s = Math.max(0.001, p.scale * lifeLeft);
+      matArr[o] = s;
+      matArr[o + 1] = 0;
+      matArr[o + 2] = 0;
+      matArr[o + 3] = 0;
+      matArr[o + 4] = 0;
+      matArr[o + 5] = s;
+      matArr[o + 6] = 0;
+      matArr[o + 7] = 0;
+      matArr[o + 8] = 0;
+      matArr[o + 9] = 0;
+      matArr[o + 10] = s;
+      matArr[o + 11] = 0;
+      matArr[o + 12] = p.pos.x;
+      matArr[o + 13] = p.pos.y;
+      matArr[o + 14] = p.pos.z;
+      matArr[o + 15] = 1;
     }
 
     if (dirty) {
       this.mesh.instanceMatrix.needsUpdate = true;
-      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    }
+    if (this.colorDirty && this.mesh.instanceColor) {
+      this.mesh.instanceColor.needsUpdate = true;
+      this.colorDirty = false;
     }
   }
 

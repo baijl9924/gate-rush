@@ -84,11 +84,11 @@ describe('PRNG, Determinism & Architectural Wall/Door Collision', () => {
 
   it('player NEVER clips through west/east dorm room walls or corridor north wall', () => {
     let s = createInitialState('corridor_escape');
-    // 室内一直向东走（贴靠 402 东墙 X=4.4 与家具）
+    // 室内一直向东走（贴靠拓宽后的 402 东墙 X=5.2 与家具）
     for (let i = 0; i < 180; i++) {
       s = step(s, { ...EMPTY_INPUT, strafe: 1 }, FIXED_DT);
     }
-    expect(s.player.x).toBeLessThanOrEqual(4.4 - PLAYER_RADIUS + 0.05);
+    expect(s.player.x).toBeLessThanOrEqual(5.2 - PLAYER_RADIUS + 0.05);
 
     // 走廊一直向北走（贴靠走廊北墙 Z=-2.4）
     const northPush = resolvePlayerMovement(6.0, -2.35, PLAYER_RADIUS, s.doors, DORM_FLOOR_WALLS);

@@ -4,8 +4,9 @@ import { ENDING_CATALOG, EndingCatalogItem, EndingId } from '../config/cinematic
 
 interface CgGalleryModalProps {
   unlockedIds: readonly string[];
-  /** 评委模式（URL ?judge=1）：所有结局可直接放映 */
+  /** 评委模式（URL ?judge=1 或弹窗内一键开启）：所有结局可直接放映 */
   judgeMode?: boolean;
+  onToggleJudgeMode?: () => void;
   onPlayEnding: (id: EndingId) => void;
   onClose: () => void;
 }
@@ -13,11 +14,12 @@ interface CgGalleryModalProps {
 /**
  * 「火场 7 大结局图鉴」（2 个生还结局 + 5 个死亡警示结局）：
  * - 玩家只能重看自己在演练中达成过的结局，未达成的只显示线索（鼓励亲自去试，而不是看片）
- * - 评委模式（?judge=1）可直接放映全部结局
+ * - 评委模式（?judge=1 或右上角切换）可直接放映全部结局并解锁随机火情演练
  */
 export const CgGalleryModal: React.FC<CgGalleryModalProps> = ({
   unlockedIds,
   judgeMode = false,
+  onToggleJudgeMode,
   onPlayEnding,
   onClose,
 }) => {
@@ -104,8 +106,18 @@ export const CgGalleryModal: React.FC<CgGalleryModalProps> = ({
               <span className="px-2 py-0.5 rounded-full bg-white/10 text-emerald-300 text-[11px]">
                 实操已达成 {unlockedCount} / {ENDING_CATALOG.length}
               </span>
-              {judgeMode && (
-                <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200 text-[11px]">评委模式</span>
+              {onToggleJudgeMode && (
+                <button
+                  type="button"
+                  onClick={onToggleJudgeMode}
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
+                    judgeMode
+                      ? 'bg-sky-500/25 border-sky-400/60 text-sky-200'
+                      : 'bg-white/5 hover:bg-white/15 border-white/15 text-slate-300'
+                  }`}
+                >
+                  {judgeMode ? '✓ 评委演示模式已开' : '评委/教官演示解锁'}
+                </button>
               )}
             </div>
             <p className="text-xs text-slate-400 mt-1">

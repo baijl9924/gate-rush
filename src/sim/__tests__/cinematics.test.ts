@@ -29,16 +29,22 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     }
   });
 
-  it('Scenario 1 intro transitions from CCTV ignition into sideways blurred 02:14 WeChat lock-screen wake-up', () => {
+  it('Scenario 1 intro transitions from 2.39:1 fire-science documentary through CCTV signal loss into sideways blurred 02:14 WeChat lock-screen wake-up', () => {
     const seq = getIntroCinematic('corridor_escape');
     const t0 = sampleCinematicFrame(seq, 0);
-    const tCctvEnd = sampleCinematicFrame(seq, 3.8);
-    const tWake = sampleCinematicFrame(seq, 4.15);
-    const tPhone = sampleCinematicFrame(seq, 7.5);
+    const tDoc2 = sampleCinematicFrame(seq, 3.6);
+    const tCctvEnd = sampleCinematicFrame(seq, 6.8);
+    const tWake = sampleCinematicFrame(seq, 7.38);
+    const tPhone = sampleCinematicFrame(seq, 10.6);
     const tEnd = sampleCinematicFrame(seq, seq.durationSec);
 
-    expect(t0.visualMode).toBe('cctv');
-    expect(t0.fireScale).toBeLessThan(0.15);
+    expect(t0.visualMode).toBe('cinema_doc');
+    expect(t0.beat.headline).toContain('3 分钟');
+    expect(t0.fireScale).toBeLessThan(0.2);
+    expect(tDoc2.visualMode).toBe('cinema_doc');
+    expect(tDoc2.beat.docTips?.length).toBeGreaterThanOrEqual(3);
+
+    expect(tCctvEnd.visualMode).toBe('cctv');
     expect(tCctvEnd.fireScale).toBeGreaterThan(0.9);
     expect(tCctvEnd.staticNoise).toBeGreaterThan(0.5);
 
@@ -107,9 +113,9 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     expect(getOutroCaseCinematic(sBurn, computeMetrics(sBurn)).id).toBe('outro_fail_burn');
 
     // 3.7 Verify BOTH alternate endings & hot 404 door are reachable inside the unified single scenario (`corridor_escape`)!
-    // (a) Blindly opening Door 404 (-5.5, -2.36) triggers fatal backdraft CG directly!
+    // (a) Blindly opening Door 404 (-9.2, -2.36) triggers fatal backdraft CG directly!
     let sHot404 = createInitialState('corridor_escape');
-    sHot404.player = { ...sHot404.player, x: -5.5, z: -1.1, yaw: 0 };
+    sHot404.player = { ...sHot404.player, x: -9.2, z: -1.1, yaw: 0 };
     sHot404 = step(sHot404, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     expect(sHot404.finished).toBe(true);
     expect(sHot404.backdraftTriggered).toBe(1);
@@ -156,7 +162,7 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
     const sEscWin = createInitialState('corridor_escape');
     sEscWin.finished = true;
     sEscWin.survived = true;
-    sEscWin.player.x = 20.8;
+    sEscWin.player.x = 31.6;
     const escOutro = getOutroCaseCinematic(sEscWin, computeMetrics(sEscWin));
     expect(escOutro.id).toBe('outro_win_escape');
     expect(escOutro.kind).toBe('outro_win');
@@ -167,8 +173,8 @@ describe('3D Intro Cinematics, Mystery Zero-Spoiler Guard, Real Campus Case Outr
 
   it('Scenario 1 East corridor fire spans the corridor width so wall-hugging past it unextinguished causes heavy burn damage', () => {
     let s = createInitialState('corridor_escape');
-    // 贴着走廊南墙 (z = 1.62) 从 x = 6.8 向东硬冲过火点 (9.2, -0.1)
-    s.player = { ...s.player, x: 6.8, z: 1.62, yaw: -Math.PI / 2 };
+    // 贴着走廊南墙 (z = 1.62) 从 x = 13.8 向东硬冲过火点 (16.2, -0.1)
+    s.player = { ...s.player, x: 13.8, z: 1.62, yaw: -Math.PI / 2 };
     for (let i = 0; i < 85; i++) {
       s = step(s, { ...EMPTY_INPUT, forward: 1, sprintHeld: true }, FIXED_DT);
     }

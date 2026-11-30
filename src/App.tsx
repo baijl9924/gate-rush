@@ -1,10 +1,13 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { askAiRoommateBark, RoommateBarkTrigger, RoommateStance } from './ai/fireAiClient';
 import { soundEngine } from './audio/soundEngine';
 import { CgGalleryModal } from './components/CgGalleryModal';
 import { CinematicOverlay } from './components/CinematicOverlay';
 import { DeathCard } from './components/DeathCard';
 import { GameHud } from './components/GameHud';
+import { HomeIntroVideo } from './components/HomeIntroVideo';
 import { PhoneCallModal } from './components/PhoneCallModal';
+import { RoommateAiModal } from './components/RoommateAiModal';
 import { StartScreen } from './components/StartScreen';
 import {
   buildPreviewCinematic,
@@ -30,7 +33,14 @@ import {
   POINTER_LOCK_SPIKE_PX,
   sanitizeMouseDelta,
 } from './sim/mouseLook';
-import { Call119Quality, EscapeInput, FullEscapeReport, SimState } from './sim/types';
+import {
+  Call119Quality,
+  CompanionTask,
+  EscapeInput,
+  FullEscapeReport,
+  RoommateCrisisType,
+  SimState,
+} from './sim/types';
 
 const ReportModal = React.lazy(() =>
   import('./components/ReportModal').then((m) => ({ default: m.ReportModal }))
@@ -38,9 +48,8 @@ const ReportModal = React.lazy(() =>
 
 type ScreenMode = 'home' | 'intro' | 'playing' | 'outro' | 'report';
 
-const INTRO_SCIENCE_LOCK_SEC = 5.2;
+const INTRO_SCIENCE_LOCK_SEC = 1.6;
 const ENDINGS_STORAGE_KEY = 'smoke_escape_unlocked_endings_v1';
-const DRILL_UNLOCK_KEY = 'smoke_escape_drill_unlocked_v1';
 const REDUCE_MOTION_KEY = 'smoke_escape_reduce_motion_v1';
 /** 死亡过场播放到第几秒时定格并弹出「一句话教训 + 从犯错前重试」 */
 const DEATH_CARD_AT_SEC = 2.8;
@@ -141,9 +150,18 @@ export default function App() {
       (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches))
   );
   const [phoneOpen, setPhoneOpen] = useState(false);
+  const [roommateAiOpen, setRoommateAiOpen] = useState(false);
+  const [roommateCrisis, setRoommateCrisis] = useState<RoommateCrisisType | null>(null);
+  const [aiRoommateBark, setAiRoommateBark] = useState<{
+    text: string;
+    meta: string;
+    stance: RoommateStance;
+  } | null>(null);
+  const [webglError, setWebglError] = useState<string | null>(null);
   const [deathCard, setDeathCard] = useState<DeathCardState | null>(null);
-  const [drillUnlocked, setDrillUnlocked] = useState(() => readFlag(DRILL_UNLOCK_KEY));
-  const [judgeMode] = useState(
+  // 随机火情演练初始即直接开放，无需先通一局解锁
+  const [drillUnlocked, setDrillUnlocked] = useState(true);
+  const [judgeMode, setJudgeMode] = useState(
     () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('judge') === '1'
   );
   const [texturePct, setTexturePct] = useState(0);
@@ -156,9 +174,16 @@ export default function App() {
   const [endingGalleryOpen, setEndingGalleryOpen] = useState(false);
   const [isGalleryPreview, setIsGalleryPreview] = useState(false);
   const [unlockedEndings, setUnlockedEndings] = useState<string[]>(() => loadUnlockedEndings());
+  const [homeIntroOpen, setHomeIntroOpen] = useState(true);
+  const [homeIntroUnmuted, setHomeIntroUnmuted] = useState(true);
+  const [homeRevealing, setHomeRevealing] = useState(false);
 
   const simRef = useRef<SimState>(hudState);
   const screenRef = useRef<ScreenMode>(screen);
+  const homeIntroOpenRef = useRef<boolean>(homeIntroOpen);
+  const homeRevealingRef = useRef<boolean>(homeRevealing);
+  const homeIntroTimeRef = useRef<number>(0);
+  const homeIntroAudioOnRef = useRef<boolean>(true);
   const pausedRef = useRef<boolean>(paused);
   const selectedRef = useRef<ScenarioId>(selectedScenario);
   const seenIntrosRef = useRef<Set<ScenarioId>>(new Set());
@@ -170,15 +195,25 @@ export default function App() {
   const cinematicPaSpokenRef = useRef(false);
   const outroSeqRef = useRef<CinematicSequence | null>(null);
   const phoneOpenRef = useRef(false);
+  const roommateOpenRef = useRef(false);
+  const lastBarkAtRef = useRef(0);
+  const barkInflightRef = useRef(false);
+  const barkCountRef = useRef(0);
+  const barkSeqRef = useRef(0);
+  const barkAbortRef = useRef<AbortController | null>(null);
+  const barkTimerRef = useRef<number | null>(null);
   const checkpointsRef = useRef<SimState[]>([]);
   const deathCardArmedRef = useRef(false);
   const deathCardVisibleRef = useRef(false);
   const finalStateRef = useRef<SimState | null>(null);
 
   screenRef.current = screen;
+  homeIntroOpenRef.current = homeIntroOpen;
+  homeRevealingRef.current = homeRevealing;
   pausedRef.current = paused;
   selectedRef.current = selectedScenario;
   phoneOpenRef.current = phoneOpen;
+  roommateOpenRef.current = roommateAiOpen;
 
   const keysRef = useRef({
     w: false,
@@ -200,8 +235,13 @@ export default function App() {
     yawDelta: 0,
     pitchDelta: 0,
     call119: null as Call119Quality | null,
+    roommateOrder: null as {
+      action: CompanionTask;
+      persuadedCrisis?: RoommateCrisisType | null;
+      replyText?: string | null;
+    } | null,
   });
-  const dragRef = useRef({ active: false, lastX: 0, lastY: 0 });
+  const dragRef = useRef({ active: false, pointerType: '', startX: 0, startY: 0, lastX: 0, lastY: 0, moved: false });
   const hoverLookRef = useRef({ hasLast: false, lastX: 0, lastY: 0, edgeTurn: 0 });
   const lockGraceUntilRef = useRef(0);
   const lastLockReqRef = useRef(0);
@@ -266,15 +306,33 @@ export default function App() {
     });
   }, []);
 
+  const cancelRoommateBark = useCallback((clearSubtitle = true) => {
+    barkSeqRef.current += 1;
+    if (barkAbortRef.current) {
+      barkAbortRef.current.abort();
+      barkAbortRef.current = null;
+    }
+    barkInflightRef.current = false;
+    if (barkTimerRef.current) {
+      window.clearTimeout(barkTimerRef.current);
+      barkTimerRef.current = null;
+    }
+    if (clearSubtitle) {
+      setAiRoommateBark(null);
+    }
+  }, []);
+
   // ---- 掏手机拨打 119（任何时刻可用，选择报警内容期间演练暂停） ----
   const openPhoneRef = useRef<() => void>(() => {});
   const openPhone = useCallback(() => {
     if (screenRef.current !== 'playing' || pausedRef.current) return;
-    if (simRef.current.called119 || simRef.current.finished || phoneOpenRef.current) return;
+    if (simRef.current.called119 || simRef.current.finished || phoneOpenRef.current || roommateOpenRef.current) return;
+    cancelRoommateBark(true);
+    soundEngine.stopVoice();
     releasePointerLock();
     phoneOpenRef.current = true;
     setPhoneOpen(true);
-  }, [releasePointerLock]);
+  }, [cancelRoommateBark, releasePointerLock]);
   openPhoneRef.current = openPhone;
 
   const closePhone = useCallback(
@@ -283,13 +341,147 @@ export default function App() {
       phoneOpenRef.current = false;
       setPhoneOpen(false);
       hoverLookRef.current.hasLast = false;
-      requestGamePointerLock();
     },
-    [requestGamePointerLock]
+    []
   );
+
+  // ---- AI 舍友右侧抽屉分工/劝阻指挥（仅玩家主动按 V / 点按钮呼出，自动带入当前室友误区危机供“以教代学”！） ----
+  const openRoommateAi = useCallback(
+    (crisis: RoommateCrisisType | null = null) => {
+      if (screenRef.current !== 'playing' || pausedRef.current) return;
+      if (!simRef.current.companion.active || simRef.current.finished || phoneOpenRef.current || roommateOpenRef.current) {
+        return;
+      }
+      cancelRoommateBark(true);
+      soundEngine.stopVoice();
+      releasePointerLock();
+      roommateOpenRef.current = true;
+      setRoommateCrisis(crisis ?? simRef.current.activeRoommateCrisis ?? null);
+      setRoommateAiOpen(true);
+    },
+    [cancelRoommateBark, releasePointerLock]
+  );
+
+  const closeRoommateAi = useCallback(
+    (
+      order: {
+        action: CompanionTask;
+        persuadedCrisis?: RoommateCrisisType | null;
+        replyText?: string | null;
+      } | null
+    ) => {
+      if (order) pulseRef.current.roommateOrder = order;
+      roommateOpenRef.current = false;
+      setRoommateAiOpen(false);
+      setRoommateCrisis(null);
+      hoverLookRef.current.hasLast = false;
+    },
+    []
+  );
+
+  // ---- 舍友唯一语音通道（Qwen3-Omni-Flash Ryan 急迫男声，严格图文同帧同步、过期请求自动中止，零旧静态语音重复！） ----
+  const fireRoommateBarkRef = useRef<
+    (trigger: RoommateBarkTrigger, st: SimState, force?: boolean, bias?: RoommateStance) => void
+  >(() => {});
+  const fireRoommateBark = useCallback(
+    (trigger: RoommateBarkTrigger, st: SimState, force = false, bias?: RoommateStance) => {
+      if (
+        !st.companion.active ||
+        st.finished ||
+        phoneOpenRef.current ||
+        roommateOpenRef.current
+      ) {
+        return;
+      }
+      const now = performance.now();
+      if (barkInflightRef.current) {
+        if (!force) return;
+        // 高优生死节点立刻中止旧在途请求，确保声音与字幕永远跟随最新险情！
+        barkAbortRef.current?.abort();
+        barkAbortRef.current = null;
+      }
+      if (!force && now - lastBarkAtRef.current < 13500) return;
+
+      lastBarkAtRef.current = now;
+      barkInflightRef.current = true;
+      const seq = ++barkSeqRef.current;
+      const ac = new AbortController();
+      barkAbortRef.current = ac;
+
+      // 普通大学生：危机节点默认抛出错误直觉；缺氧/烫门/叫醒默认偏实用或交替产出“错误馊主意”与“朴素靠谱直觉”
+      const resolvedBias: RoommateStance =
+        bias ??
+        (trigger === 'elevator_near' || trigger === 'water_electric_near'
+          ? 'wrong_myth'
+          : trigger === 'retry_memory' || trigger === 'low_o2_critical' || trigger === 'wake'
+            ? 'right_instinct'
+            : barkCountRef.current % 2 === 0
+              ? 'wrong_myth'
+              : 'right_instinct');
+      barkCountRef.current += 1;
+
+      const wantAudio = !soundEngine.isMuted();
+      void askAiRoommateBark(trigger, st, wantAudio, resolvedBias, ac.signal)
+        .then((res) => {
+          if (
+            seq !== barkSeqRef.current ||
+            ac.signal.aborted ||
+            screenRef.current !== 'playing' ||
+            simRef.current.finished ||
+            phoneOpenRef.current ||
+            roommateOpenRef.current
+          ) {
+            return;
+          }
+          const payload = {
+            text: res.bark,
+            meta: res.audioBase64
+              ? `AI语音 ${res.latencyMs}ms`
+              : res.source === 'llm'
+                ? `AI ${res.latencyMs}ms`
+                : 'AI',
+            stance: res.stance,
+          };
+
+          const scheduleHide = (delayMs: number) => {
+            if (barkTimerRef.current) window.clearTimeout(barkTimerRef.current);
+            barkTimerRef.current = window.setTimeout(() => {
+              if (seq === barkSeqRef.current) setAiRoommateBark(null);
+            }, delayMs);
+          };
+
+          if (res.audioBase64 && !soundEngine.isMuted()) {
+            // 字幕与音频解码起播精准锁步，播完 1.1s 后自动退场，绝不图文错位！
+            soundEngine.playDynamicWavBase64(res.audioBase64, 'urgent_roommate', 1.0, true, 1.12, {
+              onStart: (durationSec) => {
+                if (seq !== barkSeqRef.current) return;
+                setAiRoommateBark(payload);
+                scheduleHide(Math.max(4000, Math.min(9000, Math.round(durationSec * 1000) + 1400)));
+              },
+              onEnd: () => {
+                if (seq !== barkSeqRef.current) return;
+                scheduleHide(1100);
+              },
+            });
+          } else {
+            setAiRoommateBark(payload);
+            scheduleHide(4600);
+          }
+        })
+        .finally(() => {
+          if (seq === barkSeqRef.current) {
+            barkInflightRef.current = false;
+            barkAbortRef.current = null;
+          }
+        });
+    },
+    []
+  );
+  fireRoommateBarkRef.current = fireRoommateBark;
 
   const beginCinematic = useCallback(
     (seq: CinematicSequence, targetMode: 'intro' | 'outro', recordUnlock = true) => {
+      cancelRoommateBark(true);
       soundEngine.stopVoice();
       if (recordUnlock && targetMode === 'outro') {
         markEndingUnlocked(seq.id);
@@ -306,6 +498,7 @@ export default function App() {
       const firstFrame = sampleCinematicFrame(seq, 0);
       setActiveCinematic(seq);
       setCinematicFrame(firstFrame);
+      rendererRef.current?.triggerTransitionWarp(0.72);
       setScreen(targetMode);
       const b0 = seq.beats[0];
       if (b0) {
@@ -314,7 +507,7 @@ export default function App() {
         dispatchCinematicSound(b0.sfx);
       }
     },
-    [markEndingUnlocked]
+    [cancelRoommateBark, markEndingUnlocked]
   );
 
   const skipCinematic = useCallback(() => {
@@ -340,9 +533,8 @@ export default function App() {
       setCinematicFrame(null);
       hoverLookRef.current.hasLast = false;
       hoverLookRef.current.edgeTurn = 0;
+      rendererRef.current?.triggerTransitionWarp(0.62);
       setScreen('playing');
-      // 跳过开场属于实时用户交互，立即自动锁定 FPS 视野锚点（无需再额外点一下画面！）
-      requestGamePointerLock();
     } else if (mode === 'outro') {
       cinematicSeqRef.current = null;
       setActiveCinematic(null);
@@ -355,7 +547,17 @@ export default function App() {
     const el = mountRef.current;
     if (!el) return;
 
-    const r = new ThreeEscapeRenderer(el, (pct) => setTexturePct(pct));
+    let r: ThreeEscapeRenderer;
+    try {
+      r = new ThreeEscapeRenderer(
+        el,
+        (pct) => setTexturePct(pct),
+        () => setWebglError('浏览器 WebGL 渲染上下文中断，请刷新页面或开启硬件加速后重试。')
+      );
+    } catch {
+      setWebglError('当前浏览器环境未启用 WebGL 3D 渲染（建议使用最新版 Chrome / Edge 并开启硬件加速）。');
+      return;
+    }
     r.setReduceMotion(reduceMotion);
     rendererRef.current = r;
 
@@ -392,7 +594,12 @@ export default function App() {
           const frame = sampleCinematicFrame(seq, cinematicElapsedRef.current);
 
           if (frame.beatIndex !== cinematicLastBeatRef.current) {
+            const prevBeat =
+              cinematicLastBeatRef.current >= 0 ? seq.beats[cinematicLastBeatRef.current] : null;
             cinematicLastBeatRef.current = frame.beatIndex;
+            if (prevBeat && prevBeat.visualMode !== frame.visualMode) {
+              r.triggerTransitionWarp(0.55);
+            }
             r.triggerCinematicCue(frame.beat.sfx, frame.beat.sparkPos);
             dispatchCinematicSound(frame.beat.sfx);
           }
@@ -420,7 +627,7 @@ export default function App() {
 
           soundEngine.syncAmbience({
             active: true,
-            alarmActive: curScreen === 'intro' && frame.elapsedSec > 5.0,
+            alarmActive: curScreen === 'intro' && frame.visualMode === 'wakeup_phone',
             nearestFireDist: frame.fireScale > 0.2 ? 4.5 : 14,
             oxygen: curScreen === 'intro' && frame.eyelid > 0.15 ? 48 : 85,
             movingSpeed: 0,
@@ -467,7 +674,7 @@ export default function App() {
         }
       }
 
-      if (curScreen === 'playing' && !isPaused && !phoneOpenRef.current) {
+      if (curScreen === 'playing' && !isPaused && !phoneOpenRef.current && !roommateOpenRef.current) {
         const timeScale = r.feel.getTimeScale();
         accum += rawDt * timeScale;
 
@@ -481,9 +688,7 @@ export default function App() {
           }
           const k = keysRef.current;
           const tm = touchMoveRef.current;
-          const edgeYaw =
-            !document.pointerLockElement ? hoverLookRef.current.edgeTurn * KEY_TURN_SPEED * 0.9 * FIXED_DT : 0;
-          const keyYaw = ((k.q ? 1 : 0) - (k.e ? 1 : 0)) * KEY_TURN_SPEED * FIXED_DT + edgeYaw;
+          const keyYaw = ((k.q ? 1 : 0) - (k.e ? 1 : 0)) * KEY_TURN_SPEED * FIXED_DT;
 
           const input: EscapeInput = {
             forward: tm.forward !== 0 ? tm.forward : (k.w ? 1 : 0) - (k.s ? 1 : 0),
@@ -497,6 +702,7 @@ export default function App() {
             flashlightTogglePressed: pulseRef.current.flashlight,
             sprayHeld: k.spray || touchSprayRef.current,
             call119: pulseRef.current.call119,
+            roommateOrder: pulseRef.current.roommateOrder,
           };
 
           pulseRef.current.crouch = false;
@@ -506,20 +712,53 @@ export default function App() {
           pulseRef.current.yawDelta = 0;
           pulseRef.current.pitchDelta = 0;
           pulseRef.current.call119 = null;
+          pulseRef.current.roommateOrder = null;
 
           const next = step(simRef.current, input, FIXED_DT);
           simRef.current = next;
-
-          // 走出 402 寝室进入走廊时，若室内“去湿毛巾”语音仍在播则立刻截停，杜绝语音滞后出戏！
-          if (next.player.z < 2.15) {
-            soundEngine.stopVoiceIf(['roommate_wake', 'roommate_wake_ready', 'roommate_wake_hot']);
-          }
 
           if (next.events.length > 0) {
             r.triggerEvents(next);
             dispatchEscapeSounds(next);
             if (next.events.some((ev) => ev.type === 'phone_prompt')) {
+              cancelRoommateBark(true);
               openPhoneRef.current();
+            }
+            // 舍友语音已完全统一至实时 AI 急喊（Qwen3-Omni-Flash Ryan 单声线），全面淘汰旧静态 MP3 杜绝重音与错位！
+            const crisisEv = next.events.find((ev) => ev.type === 'roommate_crisis_prompt');
+            if (crisisEv && next.activeRoommateCrisis) {
+              const barkTrig: RoommateBarkTrigger =
+                next.activeRoommateCrisis === 'elevator'
+                  ? 'elevator_near'
+                  : next.activeRoommateCrisis === 'water_electric'
+                    ? 'water_electric_near'
+                    : 'hot_door';
+              fireRoommateBarkRef.current(barkTrig, next, true, 'wrong_myth');
+            } else if (next.companion.active) {
+              if (next.events.some((ev) => ev.type === 'wake_roommate_hot')) {
+                fireRoommateBarkRef.current('hot_door', next, true, 'right_instinct');
+              } else if (
+                next.events.some(
+                  (ev) => ev.type === 'wake_roommate' || ev.type === 'wake_roommate_ready'
+                )
+              ) {
+                fireRoommateBarkRef.current('wake', next, true, 'right_instinct');
+              } else if (next.events.some((ev) => ev.type === 'fire_out_of_control')) {
+                fireRoommateBarkRef.current('fire_out_of_control', next, true);
+              } else if (next.events.some((ev) => ev.type === 'door_test_hot')) {
+                fireRoommateBarkRef.current('hot_door', next, true);
+              } else if (next.events.some((ev) => ev.type === 'roommate_low_o2_critical')) {
+                fireRoommateBarkRef.current('low_o2_critical', next, true, 'right_instinct');
+              } else if (next.events.some((ev) => ev.type === 'roommate_breaker_cue')) {
+                fireRoommateBarkRef.current('water_electric_near', next, false, 'wrong_myth');
+              } else if (next.events.some((ev) => ev.type === 'power_outage')) {
+                fireRoommateBarkRef.current('corridor_panic', next, false);
+              } else if (
+                next.events.some((ev) => ev.type === 'roommate_crouch_cue') ||
+                (next.events.some((ev) => ev.type === 'cough') && !next.player.crouching)
+              ) {
+                fireRoommateBarkRef.current('smoke_standing', next, false);
+              }
             }
           }
 
@@ -527,7 +766,6 @@ export default function App() {
             releasePointerLock();
             finalStateRef.current = next;
             if (next.survived) {
-              writeFlag(DRILL_UNLOCK_KEY, true);
               setDrillUnlocked(true);
             }
             const finalReport = buildFullReport(next);
@@ -559,10 +797,49 @@ export default function App() {
         });
 
         hudSyncAccum += rawDt;
-        if (hudSyncAccum >= 0.06) {
+        if (hudSyncAccum >= 0.1) {
           hudSyncAccum = 0;
           setHudState(simRef.current);
         }
+      } else if (curScreen === 'playing' && !isPaused && (phoneOpenRef.current || roommateOpenRef.current)) {
+        // 侧边 119 通话手机或 AI 舍友抽屉开启期间：不切静音！压低 42% 音量继续保留警铃、火声与心跳，保持火场紧迫感！
+        const st = simRef.current;
+        let nearestFire = 99;
+        for (const f of st.fires) {
+          if (f.intensity > 0.05) {
+            nearestFire = Math.min(nearestFire, Math.hypot(f.x - st.player.x, f.z - st.player.z));
+          }
+        }
+        soundEngine.syncAmbience({
+          active: !st.finished,
+          alarmActive: st.alarmActive,
+          nearestFireDist: nearestFire,
+          oxygen: st.player.oxygen,
+          movingSpeed: 0,
+          crouching: st.player.crouching,
+          spraying: false,
+          dt: rawDt,
+          volumeScale: 0.42,
+        });
+      } else if (
+        curScreen === 'home' &&
+        homeIntroOpenRef.current &&
+        !homeRevealingRef.current &&
+        homeIntroAudioOnRef.current
+      ) {
+        // 主页电影科普片头期间：同步低沉真实火场环境底噪（爆燃渐强 + 无刺耳警铃，营造影院沉浸感）
+        const tIntro = homeIntroTimeRef.current;
+        soundEngine.syncAmbience({
+          active: true,
+          alarmActive: false,
+          nearestFireDist: tIntro < 1.2 ? 9.5 : 4.8,
+          oxygen: 90,
+          movingSpeed: 0,
+          crouching: false,
+          spraying: false,
+          dt: rawDt,
+          volumeScale: 0.46,
+        });
       } else {
         soundEngine.syncAmbience({
           active: false,
@@ -576,7 +853,15 @@ export default function App() {
         });
       }
 
-      r.render(simRef.current, rawDt, curScreen === 'home');
+      const visualDt =
+        curScreen === 'playing' && !isPaused && (phoneOpenRef.current || roommateOpenRef.current)
+          ? rawDt * 0.65
+          : rawDt;
+      const activeHomeIntroTime =
+        curScreen === 'home' && homeIntroOpenRef.current && !homeRevealingRef.current
+          ? homeIntroTimeRef.current
+          : null;
+      r.render(simRef.current, visualDt, curScreen === 'home', undefined, activeHomeIntroTime);
     };
 
     rafId = requestAnimationFrame(loop);
@@ -637,13 +922,14 @@ export default function App() {
 
     const onPointerMoveWindow = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
-      if (screenRef.current !== 'playing' || pausedRef.current || phoneOpenRef.current) {
+      if (screenRef.current !== 'playing' || pausedRef.current || phoneOpenRef.current || roommateOpenRef.current) {
         hoverLookRef.current.hasLast = false;
         hoverLookRef.current.edgeTurn = 0;
         return;
       }
 
-      // 1. 已锁定原生 Pointer Lock：过滤 Chromium 光标回中暴冲尖峰，保证 360° 丝滑精准转向！
+      // 已锁定原生 Pointer Lock：过滤 Chromium 光标回中暴冲尖峰，保证 360° 丝滑精准转向！
+      // 未锁指针时不再悬停乱转（改由左键拖拽 + Q/E 转向），彻底解决去点 119 / AI舍友 / T / F 按钮时甩偏镜头的问题！
       if (mountRef.current && document.pointerLockElement === mountRef.current) {
         hoverLookRef.current.edgeTurn = 0;
         if (performance.now() < lockGraceUntilRef.current) return;
@@ -656,42 +942,6 @@ export default function App() {
         if (clean.rejectedSpike) return;
         pulseRef.current.yawDelta -= clean.dx * 0.0024;
         pulseRef.current.pitchDelta -= clean.dy * 0.0021;
-        return;
-      }
-
-      // 2. 尚未锁定时：仅在悬停顶部工具栏按钮（暂停/静音/清单）时暂停转视角，绝不被屏幕中央 F/T 提示打断！
-      if (e.target instanceof HTMLElement && e.target.closest('[data-hud-toolbar="true"]')) {
-        hoverLookRef.current.hasLast = false;
-        hoverLookRef.current.edgeTurn = 0;
-        return;
-      }
-
-      const hl = hoverLookRef.current;
-      if (hl.hasLast) {
-        const clean = sanitizeMouseDelta(
-          e.clientX - hl.lastX,
-          e.clientY - hl.lastY,
-          HOVER_LOOK_SPIKE_PX,
-          HOVER_LOOK_MAX_STEP_PX
-        );
-        if (!clean.rejectedSpike) {
-          pulseRef.current.yawDelta -= clean.dx * 0.0032;
-          pulseRef.current.pitchDelta -= clean.dy * 0.0024;
-        }
-      }
-      hl.lastX = e.clientX;
-      hl.lastY = e.clientY;
-      hl.hasLast = true;
-
-      // 靠近左右屏幕边缘时平滑持续转向，不锁指针也能 360° 自由环顾！
-      const edgeZone = 44;
-      const w = window.innerWidth || 1280;
-      if (e.clientX <= edgeZone) {
-        hl.edgeTurn = (edgeZone - e.clientX) / edgeZone;
-      } else if (e.clientX >= w - edgeZone) {
-        hl.edgeTurn = -((e.clientX - (w - edgeZone)) / edgeZone);
-      } else {
-        hl.edgeTurn = 0;
       }
     };
 
@@ -720,7 +970,12 @@ export default function App() {
       checkpointsRef.current = [];
       finalStateRef.current = null;
       phoneOpenRef.current = false;
+      roommateOpenRef.current = false;
       setPhoneOpen(false);
+      setRoommateAiOpen(false);
+      setRoommateCrisis(null);
+      cancelRoommateBark(true);
+      lastBarkAtRef.current = 0;
       rendererRef.current?.feel.reset();
       setSelectedScenario(id);
       setHudState(fresh);
@@ -731,7 +986,7 @@ export default function App() {
       beginCinematic(introSeq, 'intro');
       void EMPTY_INPUT;
     },
-    [beginCinematic, releasePointerLock]
+    [beginCinematic, cancelRoommateBark, releasePointerLock]
   );
 
   /** 从犯错前的回溯点继续演练（保留「本局回溯次数」与犯过的错误，用于复盘） */
@@ -771,8 +1026,11 @@ export default function App() {
     setHudState(restored);
     hoverLookRef.current.hasLast = false;
     setScreen('playing');
-    requestGamePointerLock();
-  }, [requestGamePointerLock]);
+    // 玩家按 R 回溯重来时，若室友已清醒，AI 舍友会心有余悸地吐槽你刚才差点栽掉的那个坑！
+    if (restored.companion.active) {
+      fireRoommateBarkRef.current('retry_memory', restored, true);
+    }
+  }, []);
 
   /** 关掉教训卡，继续看完整个结局复盘 → 报告 */
   const continueAfterDeathCard = useCallback(() => {
@@ -805,7 +1063,7 @@ export default function App() {
       rendererRef.current?.feel.reset();
       beginCinematic(sequence, 'outro', false);
     },
-    [beginCinematic, releasePointerLock]
+    [beginCinematic, cancelRoommateBark, releasePointerLock]
   );
 
   const handleToggleMute = useCallback(() => {
@@ -873,8 +1131,8 @@ export default function App() {
         }
       }
 
-      // 拨打 119 弹窗打开时，键盘只交给弹窗（1/2/3 选择、Esc 挂断）
-      if (phoneOpenRef.current) return;
+      // 拨打 119 或 AI 舍友弹窗打开时，键盘只交给弹窗输入框/快捷键
+      if (phoneOpenRef.current || roommateOpenRef.current) return;
 
       if (code === 'KeyW' || code === 'ArrowUp') keysRef.current.w = true;
       if (code === 'KeyS' || code === 'ArrowDown') keysRef.current.s = true;
@@ -890,20 +1148,6 @@ export default function App() {
 
       if (e.repeat) return;
 
-      if (mode === 'playing' && !pausedRef.current && !document.pointerLockElement) {
-        // 自动播完开场进入游戏后，首次按任意移动/交互键即静默锁定原生 FPS 视野锚点（不响应长按重复键）
-        if (
-          code === 'KeyW' ||
-          code === 'KeyA' ||
-          code === 'KeyS' ||
-          code === 'KeyD' ||
-          code === 'KeyC' ||
-          code === 'KeyF' ||
-          code === 'KeyT'
-        ) {
-          requestGamePointerLock();
-        }
-      }
       if (mode === 'playing') {
         if (code === 'KeyC' || code === 'ControlLeft') {
           pulseRef.current.crouch = true;
@@ -915,6 +1159,8 @@ export default function App() {
           pulseRef.current.flashlight = true;
         } else if (code === 'KeyG') {
           openPhone();
+        } else if (code === 'KeyV') {
+          openRoommateAi(null);
         } else if (code === 'KeyP') {
           handleTogglePause();
         } else if (code === 'Escape') {
@@ -922,7 +1168,7 @@ export default function App() {
             handleTogglePause();
           }
         }
-      } else if (mode === 'home' && code === 'Enter') {
+      } else if (mode === 'home' && code === 'Enter' && !homeIntroOpenRef.current) {
         startScenario(selectedRef.current);
       }
       if (code === 'KeyM') handleToggleMute();
@@ -970,6 +1216,7 @@ export default function App() {
     handleToggleMute,
     handleTogglePause,
     openPhone,
+    openRoommateAi,
     requestGamePointerLock,
     retryFromCheckpoint,
     skipCinematic,
@@ -977,39 +1224,58 @@ export default function App() {
   ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (screen !== 'playing' || paused) return;
-    if (e.pointerType === 'mouse' && e.button === 0) {
-      requestGamePointerLock();
-      return;
-    }
-    dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+    if (screen !== 'playing' || paused || phoneOpen || roommateAiOpen) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    dragRef.current = {
+      active: true,
+      pointerType: e.pointerType,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      moved: false,
+    };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    // 桌面鼠标视角已由全局 pointermove 接管（支持原生锁鼠标 + 免点击直控），这里仅处理触屏/手写笔滑动
-    if (e.pointerType === 'mouse') return;
-    if (!dragRef.current.active || screen !== 'playing' || paused) return;
+    if (!dragRef.current.active || screen !== 'playing' || paused || phoneOpen || roommateAiOpen) return;
+    if (document.pointerLockElement === mountRef.current) return;
     const dx = e.clientX - dragRef.current.lastX;
     const dy = e.clientY - dragRef.current.lastY;
     dragRef.current.lastX = e.clientX;
     dragRef.current.lastY = e.clientY;
-    pulseRef.current.yawDelta -= dx * 0.0052;
-    pulseRef.current.pitchDelta -= dy * 0.0042;
+    if (Math.hypot(e.clientX - dragRef.current.startX, e.clientY - dragRef.current.startY) > 6) {
+      dragRef.current.moved = true;
+    }
+    const clean = sanitizeMouseDelta(dx, dy, HOVER_LOOK_SPIKE_PX, HOVER_LOOK_MAX_STEP_PX);
+    if (clean.rejectedSpike) return;
+    const scaleYaw = e.pointerType === 'mouse' ? 0.0042 : 0.0052;
+    const scalePitch = e.pointerType === 'mouse' ? 0.0034 : 0.0042;
+    pulseRef.current.yawDelta -= clean.dx * scaleYaw;
+    pulseRef.current.pitchDelta -= clean.dy * scalePitch;
   };
 
   const handlePointerUp = () => {
+    const d = dragRef.current;
+    if (d.active && d.pointerType === 'mouse' && !d.moved && screen === 'playing' && !paused && !phoneOpen && !roommateAiOpen) {
+      requestGamePointerLock();
+    }
     dragRef.current.active = false;
   };
 
   const handleBackHome = () => {
     releasePointerLock();
+    cancelRoommateBark(true);
     soundEngine.stopVoice();
     cinematicSeqRef.current = null;
     deathCardArmedRef.current = false;
     deathCardVisibleRef.current = false;
     phoneOpenRef.current = false;
+    roommateOpenRef.current = false;
     setDeathCard(null);
     setPhoneOpen(false);
+    setRoommateAiOpen(false);
+    setRoommateCrisis(null);
     setActiveCinematic(null);
     setCinematicFrame(null);
     simRef.current = createInitialState(selectedScenario);
@@ -1044,7 +1310,7 @@ export default function App() {
         </div>
       )}
 
-      {screen === 'home' && (
+      {screen === 'home' && (!homeIntroOpen || homeRevealing) && (
         <StartScreen
           unlockedEndingCount={unlockedEndings.length}
           drillUnlocked={drillUnlocked || judgeMode}
@@ -1060,7 +1326,41 @@ export default function App() {
             startScenario('mystery_drill');
           }}
           onOpenEndings={() => setEndingGalleryOpen(true)}
+          onReplayHomeVideo={() => {
+            homeIntroTimeRef.current = 0;
+            homeRevealingRef.current = false;
+            setHomeRevealing(false);
+            setHomeIntroUnmuted(true);
+            setHomeIntroOpen(true);
+            rendererRef.current?.triggerTransitionWarp(0.45);
+          }}
           onToggleReduceMotion={() => setReduceMotion((v) => !v)}
+        />
+      )}
+
+      {screen === 'home' && homeIntroOpen && (
+        <HomeIntroVideo
+          timeRef={homeIntroTimeRef}
+          initialUnmuted={homeIntroUnmuted}
+          globalMuted={muted}
+          reduceMotion={reduceMotion}
+          onAudioChange={(enabled) => {
+            homeIntroAudioOnRef.current = enabled;
+          }}
+          onActCut={() => {
+            rendererRef.current?.triggerTransitionWarp(0.28);
+          }}
+          onBeginReveal={() => {
+            homeRevealingRef.current = true;
+            setHomeRevealing(true);
+            rendererRef.current?.resetPreviewClock();
+            rendererRef.current?.triggerTransitionWarp(0.26);
+          }}
+          onFinish={() => {
+            homeRevealingRef.current = false;
+            setHomeRevealing(false);
+            setHomeIntroOpen(false);
+          }}
         />
       )}
 
@@ -1100,11 +1400,37 @@ export default function App() {
         />
       )}
 
+      {webglError && (
+        <div className="fixed inset-0 z-50 bg-[#090d14] flex items-center justify-center p-6">
+          <div className="max-w-md rounded-2xl border border-rose-500/50 bg-slate-950/95 p-6 text-center space-y-3 shadow-2xl">
+            <h2 className="text-lg font-black text-rose-300">3D 渲染暂不可用</h2>
+            <p className="text-sm text-slate-300 leading-relaxed">{webglError}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="btn-hardware px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-black text-sm"
+            >
+              重新加载页面
+            </button>
+          </div>
+        </div>
+      )}
+
       {screen === 'playing' && phoneOpen && (
         <PhoneCallModal
           seed={hudState.seed + hudState.checkpointRetries}
+          hazardUnknown={hudState.scenarioId === 'mystery_drill' && !hudState.leftDormRoom}
           onChoose={(q) => closePhone(q)}
           onClose={() => closePhone(null)}
+        />
+      )}
+
+      {screen === 'playing' && roommateAiOpen && (
+        <RoommateAiModal
+          state={hudState}
+          crisis={roommateCrisis}
+          onConfirmOrder={(order) => closeRoommateAi(order)}
+          onClose={() => closeRoommateAi(null)}
         />
       )}
 
@@ -1141,6 +1467,8 @@ export default function App() {
             touchMoveRef.current = { forward, strafe };
           }}
           onOpenPhone={openPhone}
+          onOpenRoommateAi={() => openRoommateAi(null)}
+          aiRoommateBark={aiRoommateBark}
         />
       )}
 
@@ -1177,6 +1505,7 @@ export default function App() {
         <CgGalleryModal
           unlockedIds={unlockedEndings}
           judgeMode={judgeMode}
+          onToggleJudgeMode={() => setJudgeMode((v) => !v)}
           onPlayEnding={handlePlayGalleryEnding}
           onClose={() => setEndingGalleryOpen(false)}
         />
@@ -1188,6 +1517,9 @@ export default function App() {
 function dispatchCinematicSound(sfx?: CinematicSfxCue): void {
   if (!sfx) return;
   switch (sfx) {
+    case 'cinema_boom':
+      soundEngine.playCinemaBoom();
+      break;
     case 'spark':
       soundEngine.playSparkZap();
       break;
@@ -1242,34 +1574,21 @@ function dispatchEscapeSounds(state: SimState): void {
         soundEngine.playWaterSplash();
         break;
       case 'wake_roommate':
-        soundEngine.playWakeRoommate('need_towel');
-        break;
       case 'wake_roommate_ready':
-        soundEngine.playWakeRoommate('ready');
-        break;
       case 'wake_roommate_hot':
-        soundEngine.playWakeRoommate('hot');
-        break;
-      case 'roommate_corridor_notowel':
-        soundEngine.playVoice('roommate_corridor_notowel', 'direct', 0.96, true);
+        // 仅播拍醒动作音效；舍友说话全量交由实时 AI(Ryan) 单声线输出，杜绝旧静态语音重音/错位
+        soundEngine.playWakeRoommate();
         break;
       case 'neighbor_plea':
         soundEngine.playNeighborHelpPlea();
         break;
+      case 'roommate_corridor_notowel':
       case 'roommate_crouch_cue':
-        soundEngine.playVoice('roommate_crouch', 'direct', 0.96, false);
-        break;
       case 'roommate_breaker_cue':
-        soundEngine.playVoice('roommate_breaker', 'direct', 0.96, false);
-        break;
       case 'roommate_stairwell_cue':
-        soundEngine.playVoice('roommate_stairwell', 'direct', 0.96, true);
-        break;
       case 'roommate_low_o2_warn':
-        soundEngine.playVoice('roommate_low_o2_warn', 'direct', 0.98, true);
-        break;
       case 'roommate_low_o2_critical':
-        soundEngine.playVoice('roommate_low_o2_critical', 'direct', 1.0, true);
+        // 已彻底停用 8 条旧静态舍友 MP3，统一由 Qwen3-Omni-Flash(Ryan) 实时急喊接管
         break;
       case 'stairwell_enter':
         soundEngine.playDoorOpen();

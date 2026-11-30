@@ -3,6 +3,12 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
   html,
   body,
   #root {
@@ -23,13 +29,61 @@
 
 .btn-hardware {
   touch-action: manipulation;
-  transition: transform 70ms ease, box-shadow 100ms ease, background-color 120ms ease,
-    border-color 120ms ease;
+  transition: transform 120ms var(--ease-out), background-color 140ms ease, border-color 140ms ease,
+    opacity 140ms ease;
 }
 
 .btn-hardware:active:not(:disabled) {
-  transform: translateY(2px);
-  box-shadow: none;
+  transform: translateY(1px) scale(0.975);
+}
+
+/* 电影感纯 GPU 合成转场（仅 transform / opacity / <=4px blur，严格遵守 animation-performance & improve-animations） */
+@keyframes cinema-card-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 6px, 0) scale(0.985);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+.cinema-start-enter {
+  animation: cinema-card-enter 560ms var(--ease-out) both;
+}
+
+@keyframes cinema-mode-in {
+  from {
+    opacity: 0;
+    transform: scale(1.015);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+.cinema-mode-enter {
+  animation: cinema-mode-in 420ms var(--ease-out) both;
+}
+
+@keyframes ascii-drift-slow {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.ascii-marquee-track {
+  animation: ascii-drift-slow 26s linear infinite;
+  will-change: transform;
 }
 
 @keyframes pulse-border {
@@ -65,13 +119,20 @@
 .reduce-motion .animate-pulse,
 .reduce-motion .animate-ping,
 .reduce-motion .animate-pulse-gold,
-.reduce-motion .animate-pulse-soft {
+.reduce-motion .animate-pulse-soft,
+.reduce-motion .ascii-marquee-track {
   animation: none !important;
+}
+
+.reduce-motion .cinema-start-enter,
+.reduce-motion .cinema-mode-enter {
+  animation-duration: 180ms !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-pulse-gold,
-  .animate-pulse-soft {
+  .animate-pulse-soft,
+  .ascii-marquee-track {
     animation: none;
   }
 }

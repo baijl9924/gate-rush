@@ -39,6 +39,8 @@ function baseMetrics(overrides: Partial<EscapeMetrics> = {}): EscapeMetrics {
     futileFirefight: false,
     fireOutOfControl: false,
     checkpointRetries: 0,
+    roommatePersuadedCount: 0,
+    roommateTasksCompleted: 0,
     goodDecisions: 4,
     fatalMistakes: 0,
     ...overrides,
@@ -140,7 +142,7 @@ describe('Survival Scoring, Titles, Scenarios Integrity, Objectives & Mystery Dr
     s.roommateWoken = true;
     s.closedDoorBehind = true;
     s = step(s, { ...EMPTY_INPUT, call119: 'precise' }, FIXED_DT);
-    s.player = { ...s.player, x: 13.9, z: -0.1, yaw: -Math.PI / 2, crouching: true, hasWetTowel: true };
+    s.player = { ...s.player, x: 24.7, z: -0.1, yaw: -Math.PI / 2, crouching: true, hasWetTowel: true };
     s = step(s, { ...EMPTY_INPUT, testDoorPressed: true }, FIXED_DT);
     s = step(s, { ...EMPTY_INPUT, interactPressed: true }, FIXED_DT);
     for (let i = 0; i < 240; i++) {

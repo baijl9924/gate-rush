@@ -1,0 +1,90 @@
+import { FireAiRequest, handleFireAiRequest } from '../server/fireAiCore';
+
+type NodeEnv = {
+  DASHSCOPE_API_KEY?: string;
+  DASHSCOPE_MODEL?: string;
+  DASHSCOPE_BASE_URL?: string;
+};
+
+interface MinimalReq extends AsyncIterable<Uint8Array | string> {
+  method?: string;
+  body?: unknown;
+}
+
+interface MinimalRes {
+  statusCode: number;
+  setHeader(name: string, value: string): void;
+  end(body?: string): void;
+}
+
+function getEnv() {
+  const proc = (globalThis as unknown as { process?: { env?: NodeEnv } }).process;
+  const env = proc?.env ?? {};
+  return {
+    apiKey: env.DASHSCOPE_API_KEY,
+    model: env.DASHSCOPE_MODEL || 'qwen-flash',
+    baseUrl: env.DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  };
+}
+
+/** Web Standard Fetch handler (Qoder Sites / Edge / Fetch runtime) */
+export async function POST(request: Request): Promise<Response> {
+  try {
+    const body = (await request.json()) as FireAiRequest;
+    const result = await handleFireAiRequest(body, getEnv());
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'AI_ERROR';
+    const status = msg === 'EMPTY_MESSAGE' ? 400 : msg === 'MISSING_API_KEY' ? 503 : 502;
+    return new Response(JSON.stringify({ error: msg }), {
+      status,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+}
+
+/** Node.js (req, res) handler compatibility (Qoder Sites Node Server Functions / Vercel-style) */
+export default async function handler(req: MinimalReq, res: MinimalRes): Promise<void> {
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
+  if (req.method !== 'POST') {
+    res.statusCode = 405;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ error: 'METHOD_NOT_ALLOWED' }));
+    return;
+  }
+
+  try {
+    let payload = req.body as FireAiRequest | undefined;
+    if (!payload || typeof payload !== 'object') {
+      const decoder = new TextDecoder();
+      let raw = '';
+      for await (const chunk of req) {
+        raw += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
+        if (raw.length > 32 * 1024) {
+          res.statusCode = 413;
+          res.end(JSON.stringify({ error: 'PAYLOAD_TOO_LARGE' }));
+          return;
+        }
+      }
+      raw += decoder.decode();
+      payload = JSON.parse(raw) as FireAiRequest;
+    }
+
+    const result = await handleFireAiRequest(payload, getEnv());
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify(result));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'AI_ERROR';
+    res.statusCode = msg === 'EMPTY_MESSAGE' ? 400 : msg === 'MISSING_API_KEY' ? 503 : 502;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify({ error: msg }));
+  }
+}

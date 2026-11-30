@@ -27,9 +27,10 @@ interface CinematicOverlayProps {
 }
 
 /**
- * 全沉浸三态电影过场遮罩：
- * 1. `cctv`：4F 楼道闭路监控实拍（CRT 扫描线 + 取景十字 + 受热断讯 `SIGNAL LOST` 噪点，前段科普不可误跳！）
- * 2. `wakeup_phone`：凌晨枕边手机亮屏 + 宿舍微信群实时炸屏 + 模糊睁眼 + 仅按 Space 翻身下床（绝不误点鼠标跳过！）
+ * 全沉浸四态电影过场遮罩：
+ * 0. `cinema_doc`：2.39:1 宽银幕电影级消防科普短片（上下宽银幕遮幅 + 权威数据警示 + 黄金三准则）
+ * 1. `cctv`：4F 楼道闭路监控实拍（CRT 扫描线 + 取景十字 + 受热断讯 `SIGNAL LOST` 噪点）
+ * 2. `wakeup_phone`：凌晨枕边手机亮屏 + 宿舍微信群实时炸屏 + 模糊睁眼 + 按 Space 翻身下床
  * 3. `case_replay`：演练结束后的室外消防云梯大结局 / 真实校园火灾案例 3D 复盘
  */
 export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
@@ -41,8 +42,105 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   onQuickRetry,
   reduceMotion = false,
 }) => {
-  const { beat, visualMode, eyelid, blurPx, staticNoise, progress, elapsedSec } = frame;
+  const { beat, visualMode, eyelid, blurPx, staticNoise, elapsedSec } = frame;
   const isLocked = skipLockedSec > 0;
+
+  // =========================================================================
+  // 模式 0：2.39:1 电影级消防科普纪录短片导入（宽银幕上下遮幅 + 权威数据下三分字幕）
+  // =========================================================================
+  if (visualMode === 'cinema_doc') {
+    const docActIdx = frame.beatIndex + 1;
+    const totalDocActs = sequence.beats.filter((b) => b.visualMode === 'cinema_doc').length;
+    return (
+      <div
+        key="mode-cinema-doc"
+        className="cinema-mode-enter fixed inset-0 z-30 pointer-events-none select-none overflow-hidden flex flex-col justify-between"
+      >
+        {/* 顶部 2.39:1 电影宽银幕黑边遮幅 */}
+        <div className="relative z-20 h-[9vh] min-h-[54px] max-h-[84px] bg-black border-b border-amber-400/20 px-5 sm:px-10 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/45 text-[10px] sm:text-[11px] font-mono font-bold tracking-[0.22em] text-amber-300 shrink-0">
+              <Film className="w-3 h-3" />
+              <span>2.39:1 科普短片</span>
+            </span>
+            <span className="text-[11px] sm:text-xs font-mono text-slate-300 tracking-wider truncate">
+              {beat.clockLabel}
+            </span>
+          </div>
+
+          {isLocked ? (
+            <div className="px-3.5 py-1.5 rounded-full bg-slate-950 border border-amber-400/35 text-amber-200 font-bold text-xs flex items-center gap-1.5 shrink-0">
+              <span>科普短片导入中</span>
+              <span className="font-mono text-[11px] text-amber-300 tabular-nums">({skipLockedSec}s)</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onSkip}
+              className="pointer-events-auto btn-hardware px-3.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg shrink-0"
+            >
+              <span>点击或按</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/60 font-mono text-[10px] text-amber-300">
+                Space
+              </kbd>
+              <span>跳过短片</span>
+              <FastForward className="w-3.5 h-3.5 text-amber-300" />
+            </button>
+          )}
+        </div>
+
+        {/* 中间主画幅：极轻微上下渐变保护字幕可读性，完全不遮挡 52 米长走廊实景！ */}
+        <div className="relative flex-1 flex flex-col justify-end">
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.02) 28%, rgba(0,0,0,0.06) 56%, rgba(4,6,11,0.88) 100%)',
+            }}
+          />
+
+          {/* 电影下三分字幕区：眉标 + 电影大标题 + 消防权威实证数据 + 黄金三准则（紧贴底部避免遮挡走廊中景火源） */}
+          <div className="relative z-10 max-w-5xl mx-auto w-full px-5 sm:px-12 pb-4 sm:pb-6 space-y-2 sm:space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-950/92 border border-amber-400/50 text-[11px] sm:text-xs font-bold tracking-[0.14em] text-amber-200 uppercase shadow">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                <span>{beat.docEyebrow ?? sequence.badge}</span>
+              </span>
+              <span className="px-2 py-0.5 rounded bg-black/82 border border-white/20 font-mono text-[11px] font-bold text-slate-200 tracking-widest shadow">
+                PART 0{docActIdx} / 0{Math.max(1, totalDocActs)}
+              </span>
+            </div>
+
+            <h1 className="text-xl sm:text-4xl lg:text-[42px] font-black tracking-[0.1em] sm:tracking-[0.12em] text-white leading-tight drop-shadow-[0_4px_22px_rgba(0,0,0,0.98)]">
+              {beat.headline}
+            </h1>
+
+            {beat.factTag && (
+              <div className="max-w-3xl border-l-[3px] border-amber-400 pl-3 py-0.5 text-xs sm:text-base font-semibold text-amber-50/95 leading-snug drop-shadow-[0_2px_10px_rgba(0,0,0,0.98)]">
+                {beat.factTag}
+              </div>
+            )}
+
+            {beat.docTips && beat.docTips.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 sm:gap-2 pt-0.5 max-w-3xl">
+                {beat.docTips.map((tip) => (
+                  <div
+                    key={tip}
+                    className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-black/86 border border-amber-300/35 text-[11px] sm:text-[13px] font-bold text-slate-100 tracking-wide shadow-lg"
+                  >
+                    {tip}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* 底部 2.39:1 纯净宽银幕电影黑边遮幅（无播放器进度条，保持影院沉浸感） */}
+        <div className="relative z-20 h-[9vh] min-h-[50px] max-h-[84px] bg-black border-t border-amber-400/20" />
+      </div>
+    );
+  }
 
   // =========================================================================
   // 模式 1：真实 4F 宿舍楼道闭路监控视角（CCTV）
@@ -50,7 +148,10 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
   if (visualMode === 'cctv') {
     const signalLost = staticNoise > 0.65;
     return (
-      <div className="fixed inset-0 z-30 pointer-events-none select-none overflow-hidden">
+      <div
+        key="mode-cctv"
+        className="cinema-mode-enter fixed inset-0 z-30 pointer-events-none select-none overflow-hidden"
+      >
         {/* CRT 细扫描线 + 微绿暗角监控滤镜 */}
         <div
           className="fixed inset-0 pointer-events-none"
@@ -106,19 +207,23 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
           </div>
 
           {isLocked ? (
-            <div className="px-3.5 py-2 rounded-full bg-black/75 border border-amber-400/35 text-amber-200 font-bold text-xs flex items-center gap-1.5 backdrop-blur-md">
+            <div className="px-3.5 py-2 rounded-full bg-black/88 border border-amber-400/35 text-amber-200 font-bold text-xs flex items-center gap-1.5">
               <span>火情科普导入中</span>
               <span className="font-mono text-[11px] text-amber-300 tabular-nums">({skipLockedSec}s)</span>
             </div>
           ) : (
-            <div className="px-3.5 py-2 rounded-full bg-black/75 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 backdrop-blur-md">
-              <span>按</span>
+            <button
+              type="button"
+              onClick={onSkip}
+              className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-black/88 hover:bg-black/95 border border-white/30 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg"
+            >
+              <span>点击或按</span>
               <kbd className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/60 font-mono text-[10px] text-amber-300">
                 Space
               </kbd>
               <span>跳过导入</span>
               <FastForward className="w-3.5 h-3.5 text-amber-300" />
-            </div>
+            </button>
           )}
         </div>
       </div>
@@ -136,14 +241,11 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
     const readyToStand = elapsedSec >= sequence.durationSec - 3.6;
 
     return (
-      <div className="fixed inset-0 z-30 pointer-events-none cursor-default flex flex-col justify-between overflow-hidden select-none">
-        {/* 刚从睡梦中睁眼时的光学微虚焦（1 秒内迅速对焦清晰！） */}
-        {blurPx > 0.3 && (
-          <div
-            className="fixed inset-0 pointer-events-none"
-            style={{ backdropFilter: `blur(${blurPx.toFixed(1)}px)` }}
-          />
-        )}
+      <div
+        key="mode-wakeup-phone"
+        className="cinema-mode-enter fixed inset-0 z-30 pointer-events-none cursor-default flex flex-col justify-between overflow-hidden select-none"
+      >
+        {/* 刚从睡梦中睁眼时的光学虚焦已升级为 WebGL 12-tap Vogel 黄金角 HDR 散景（零 CSS backdropFilter 性能回读！） */}
 
         {/* 短暂自然眨眼（迅速睁开，绝不长期遮挡画面！） */}
         {lidPct > 0.5 && (
@@ -161,32 +263,36 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
 
         {/* 顶部轻提示条（极简，右上跳过） */}
         <div className="relative z-10 px-4 sm:px-7 pt-4 flex items-center justify-between">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/55 border border-white/15 backdrop-blur-md text-xs font-mono text-slate-200">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/82 border border-white/15 text-xs font-mono text-slate-200">
             <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
             <span>402 寝室 · 凌晨 {sequence.phoneClock ?? beat.clockLabel}</span>
           </div>
 
           {isLocked ? (
-            <div className="px-3.5 py-1.5 rounded-full bg-black/70 border border-amber-400/35 text-amber-200 font-bold text-xs flex items-center gap-1.5 backdrop-blur-md">
+            <div className="px-3.5 py-1.5 rounded-full bg-black/85 border border-amber-400/35 text-amber-200 font-bold text-xs flex items-center gap-1.5">
               <span>科普实景导入中</span>
               <span className="font-mono text-[11px] text-amber-300 tabular-nums">({skipLockedSec}s)</span>
             </div>
           ) : (
-            <div className="px-3.5 py-1.5 rounded-full bg-black/70 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 backdrop-blur-md">
-              <span>按</span>
+            <button
+              type="button"
+              onClick={onSkip}
+              className="pointer-events-auto btn-hardware px-3.5 py-1.5 rounded-full bg-black/88 hover:bg-black/95 border border-white/30 text-white font-bold text-xs flex items-center gap-1.5 shadow-lg"
+            >
+              <span>点击或按</span>
               <kbd className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/60 font-mono text-[10px] text-amber-300">
                 Space
               </kbd>
               <span>立即下床</span>
               <FastForward className="w-3.5 h-3.5 text-amber-300" />
-            </div>
+            </button>
           )}
         </div>
 
         {/* 右侧前景：高拟真凌晨枕边亮屏智能手机 + 宿舍微信群实时炸屏！ */}
         <div className="relative z-10 flex-1 flex items-center justify-center sm:justify-end px-4 sm:px-12 lg:px-16">
           <div
-            className="w-full max-w-[330px] rounded-[34px] border-[3px] border-slate-600/80 bg-[#0b1220]/90 backdrop-blur-xl shadow-[0_28px_80px_rgba(0,0,0,0.92),0_0_45px_rgba(56,189,248,0.16)] overflow-hidden transition-transform duration-150"
+            className="w-full max-w-[330px] rounded-[34px] border-[3px] border-slate-600/80 bg-[#0b1220]/96 shadow-[0_28px_80px_rgba(0,0,0,0.92),0_0_45px_rgba(56,189,248,0.16)] overflow-hidden transition-transform duration-150"
             style={{
               transform: justBuzzed
                 ? 'rotate(-1.5deg) translateX(4px)'
@@ -225,10 +331,10 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
                 visibleMsgs.map((msg) => (
                   <div
                     key={`${msg.sender}-${msg.atSec}`}
-                    className={`rounded-2xl p-2.5 border backdrop-blur-md shadow-lg transition-all ${
+                    className={`rounded-2xl p-2.5 border shadow-lg transition-all ${
                       msg.urgent
-                        ? 'bg-red-950/85 border-red-400/65 text-red-50'
-                        : 'bg-slate-800/85 border-white/15 text-slate-100'
+                        ? 'bg-red-950/92 border-red-400/65 text-red-50'
+                        : 'bg-slate-800/92 border-white/15 text-slate-100'
                     }`}
                   >
                     <div className="flex items-start gap-2.5">
@@ -280,26 +386,15 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
             </div>
           ) : (
             <div className="flex items-center justify-center gap-2">
-              <div className="hidden md:inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/70 text-emerald-200 text-xs font-black tracking-wide animate-pulse">
-                <span>按 Space / Enter 键 · 抓起手机翻身下床</span>
-              </div>
               <button
                 type="button"
                 onClick={onSkip}
-                className="pointer-events-auto md:hidden btn-hardware inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-500/25 border border-emerald-400/80 text-emerald-100 text-xs font-black tracking-wide"
+                className="pointer-events-auto btn-hardware inline-flex items-center gap-2 px-5 py-2 rounded-full bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/80 text-emerald-100 text-xs font-black tracking-wide shadow-lg"
               >
-                <span>点此翻身下床</span>
+                <span>点击此按钮或按 Space 键 · 抓起手机翻身下床</span>
               </button>
             </div>
           )}
-          <div className="max-w-xs mx-auto pt-1">
-            <div className="h-1 rounded-full bg-white/15 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-emerald-400 transition-[width] duration-75"
-                style={{ width: `${Math.round(progress * 100)}%` }}
-              />
-            </div>
-          </div>
         </div>
       </div>
     );
@@ -352,16 +447,12 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
       : fx === 'backdraft' || fx === 'burn'
         ? 'border-orange-400/45 bg-orange-950/75 text-orange-200'
         : 'border-rose-500/45 bg-rose-950/75 text-rose-200';
-  const barColor = isWin
-    ? 'bg-emerald-400'
-    : fx === 'electric'
-      ? 'bg-sky-400'
-      : fx === 'backdraft' || fx === 'burn'
-        ? 'bg-orange-400'
-        : 'bg-rose-500';
 
   return (
-    <div className="fixed inset-0 z-30 pointer-events-none flex flex-col justify-between overflow-hidden">
+    <div
+      key="mode-case-replay"
+      className="cinema-mode-enter fixed inset-0 z-30 pointer-events-none flex flex-col justify-between overflow-hidden"
+    >
       {/* BE 02 专属：600°C 轰燃炽白→橙红冲击波爆闪 */}
       {backdraftFlash > 0.02 && (
         <div
@@ -455,7 +546,7 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono font-bold backdrop-blur-md ${badgeTone}`}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-mono font-bold ${badgeTone}`}
             >
               {isWin ? <ShieldCheck className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
               {sequence.badge}
@@ -475,7 +566,7 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
             <button
               type="button"
               onClick={onQuickRetry}
-              className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-emerald-600/90 hover:bg-emerald-500 border border-emerald-300/60 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl backdrop-blur-md"
+              className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-emerald-600/95 hover:bg-emerald-500 border border-emerald-300/60 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>立即重练</span>
@@ -485,7 +576,7 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
           <button
             type="button"
             onClick={onSkip}
-            className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-slate-950/85 hover:bg-slate-900 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl backdrop-blur-md"
+            className="pointer-events-auto btn-hardware px-3.5 py-2 rounded-full bg-slate-950/92 hover:bg-slate-900 border border-white/25 text-white font-bold text-xs flex items-center gap-1.5 shadow-xl"
           >
             <span>{previewMode ? '返回结局图鉴' : '跳过看勘验档案'}</span>
             <span className="text-[10px] font-mono text-amber-300">(Space)</span>
@@ -501,19 +592,11 @@ export const CinematicOverlay: React.FC<CinematicOverlayProps> = ({
           </div>
           {beat.factTag && (
             <div className="inline-flex items-center justify-center">
-              <span className={`px-3.5 py-1 rounded-full border text-xs font-semibold backdrop-blur-md shadow-lg ${factTone}`}>
+              <span className={`px-3.5 py-1 rounded-full border text-xs font-semibold shadow-lg ${factTone}`}>
                 {beat.factTag}
               </span>
             </div>
           )}
-          <div className="pt-1.5 max-w-md mx-auto">
-            <div className="h-1 rounded-full bg-white/15 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-[width] duration-75 ${barColor}`}
-                style={{ width: `${Math.round(progress * 100)}%` }}
-              />
-            </div>
-          </div>
         </div>
       </div>
     </div>

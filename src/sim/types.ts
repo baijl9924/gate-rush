@@ -35,6 +35,18 @@ export interface PlayerState {
   standSmokeSec: number;
 }
 
+export type CompanionTask =
+  | 'follow'
+  | 'wet_towel'
+  | 'cut_breaker'
+  | 'pull_alarm'
+  | 'warn_403'
+  | 'seal_door'
+  | 'open_balcony'
+  | 'stay_safe';
+
+export type RoommateCrisisType = 'elevator' | 'water_electric' | 'jump_balcony';
+
 export interface CompanionState {
   active: boolean; // 叫醒后真正起身弯腰跟随玩家一起逃生！
   x: number;
@@ -43,6 +55,9 @@ export interface CompanionState {
   crouching: boolean;
   callout: string | null;
   calloutTtl: number;
+  /** AI 舍友当前执行的协作分工任务（由玩家自然语言/语音指令驱动） */
+  task: CompanionTask;
+  taskLabel: string | null;
 }
 
 export interface FallingHazardState {
@@ -172,6 +187,12 @@ export interface EscapeInput {
   sprayHeld: boolean;
   /** 本帧完成一次 119 报警通话（UI 选择报警内容后传入：precise=报清楼栋房号火情人数） */
   call119?: Call119Quality | null;
+  /** 本帧向 AI 舍友下达的协作指令或危机劝阻结果 */
+  roommateOrder?: {
+    action: CompanionTask;
+    persuadedCrisis?: RoommateCrisisType | null;
+    replyText?: string | null;
+  } | null;
 }
 
 export type Call119Quality = 'precise' | 'vague';
@@ -187,6 +208,8 @@ export type SimEventType =
   | 'roommate_stairwell_cue'
   | 'roommate_low_o2_warn'
   | 'roommate_low_o2_critical'
+  | 'roommate_crisis_prompt'
+  | 'roommate_task_done'
   | 'neighbor_plea'
   | 'neighbor_warned'
   | 'stairwell_enter'
@@ -266,6 +289,10 @@ export interface EscapeMetrics {
   fireOutOfControl: boolean;
   /** 本局使用「从犯错前重试」的次数 */
   checkpointRetries: number;
+  /** 成功用消防常识劝住惊慌 AI 舍友次数 */
+  roommatePersuadedCount: number;
+  /** 指挥 AI 舍友完成的 3D 协作任务数 */
+  roommateTasksCompleted: number;
   goodDecisions: number;
   fatalMistakes: number;
 }
@@ -312,6 +339,11 @@ export interface SimState {
   roommateStairwellVoiced: boolean;
   roommateLowO2Warned: boolean;
   roommateCriticalO2Warned: boolean;
+  /** 本局是否已触发过一次 AI 舍友惊慌危机事件（每局最多 1 次防打扰） */
+  roommateCrisisTriggered: boolean;
+  activeRoommateCrisis: RoommateCrisisType | null;
+  roommatePersuadedCount: number;
+  roommateTasksCompleted: number;
   enteredStairwell: boolean;
   waterShocked: number;
   closedDoorBehind: boolean;
