@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { CEILING_HEIGHT } from '../config/constants';
 import { CinematicSfxCue, SampledCinematicFrame, Vec3 } from '../config/cinematics';
 import { getFloorElevation } from '../sim/collision';
@@ -164,12 +164,14 @@ export class ThreeEscapeRenderer {
     this.scene.background = new THREE.Color(0x0b1018);
     this.scene.fog = new THREE.FogExp2(0x161a20, 0.014);
 
-    // 基于 RoomEnvironment + PMREMGenerator 的物理环境光反射（IBL），断电时动态压暗保持暗场火光电影感！
+    // 定制暗夜灾难片场 IBL 环境贴图（替代默认亮白棚拍 RoomEnvironment，开局烘焙一次、运行期 0 额外开销，金属/瓷砖反射自带冷夜+琥珀火光+绿出口氛围！）
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const envScene = createCinematicCorridorEnvScene();
+    this.envRT = pmrem.fromScene(envScene, 0.04);
+    disposeTempScene(envScene);
     pmrem.dispose();
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.24;
+    this.scene.environmentIntensity = 0.34;
 
     // 63° 电影级人眼自然透视（告别 72° 广角微型玩具畸变，空间比例与纵深更贴合真实世界！）
     this.camera = new THREE.PerspectiveCamera(63, width / height, 0.08, 95);
@@ -386,7 +388,7 @@ export class ThreeEscapeRenderer {
     this.particles = new ParticleBurstSystem(140);
     this.scene.add(this.particles.mesh);
 
-    // 后期管线：半分辨率克制 Bloom -> 电影级 12-tap Vogel 光学散景 + 径向转场色散 + 冷暖分离调色 -> ACES OutputPass！
+    // 后期管线：半分辨率克制 Bloom -> 电影级 12-tap Vogel 散景/调色 -> ACES OutputPass -> 轻量 FXAAPass（sRGB 后抗锯齿，消除 EffectComposer 锯齿边，约 0.25ms！）
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
@@ -400,6 +402,10 @@ export class ThreeEscapeRenderer {
     this.cinematicPass.uniforms.uResolution.value.set(width, height);
     this.composer.addPass(this.cinematicPass);
     this.composer.addPass(new OutputPass());
+    if (!this.lowQuality) {
+      this.composer.addPass(new FXAAPass());
+    }
+    this.composer.setSize(width, height);
 
     this.feel.maxOffset.set(0.24, 0.2, 0.14);
 
@@ -614,8 +620,8 @@ export class ThreeEscapeRenderer {
       this.scene.fog.density += (targetDensity - this.scene.fog.density) * Math.min(1, dt * 3.5);
     }
 
-    // 1. 跳闸断电动态光影切换 + IBL 环境亮度自适应 + 手机手电光束（阴影节流+位移脏检查，彻底消除断电灭火 60Hz 重绘阴影卡顿！）
-    const targetEnv = isOutdoorShot ? 0.34 : powerOutEff ? 0.07 : 0.24;
+    // 1. 跳闸断电动态光影切换 + IBL 环境亮度自适应 + 手机手电光束
+    const targetEnv = isOutdoorShot ? 0.48 : powerOutEff ? 0.11 : 0.34;
     this.scene.environmentIntensity += (targetEnv - this.scene.environmentIntensity) * Math.min(1, dt * 6);
     const targetHemi = isOutdoorShot ? 1.15 : powerOutEff ? 0.18 : 0.74;
     const targetDorm = powerOutEff ? 0.3 : 2.65;
@@ -752,6 +758,9 @@ export class ThreeEscapeRenderer {
       rig.powderDustGroup.visible = !burning && f.extinguishable && f.intensity <= 0.01;
 
       rig.charredMat.emissiveIntensity = burning ? 0.25 + effIntensity * 0.72 : 0.03;
+      if (rig.fairingMat) {
+        rig.fairingMat.emissiveIntensity = burning ? 0.14 + effIntensity * 0.42 : 0.01;
+      }
       if (rig.batteryMat) {
         rig.batteryMat.emissiveIntensity = burning ? 0.2 + effIntensity * 0.65 : 0.05;
       }
@@ -1295,6 +1304,68 @@ function sampleHomeIntroCamera(timeSec: number): {
     inStairwell: false,
     forceRescueLights: false,
   };
+}
+
+function createCinematicCorridorEnvScene(): THREE.Scene {
+  const s = new THREE.Scene();
+  s.background = new THREE.Color(0x0b1220);
+
+  // 午夜冷靛蓝顶光带（给金属管/扶手/地砖提供清冷深夜天顶反光）
+  const topPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(18, 8),
+    new THREE.MeshBasicMaterial({ color: 0x3b5882, side: THREE.DoubleSide })
+  );
+  topPanel.position.set(0, 6, 0);
+  topPanel.rotation.x = Math.PI / 2;
+  s.add(topPanel);
+
+  // 远端琥珀火光反射灯片（让走廊地砖、墙裙与金属把手自然带上一抹温暖火光边缘高光！）
+  const fireBounce = new THREE.Mesh(
+    new THREE.PlaneGeometry(7, 5),
+    new THREE.MeshBasicMaterial({ color: 0xd96b27, side: THREE.DoubleSide })
+  );
+  fireBounce.position.set(8, 2.2, 0);
+  fireBounce.rotation.y = -Math.PI / 2;
+  s.add(fireBounce);
+
+  // 另一端荧光绿出口微弱反射带（冷暖青绿三色电影构图）
+  const exitBounce = new THREE.Mesh(
+    new THREE.PlaneGeometry(5, 4),
+    new THREE.MeshBasicMaterial({ color: 0x1d7a4c, side: THREE.DoubleSide })
+  );
+  exitBounce.position.set(-8, 1.8, 0);
+  exitBounce.rotation.y = Math.PI / 2;
+  s.add(exitBounce);
+
+  // 深色冷灰侧墙与暖棕地砖反射底
+  const sideMat = new THREE.MeshBasicMaterial({ color: 0x1e2c3d, side: THREE.DoubleSide });
+  for (const sz of [-6, 6]) {
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(18, 8), sideMat);
+    wall.position.set(0, 2, sz);
+    s.add(wall);
+  }
+  const floorPanel = new THREE.Mesh(
+    new THREE.PlaneGeometry(18, 12),
+    new THREE.MeshBasicMaterial({ color: 0x241c18, side: THREE.DoubleSide })
+  );
+  floorPanel.position.set(0, -2, 0);
+  floorPanel.rotation.x = -Math.PI / 2;
+  s.add(floorPanel);
+
+  return s;
+}
+
+function disposeTempScene(scene: THREE.Scene): void {
+  scene.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry.dispose();
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) m.dispose();
+      } else {
+        obj.material.dispose();
+      }
+    }
+  });
 }
 
 function enableShadowsOnGroup(root: THREE.Object3D): void {

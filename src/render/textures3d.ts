@@ -491,3 +491,120 @@ export function createWetQuadRoughnessMap(): THREE.CanvasTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+let cachedContactShadowTex: THREE.CanvasTexture | null = null;
+
+/** 轻量化底部软接触阴影贴图（threejs-lighting 规范：单张 128×128 径向渐变片元，零额外阴影 pass，让家具/电瓶车/人物牢牢“踩”在地面！） */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  if (cachedContactShadowTex) return cachedContactShadowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  grad.addColorStop(0.0, 'rgba(2, 4, 8, 0.72)');
+  grad.addColorStop(0.45, 'rgba(2, 4, 8, 0.42)');
+  grad.addColorStop(0.78, 'rgba(2, 4, 8, 0.12)');
+  grad.addColorStop(1.0, 'rgba(2, 4, 8, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedContactShadowTex = tex;
+  return tex;
+}
+
+let cachedSootStainTex: THREE.CanvasTexture | null = null;
+
+/** 火源正上方天花板高温熏黑炭化印贴图（一次性烘焙，运行期 0 性能开销，强化真实火灾现场叙事感） */
+export function createCeilingSootTexture(): THREE.CanvasTexture {
+  if (cachedSootStainTex) return cachedSootStainTex;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  const main = ctx.createRadialGradient(128, 128, 10, 128, 128, 124);
+  main.addColorStop(0.0, 'rgba(6, 7, 10, 0.88)');
+  main.addColorStop(0.36, 'rgba(14, 15, 19, 0.68)');
+  main.addColorStop(0.7, 'rgba(22, 23, 28, 0.28)');
+  main.addColorStop(1.0, 'rgba(22, 23, 28, 0.0)');
+  ctx.fillStyle = main;
+  ctx.fillRect(0, 0, size, size);
+
+  let s = 19381;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+  for (let i = 0; i < 42; i++) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = 16 + rnd() * 84;
+    const x = 128 + Math.cos(ang) * dist;
+    const y = 128 + Math.sin(ang) * dist;
+    const r = 14 + rnd() * 28;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    const a = (1 - dist / 120) * 0.34;
+    g.addColorStop(0, `rgba(8, 9, 12, ${a.toFixed(3)})`);
+    g.addColorStop(1, 'rgba(8, 9, 12, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedSootStainTex = tex;
+  return tex;
+}
+
+let cachedWallRoughnessTex: THREE.CanvasTexture | null = null;
+
+/** 走廊粉刷墙与半光墙裙程序化微粗糙度贴图（打破死板均匀塑料墙面，让警灯/出口绿光/火光在墙面拉出细腻光泽变化，0 额外 DrawCall） */
+export function createWallGrimeRoughnessMap(): THREE.CanvasTexture {
+  if (cachedWallRoughnessTex) return cachedWallRoughnessTex;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = 'rgb(208, 208, 208)';
+  ctx.fillRect(0, 0, size, size);
+
+  let s = 7731;
+  const rnd = () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+  // 细微抹灰斑驳 + 下部轻微磨光高光带
+  for (let i = 0; i < 64; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const r = 16 + rnd() * 44;
+    const v = 138 + Math.floor(rnd() * 98);
+    const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+    g.addColorStop(0, `rgba(${v}, ${v}, ${v}, 0.35)`);
+    g.addColorStop(1, `rgba(${v}, ${v}, ${v}, 0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 2);
+  tex.needsUpdate = true;
+  cachedWallRoughnessTex = tex;
+  return tex;
+}
