@@ -5,7 +5,8 @@
 > **身份**：吉林大学大三学生  
 > **Qoder UID**：`01a22584-0f70-79b6-9c3d-88a2ae294525`  
 > **GitHub 仓库**：https://github.com/baijl9924/gate-rush  
-> **在线体验链接**：【在这里贴你部署好的 Qoder Sites 公开链接】（评委想直接看全结局可以在链接后加 `?judge=1`，或者进首页点「结局图鉴」右上角一键解锁）
+> **在线体验链接**：https://gate-rush-7nt7zok10y7.qoder.zone  
+> **评委免解锁全结局通道**：https://gate-rush-7nt7zok10y7.qoder.zone/?judge=1 （或进首页点「结局图鉴」右上角一键解锁）
 
 ![2.39:1 午夜消防云梯车电影科普片头](https://raw.githubusercontent.com/baijl9924/gate-rush/main/docs/post-images/00-cinema-truck.png)
 

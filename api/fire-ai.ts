@@ -17,13 +17,19 @@ interface MinimalRes {
   end(body?: string): void;
 }
 
+function readEnvVar(name: keyof NodeEnv): string | undefined {
+  const g = globalThis as unknown as {
+    process?: { env?: NodeEnv };
+    Deno?: { env?: { get?: (key: string) => string | undefined } };
+  };
+  return g.process?.env?.[name] || g.Deno?.env?.get?.(name) || undefined;
+}
+
 function getEnv() {
-  const proc = (globalThis as unknown as { process?: { env?: NodeEnv } }).process;
-  const env = proc?.env ?? {};
   return {
-    apiKey: env.DASHSCOPE_API_KEY,
-    model: env.DASHSCOPE_MODEL || 'qwen-flash',
-    baseUrl: env.DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    apiKey: readEnvVar('DASHSCOPE_API_KEY'),
+    model: readEnvVar('DASHSCOPE_MODEL') || 'qwen-flash',
+    baseUrl: readEnvVar('DASHSCOPE_BASE_URL') || 'https://dashscope.aliyuncs.com/compatible-mode/v1',
   };
 }
 
