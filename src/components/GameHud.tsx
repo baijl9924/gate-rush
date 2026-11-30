@@ -716,8 +716,8 @@ export const GameHud: React.FC<GameHudProps> = React.memo(({
           </span>
         </div>
 
-        {/* 手机触控动作键（仅移动端/平板小屏显示，桌面端彻底隐藏不挡 3D 视野！） */}
-        <div className="pointer-events-auto flex flex-col items-end gap-1.5 md:hidden">
+        {/* 手机触控动作键（仅移动端/平板小屏显示，桌面端彻底隐藏不挡 3D 视野；底留空隙避开站点悬浮角标） */}
+        <div className="pointer-events-auto flex flex-col items-end gap-1.5 mb-12 md:hidden">
           <div className="flex items-center gap-1.5">
             <button
               type="button"

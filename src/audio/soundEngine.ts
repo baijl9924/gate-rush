@@ -333,23 +333,38 @@ export class SoundEngine {
     id: VoiceClipId,
     mode: VoiceAcousticMode = 'direct',
     volume = 0.92,
-    interrupt = true
+    interrupt = true,
+    rateBoost = 1.0,
+    callbacks?: VoicePlaybackCallbacks
   ): void {
-    if (this.muted) return;
+    if (this.muted) {
+      callbacks?.onEnd?.();
+      return;
+    }
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx) {
+      callbacks?.onEnd?.();
+      return;
+    }
 
     if (interrupt) {
       this.stopVoice();
     } else if (this.activeVoiceSrc) {
+      callbacks?.onEnd?.();
       return;
     }
     const myGen = ++this.voicePlayGen;
 
     void this.loadVoiceBuffer(ctx, id).then((buf) => {
-      if (!buf || this.muted || !this.ctx || myGen !== this.voicePlayGen) return;
-      if (!interrupt && this.activeVoiceSrc) return;
-      this.routeVoiceSource(this.ctx, buf, mode, volume, id);
+      if (!buf || this.muted || !this.ctx || myGen !== this.voicePlayGen) {
+        if (myGen === this.voicePlayGen) callbacks?.onEnd?.();
+        return;
+      }
+      if (!interrupt && this.activeVoiceSrc) {
+        callbacks?.onEnd?.();
+        return;
+      }
+      this.routeVoiceSource(this.ctx, buf, mode, volume, id, rateBoost, callbacks);
     });
   }
 

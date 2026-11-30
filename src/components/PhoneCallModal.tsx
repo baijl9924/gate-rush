@@ -84,8 +84,14 @@ export const PhoneCallModal: React.FC<PhoneCallModalProps> = ({
 
   const stopSpeechRef = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const sendingRef = useRef(false);
   const speechOk = useMemo(() => isSpeechRecognitionSupported(), []);
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [turns, loading]);
 
   const quickOptions = useMemo<QuickOption[]>(() => {
     const preciseText = hazardUnknown
@@ -281,7 +287,7 @@ export const PhoneCallModal: React.FC<PhoneCallModalProps> = ({
           </div>
 
           {/* 接警对话流 */}
-          <div className="max-h-36 overflow-y-auto space-y-1.5 pr-0.5">
+          <div ref={chatScrollRef} className="max-h-36 overflow-y-auto space-y-1.5 pr-0.5 scroll-smooth">
             {turns.map((t, i) => (
               <div key={i} className={`flex ${t.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div

@@ -1,3 +1,4 @@
+import type { VoiceClipId } from '../audio/soundEngine';
 import type {
   CompanionTask,
   FullEscapeReport,
@@ -52,6 +53,8 @@ export interface RoommateBarkReply {
   bark: string;
   stance: RoommateStance;
   audioBase64?: string;
+  /** 离线/503 降级时与 bark 逐字对应的本地神经语音片段 ID，保证任何环境下都不哑巴且绝不图文错位 */
+  fallbackClipId?: VoiceClipId;
 }
 
 export interface DebriefReply {
@@ -316,29 +319,52 @@ export async function askAiRoommate(
   return fallbackRoommateEval(message, crisis, world);
 }
 
-const FALLBACK_WRONG_BARKS: Record<RoommateBarkTrigger, string> = {
-  wake: '等等别急走！！我笔记本和毕业论文还在桌上，让我拿一下就两秒！！',
-  smoke_standing: '蹲着爬太慢要憋死了！！憋口气站起来一口气冲过去得了！！',
-  elevator_near: '楼梯绕太远了！！快按电梯十秒就冲到一楼了！！',
-  water_electric_near: '走廊正好有盆水！！快帮我端起来直接泼灭电瓶火！！',
-  fire_out_of_control: '就差一点点了别撤！！对着火再猛喷几下冲过去得了！！',
-  hot_door: '门外全烧红了出不去了！！把床单绑窗框上咱爬下去吧！！',
-  low_o2_critical: '我喘不上气了！！憋口气站起来直接冲出去吧！！',
-  retry_memory: '管他呢烟太大了！！要不咱直接冲过去试试？！',
-  corridor_panic: '太黑了我慌死了！！直接坐电梯下楼不是更快吗？！',
+/** 本地预录室友神经配音与逐字匹配台词（仅当 /api/fire-ai 不可用/503 离线降级时接管，确保不哑巴且 100% 图文一致） */
+const LOCAL_ROOMMATE_CLIP_TEXT: Readonly<Record<
+  | 'roommate_wake'
+  | 'roommate_wake_ready'
+  | 'roommate_wake_hot'
+  | 'roommate_crouch'
+  | 'roommate_corridor_notowel'
+  | 'roommate_breaker'
+  | 'roommate_low_o2_warn'
+  | 'roommate_low_o2_critical'
+  | 'roommate_stairwell',
+  string
+>> = {
+  roommate_wake: '咳咳！卧槽！真着火了吗？烟味好冲！谢了哥们，我马上起来跟你走，快先去洗手台浸湿毛巾，摸一下门烫不烫！',
+  roommate_wake_ready: '你已经浸湿毛巾了！太稳了！快用手背试一下 402 门温，咱们马上撤！',
+  roommate_wake_hot: '门外已经烧红了吗？！千万别开门硬冲，赶紧拿湿毛巾封死门缝，去阳台打 119！',
+  roommate_crouch: '咳咳！上面全是黑烟，快弯腰压低身子贴地走！',
+  roommate_corridor_notowel: '已经出走廊了，咱们没带湿毛巾，千万弯腰压低身子贴墙走！',
+  roommate_breaker: '等等！那是正在飞线充电的电瓶火！千万别端旁边那盆水泼，会触电的！先去北墙拉掉配电总闸，再用干粉灭火器！',
+  roommate_low_o2_warn: '咳咳！烟太毒了，血氧掉得好快！赶紧弯腰贴地走，千万别大口猛跑喘气！',
+  roommate_low_o2_critical: '坚持住！我头都开始发晕了！快顺着贴地绿色安全出口灯冲出去喘口气！',
+  roommate_stairwell: '进防烟楼梯间了！拉紧扶手，一口气冲到一楼推杆安全门！',
 };
 
-const FALLBACK_RIGHT_BARKS: Record<RoommateBarkTrigger, string> = {
-  wake: '卧槽着火了好呛！！快去洗手台打湿毛巾先打 119！！',
-  smoke_standing: '咳咳上面全是黑烟！！赶紧蹲下去压低身子贴地走！！',
-  elevator_near: '别按电梯！！火灾坐电梯会断电灌烟，快走防烟楼梯！！',
-  water_electric_near: '电瓶还冒蓝火花呢别泼水！！快找北墙电闸或绕道撤！！',
-  fire_out_of_control: '这火烧太猛根本灭不了！！别硬扛了快往回撤！！',
-  hot_door: '门烫死了千万别拉！！赶紧拿湿毛巾塞门缝去阳台喊救命！！',
-  low_o2_critical: '我头晕快缺氧了！！压低身子紧跟绿灯冲出去喘口气！！',
-  retry_memory: '吓死我了刚才差点没命！！这把全听你指挥千万别再踩坑！！',
-  corridor_panic: '咳咳快打 119 报清 4 号楼 402！！紧跟地脚绿灯冲！！',
-};
+function pickLocalFallbackRoommateClip(
+  trigger: RoommateBarkTrigger,
+  state: SimState,
+  world: ReturnType<typeof buildWorldPayload>
+): keyof typeof LOCAL_ROOMMATE_CLIP_TEXT {
+  if (state.enteredStairwell) return 'roommate_stairwell';
+  if (trigger === 'wake') {
+    if (world.dormDoorHot) return 'roommate_wake_hot';
+    if (world.hasWetTowel) return 'roommate_wake_ready';
+    return 'roommate_wake';
+  }
+  if (trigger === 'hot_door') return 'roommate_wake_hot';
+  if (trigger === 'water_electric_near') return 'roommate_breaker';
+  if (trigger === 'low_o2_critical') return 'roommate_low_o2_critical';
+  if (trigger === 'smoke_standing') return 'roommate_crouch';
+  if (trigger === 'corridor_panic' && !world.hasWetTowel && !world.inDorm) {
+    return 'roommate_corridor_notowel';
+  }
+  if (world.dormDoorHot) return 'roommate_wake_hot';
+  if (world.oxygen <= 38) return 'roommate_low_o2_critical';
+  return 'roommate_low_o2_warn';
+}
 
 const ttsMemoryCache = new Map<string, string>();
 
@@ -406,19 +432,13 @@ export async function askAiRoommateBark(
       audioBase64: res.audioBase64,
     };
   }
-  const fallbackBark =
-    trigger === 'retry_memory' && lastLesson
-      ? `刚才差点栽在「${lastLesson.slice(0, 12)}」！！这把全听你的千万稳住！！`
-      : trigger === 'wake' && world.hasWetTowel && fallbackStance === 'right_instinct'
-        ? '卧槽着火了好呛！！你毛巾已经打湿了，快摸门烫不烫、快打 119！！'
-        : fallbackStance === 'wrong_myth'
-          ? FALLBACK_WRONG_BARKS[trigger] ?? FALLBACK_WRONG_BARKS.corridor_panic
-          : FALLBACK_RIGHT_BARKS[trigger] ?? FALLBACK_RIGHT_BARKS.corridor_panic;
+  const clipId = pickLocalFallbackRoommateClip(trigger, state, world);
   return {
     source: 'fallback',
     latencyMs: 0,
-    bark: fallbackBark,
-    stance: fallbackStance,
+    bark: LOCAL_ROOMMATE_CLIP_TEXT[clipId],
+    stance: 'right_instinct',
+    fallbackClipId: clipId,
   };
 }
 

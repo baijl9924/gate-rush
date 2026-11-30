@@ -65,8 +65,14 @@ export const RoommateAiModal: React.FC<RoommateAiModalProps> = ({
 
   const stopSpeechRef = useRef<(() => void) | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const sendingRef = useRef(false);
   const speechOk = useMemo(() => isSpeechRecognitionSupported(), []);
+
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [turns, loading]);
 
   const dormDoor = state.doors.find((d) => d.role === 'dorm');
   const dormHot = Boolean(dormDoor?.tested && dormDoor.isHot);
@@ -153,7 +159,11 @@ export const RoommateAiModal: React.FC<RoommateAiModalProps> = ({
       // 林远急切喘气男声开口回应（Qwen3-Omni-Flash Ryan 统一声线 + urgent_roommate 紧迫声学链，关窗跑动时语音自然播完！）
       if (!soundEngine.isMuted()) {
         void requestAiTts(res.reply, 'roommate').then((wav) => {
-          if (wav) soundEngine.playDynamicWavBase64(wav, 'urgent_roommate', 1.0, true, 1.12);
+          if (wav) {
+            soundEngine.playDynamicWavBase64(wav, 'urgent_roommate', 1.0, true, 1.12);
+          } else if (res.persuaded) {
+            soundEngine.playWakeRoommate();
+          }
         });
       }
 
@@ -229,7 +239,7 @@ export const RoommateAiModal: React.FC<RoommateAiModalProps> = ({
         </div>
 
         <div className="p-3.5 space-y-2.5">
-          <div className="max-h-32 overflow-y-auto space-y-1.5">
+          <div ref={chatScrollRef} className="max-h-32 overflow-y-auto space-y-1.5 scroll-smooth">
             {turns.map((t, i) => (
               <div key={i} className={`flex ${t.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div

@@ -439,7 +439,9 @@ export default function App() {
               ? `AI语音 ${res.latencyMs}ms`
               : res.source === 'llm'
                 ? `AI ${res.latencyMs}ms`
-                : 'AI',
+                : res.fallbackClipId
+                  ? '本地语音'
+                  : '本地兜底',
             stance: res.stance,
           };
 
@@ -450,19 +452,32 @@ export default function App() {
             }, delayMs);
           };
 
+          let shown = false;
+          const callbacks = {
+            onStart: (durationSec: number) => {
+              if (seq !== barkSeqRef.current) return;
+              shown = true;
+              setAiRoommateBark(payload);
+              scheduleHide(Math.max(4000, Math.min(9000, Math.round(durationSec * 1000) + 1400)));
+            },
+            onEnd: () => {
+              if (seq !== barkSeqRef.current) return;
+              if (!shown) {
+                shown = true;
+                setAiRoommateBark(payload);
+                scheduleHide(4600);
+              } else {
+                scheduleHide(1100);
+              }
+            },
+          };
+
           if (res.audioBase64 && !soundEngine.isMuted()) {
             // 字幕与音频解码起播精准锁步，播完 1.1s 后自动退场，绝不图文错位！
-            soundEngine.playDynamicWavBase64(res.audioBase64, 'urgent_roommate', 1.0, true, 1.12, {
-              onStart: (durationSec) => {
-                if (seq !== barkSeqRef.current) return;
-                setAiRoommateBark(payload);
-                scheduleHide(Math.max(4000, Math.min(9000, Math.round(durationSec * 1000) + 1400)));
-              },
-              onEnd: () => {
-                if (seq !== barkSeqRef.current) return;
-                scheduleHide(1100);
-              },
-            });
+            soundEngine.playDynamicWavBase64(res.audioBase64, 'urgent_roommate', 1.0, true, 1.12, callbacks);
+          } else if (res.fallbackClipId && !soundEngine.isMuted()) {
+            // 离线/503 降级时改播逐字对应的本地神经语音，保证任何环境下都不哑巴且图文 100% 一致
+            soundEngine.playVoice(res.fallbackClipId, 'urgent_roommate', 1.0, true, 1.14, callbacks);
           } else {
             setAiRoommateBark(payload);
             scheduleHide(4600);
@@ -747,6 +762,8 @@ export default function App() {
                 fireRoommateBarkRef.current('fire_out_of_control', next, true);
               } else if (next.events.some((ev) => ev.type === 'door_test_hot')) {
                 fireRoommateBarkRef.current('hot_door', next, true);
+              } else if (next.events.some((ev) => ev.type === 'roommate_stairwell_cue')) {
+                fireRoommateBarkRef.current('corridor_panic', next, true, 'right_instinct');
               } else if (next.events.some((ev) => ev.type === 'roommate_low_o2_critical')) {
                 fireRoommateBarkRef.current('low_o2_critical', next, true, 'right_instinct');
               } else if (next.events.some((ev) => ev.type === 'roommate_breaker_cue')) {
@@ -1158,8 +1175,10 @@ export default function App() {
         } else if (code === 'KeyL') {
           pulseRef.current.flashlight = true;
         } else if (code === 'KeyG') {
+          e.preventDefault();
           openPhone();
         } else if (code === 'KeyV') {
+          e.preventDefault();
           openRoommateAi(null);
         } else if (code === 'KeyP') {
           handleTogglePause();
