@@ -640,6 +640,14 @@ export default function App() {
             soundEngine.playVoice(seq.voiceClip, seq.voiceMode ?? 'intercom', 0.96, true);
           }
 
+          soundEngine.syncMusic(
+            curScreen === 'intro'
+              ? 'cinema_intro'
+              : seq.kind === 'outro_win'
+                ? 'outro_win'
+                : 'outro_fail'
+          );
+
           soundEngine.syncAmbience({
             active: true,
             alarmActive: curScreen === 'intro' && frame.visualMode === 'wakeup_phone',
@@ -802,6 +810,9 @@ export default function App() {
             nearestFire = Math.min(nearestFire, Math.hypot(f.x - st.player.x, f.z - st.player.z));
           }
         }
+        const inDanger =
+          st.player.oxygen < 58 || st.fires.some((f) => f.outOfControl && f.intensity > 0.25);
+        soundEngine.syncMusic(st.finished ? 'off' : inDanger ? 'playing_danger' : 'playing');
         soundEngine.syncAmbience({
           active: !st.finished,
           alarmActive: st.alarmActive,
@@ -819,7 +830,7 @@ export default function App() {
           setHudState(simRef.current);
         }
       } else if (curScreen === 'playing' && !isPaused && (phoneOpenRef.current || roommateOpenRef.current)) {
-        // 侧边 119 通话手机或 AI 舍友抽屉开启期间：不切静音！压低 42% 音量继续保留警铃、火声与心跳，保持火场紧迫感！
+        // 侧边 119 通话手机或 AI 舍友抽屉开启期间：不切静音！压低背景音乐与环境音，保留火场压迫感！
         const st = simRef.current;
         let nearestFire = 99;
         for (const f of st.fires) {
@@ -827,6 +838,7 @@ export default function App() {
             nearestFire = Math.min(nearestFire, Math.hypot(f.x - st.player.x, f.z - st.player.z));
           }
         }
+        soundEngine.syncMusic(st.finished ? 'off' : 'modal_duck');
         soundEngine.syncAmbience({
           active: !st.finished,
           alarmActive: st.alarmActive,
@@ -844,20 +856,36 @@ export default function App() {
         !homeRevealingRef.current &&
         homeIntroAudioOnRef.current
       ) {
-        // 主页电影科普片头期间：同步低沉真实火场环境底噪（爆燃渐强 + 无刺耳警铃，营造影院沉浸感）
+        // 主页电影科普片头期间：全频紧迫影院配乐 + 真实燃烧火焰实景层（四幕渐近增强）
         const tIntro = homeIntroTimeRef.current;
+        soundEngine.syncMusic('home_intro');
         soundEngine.syncAmbience({
           active: true,
           alarmActive: false,
-          nearestFireDist: tIntro < 1.2 ? 9.5 : 4.8,
+          nearestFireDist: tIntro < 3.2 ? 7.8 : tIntro < 9.4 ? 5.6 : 4.2,
           oxygen: 90,
           movingSpeed: 0,
           crouching: false,
           spraying: false,
           dt: rawDt,
-          volumeScale: 0.46,
+          volumeScale: 0.56,
+        });
+      } else if (curScreen === 'home' && !homeIntroOpenRef.current) {
+        // 主页界面：温润低通悬疑底噪 + 隐约远景火苗噼啪，彻底告别进入主页后的死寂感！
+        soundEngine.syncMusic('home_menu');
+        soundEngine.syncAmbience({
+          active: true,
+          alarmActive: false,
+          nearestFireDist: 8.5,
+          oxygen: 100,
+          movingSpeed: 0,
+          crouching: false,
+          spraying: false,
+          dt: rawDt,
+          volumeScale: 0.28,
         });
       } else {
+        soundEngine.syncMusic('off');
         soundEngine.syncAmbience({
           active: false,
           alarmActive: false,
@@ -885,6 +913,7 @@ export default function App() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      soundEngine.syncMusic('off');
       soundEngine.syncAmbience({
         active: false,
         alarmActive: false,
@@ -1346,6 +1375,7 @@ export default function App() {
           }}
           onOpenEndings={() => setEndingGalleryOpen(true)}
           onReplayHomeVideo={() => {
+            soundEngine.unlock();
             homeIntroTimeRef.current = 0;
             homeRevealingRef.current = false;
             setHomeRevealing(false);

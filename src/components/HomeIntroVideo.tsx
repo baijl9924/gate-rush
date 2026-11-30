@@ -88,13 +88,34 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
   const [actIdx, setActIdx] = useState(0);
   const [exiting, setExiting] = useState(false);
   const [audioOn, setAudioOn] = useState(initialUnmuted && !globalMuted);
+  const [audioRunning, setAudioRunning] = useState(() => soundEngine.isAudioRunning());
   const audioOnRef = useRef(audioOn);
   audioOnRef.current = audioOn;
+  const introCuePlayedRef = useRef(false);
+  const sirenTimerRef = useRef<number | null>(null);
+
+  const fireOpeningCues = () => {
+    if (introCuePlayedRef.current || !audioOnRef.current) return;
+    introCuePlayedRef.current = true;
+    soundEngine.syncMusic('home_intro');
+    soundEngine.playCinemaBoom(0.68);
+    if (lastActRef.current === 0) {
+      if (sirenTimerRef.current) window.clearTimeout(sirenTimerRef.current);
+      sirenTimerRef.current = window.setTimeout(() => {
+        if (audioOnRef.current && !exitingRef.current && lastActRef.current === 0) {
+          soundEngine.playRescueSiren(0.32);
+        }
+      }, 550);
+    }
+  };
 
   const triggerExit = () => {
     if (exitingRef.current) return;
     exitingRef.current = true;
     setExiting(true);
+    if (audioOnRef.current && !globalMuted) {
+      soundEngine.unlock();
+    }
     // 立即通知 App 开始展示 StartScreen 的入场动效，与 2.39:1 上下黑边滑出完全重叠，0 黑屏断层！
     onBeginRevealRef.current();
     exitTimerRef.current = window.setTimeout(() => {
@@ -105,24 +126,45 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
   useEffect(() => {
     timeRef.current = 0;
     lastActRef.current = 0;
+    introCuePlayedRef.current = false;
     const enabled = initialUnmuted && !globalMuted;
+    setAudioOn(enabled);
     onAudioChange?.(enabled);
+
+    const unsub = soundEngine.onAudioStateChange((running) => {
+      setAudioRunning(running);
+      if (running && audioOnRef.current && !exitingRef.current) {
+        fireOpeningCues();
+      }
+    });
+
     if (enabled) {
       soundEngine.unlock();
-      soundEngine.playCinemaBoom();
+      soundEngine.syncMusic('home_intro');
+      if (soundEngine.isAudioRunning()) {
+        setAudioRunning(true);
+        fireOpeningCues();
+      } else {
+        setAudioRunning(false);
+      }
     }
-    // 兼容浏览器首次无交互自动播放策略：一旦用户有任意点击或按键，立刻无缝唤醒 AudioContext！
+
+    // 兼容浏览器首次无交互自动播放策略：一旦用户有任意点击或按键，立刻无缝唤醒 AudioContext 并拉起影院配乐与开场音效！
     const wakeAudio = () => {
-      if (audioOnRef.current) {
+      if (audioOnRef.current && !globalMuted) {
         soundEngine.unlock();
+        soundEngine.syncMusic('home_intro');
+        fireOpeningCues();
       }
     };
     window.addEventListener('pointerdown', wakeAudio, { once: true, passive: true });
     window.addEventListener('keydown', wakeAudio, { once: true, passive: true });
     return () => {
+      unsub();
       window.removeEventListener('pointerdown', wakeAudio);
       window.removeEventListener('keydown', wakeAudio);
       if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+      if (sirenTimerRef.current) window.clearTimeout(sirenTimerRef.current);
     };
   }, [initialUnmuted, globalMuted, timeRef]);
 
@@ -134,12 +176,23 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
         triggerExit();
       } else if (e.code === 'KeyM') {
         e.preventDefault();
+        e.stopPropagation();
+        if (audioOnRef.current && !soundEngine.isAudioRunning() && !globalMuted) {
+          soundEngine.unlock();
+          soundEngine.syncMusic('home_intro');
+          onAudioChange?.(true);
+          fireOpeningCues();
+          return;
+        }
         setAudioOn((prev) => {
           const next = !prev;
           onAudioChange?.(next);
           if (next) {
             soundEngine.unlock();
-            soundEngine.playDataPulse(false);
+            soundEngine.syncMusic('home_intro');
+            soundEngine.playCinemaBoom(0.55);
+          } else {
+            soundEngine.syncMusic('off');
           }
           return next;
         });
@@ -190,15 +243,15 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
         statPctRef.current.textContent = `${Math.round(eased2 * 70)}%+`;
       }
 
-      // 4. 换幕触发（整支片子仅触发 3 次 React 状态更新！）
+      // 4. 换幕触发（整支片子仅触发 3 次 React 状态更新；按 real-sound 规范克制使用 2 次镜头风声 + 1 次主标题低频重击！）
       const nextAct = t < 3.2 ? 0 : t < 6.4 ? 1 : t < 9.4 ? 2 : 3;
       if (nextAct !== lastActRef.current) {
         lastActRef.current = nextAct;
         setActIdx(nextAct);
         onActCutRef.current?.(nextAct);
-        if (audioOnRef.current) {
-          if (nextAct === 3) soundEngine.playCinemaBoom();
-          else soundEngine.playDataPulse(nextAct === 2);
+        if (audioOnRef.current && soundEngine.isAudioRunning()) {
+          if (nextAct === 3) soundEngine.playCinemaBoom(0.72);
+          else soundEngine.playCinemaWhoosh(nextAct === 2 ? 0.46 : 0.42);
         }
       }
 
@@ -213,13 +266,28 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
 
   const currentChapter = CHAPTERS[actIdx];
 
-  const toggleAudio = () => {
+  const needsUserUnlock = audioOn && !audioRunning && !globalMuted;
+
+  const toggleAudio = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    if (needsUserUnlock) {
+      // 浏览器首次拦截自动放音时，点按钮应直接解锁开启配乐，绝不误切静音！
+      soundEngine.unlock();
+      soundEngine.syncMusic('home_intro');
+      setAudioOn(true);
+      onAudioChange?.(true);
+      fireOpeningCues();
+      return;
+    }
     setAudioOn((prev) => {
       const next = !prev;
       onAudioChange?.(next);
       if (next) {
         soundEngine.unlock();
-        soundEngine.playCinemaBoom();
+        soundEngine.syncMusic('home_intro');
+        soundEngine.playCinemaBoom(0.55);
+      } else {
+        soundEngine.syncMusic('off');
       }
       return next;
     });
@@ -279,17 +347,19 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
             type="button"
             onClick={toggleAudio}
             className={`btn-hardware px-3 py-1.5 rounded-full border text-xs font-bold flex items-center gap-1.5 shadow-lg ${
-              audioOn
+              audioOn && audioRunning
                 ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/55 text-emerald-200'
-                : 'bg-slate-900 hover:bg-slate-800 border-white/25 text-slate-200'
+                : needsUserUnlock
+                  ? 'bg-amber-500/25 hover:bg-amber-500/35 border-amber-400/75 text-amber-100 animate-pulse'
+                  : 'bg-slate-900 hover:bg-slate-800 border-white/25 text-slate-200'
             }`}
           >
-            {audioOn ? (
+            {audioOn && audioRunning ? (
               <Volume2 className="w-3.5 h-3.5 text-emerald-300" />
             ) : (
               <VolumeX className="w-3.5 h-3.5 text-amber-300" />
             )}
-            <span>{audioOn ? '音效已开' : '开启音效'}</span>
+            <span>{audioOn && audioRunning ? '配乐已开' : needsUserUnlock ? '点击开启配乐' : '开启配乐'}</span>
           </button>
 
           <button
@@ -489,14 +559,25 @@ export const HomeIntroVideo: React.FC<HomeIntroVideoProps> = ({
         </div>
       </div>
 
-      {/* 底部 2.39:1 纯净宽银幕电影黑边遮幅（无播放器进度条，纯粹影院沉浸感，退场时丝滑滑出！） */}
+      {/* 底部 2.39:1 宽银幕电影黑边遮幅（未解锁放音时于黑边中央给出轻量解锁提示，点击任意处瞬间消失！） */}
       <div
-        className={`relative z-20 h-[9vh] min-h-[50px] max-h-[82px] bg-black border-t border-amber-400/20 transition-transform ${
+        className={`relative z-20 h-[9vh] min-h-[50px] max-h-[82px] bg-black border-t border-amber-400/20 px-4 flex items-center justify-center transition-transform ${
           reduceMotion ? 'duration-200' : 'duration-[520ms]'
         } [transition-timing-function:cubic-bezier(0.32,0.72,0,1)] ${
           exiting ? 'translate-y-full' : 'translate-y-0'
         }`}
-      />
+      >
+        {needsUserUnlock && !exiting && (
+          <button
+            type="button"
+            onClick={toggleAudio}
+            className="btn-hardware inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/50 text-[11px] sm:text-xs font-semibold text-amber-200 tracking-wide shadow"
+          >
+            <Volume2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>浏览器默认静音 · 点击屏幕任意处立即开启影院配乐与实景音效</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 };
